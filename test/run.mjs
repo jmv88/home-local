@@ -117,6 +117,20 @@ if (m > 60 && m < 1380) {
   await app.thingAtTick(now + 3 * 3600000 + 1000); assert.equal(hk.at(-1).values.on, false, 'off again'); assert.equal((app.getS('thingAt', []) || []).length, 0);
   hk.pop(); ok('cheapest start (exchange price) and plug switched on later, off again after the run');
 }
+{ // oil tank: 450 l over 450 Kd = 1 l per Kd; 5 deg outside = 15 Kd a day = 15 l a day
+  const sm = app.db.prepare('INSERT INTO samples (at, aid, temp) VALUES (?,?,?)'); const t0 = Date.now() - 40 * 86400000;
+  for (let h = 0; h < 40 * 24; h += 3) sm.run(t0 + h * 3600000, 'out', 5);
+  const d = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10); const norm = {}; for (let i = 0; i < 366; i++) norm[new Date(Date.UTC(2026, 0, 1) + i * 86400000).toISOString().slice(5, 10)] = 5;
+  app.setS('tariff', { fuel: 'oil', auto: true, price: null, kwhYear: null, area: 80 }); app.setS('wxOutlook', { at: Date.now(), fc: {}, norm });
+  app.setS('meter', { reads: [{ d: d(35), v: 2000 }, { d: d(5), v: 1550 }], reserve: 200, remind: true });
+  const f = app.tankForecast(); assert.ok(Math.abs(f.now - 1475) <= 16, 'litres now ' + f.now); assert.ok(Math.abs(f.days - 85) <= 1, 'days ' + f.days);
+  const nt0 = app.db.prepare("SELECT COUNT(*) n FROM log WHERE msg LIKE '%tankLow%'").get().n;
+  await app.tankTick(); assert.equal(app.db.prepare("SELECT COUNT(*) n FROM log WHERE msg LIKE '%tankLow%'").get().n, nt0, 'no reminder 85 days ahead');
+  app.setS('meter', { ...app.getS('meter'), reserve: 1100 }); assert.ok(app.tankForecast().days <= 28);
+  await app.tankTick(); await app.tankTick(); assert.equal(app.db.prepare("SELECT COUNT(*) n FROM log WHERE msg LIKE '%tankLow%'").get().n, nt0 + 1, 'reminded once per reading');
+  app.setS('meter', null); app.setS('tariff', null); app.setS('wxOutlook', null); app.db.prepare("DELETE FROM samples WHERE aid='out'").run();
+  ok('oil tank: litres now and the day it runs low, reminder 4 weeks before, once');
+}
 // HTTP: auth required, register once, no path traversal
 await new Promise(r => app.server.listen(0, '127.0.0.1', r));
 const base = 'http://127.0.0.1:' + app.server.address().port;

@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.56.0",
+  "date": "2026-12-11",
+  "de": [
+   "Heizöl: Home sagt, wie viele Liter etwa noch im Tank sind und bis wann sie reichen (gemessener Verbrauch, Wettervorhersage, danach ein normales Jahr), und erinnert auf Wunsch 4 Wochen vorher"
+  ],
+  "en": [
+   "Heating oil: Home tells you about how many litres are left and until when they last (measured use, weather forecast, then a normal year), and reminds you 4 weeks before if you want"
+  ],
+  "ro": [
+   "Motorina: Home iti spune cam cati litri mai sunt in rezervor si pana cand ajung (consumul masurat, prognoza meteo, apoi un an normal) si, daca vrei, iti aminteste cu 4 saptamani inainte"
+  ]
+ },
+ {
   "v": "0.55.0",
   "date": "2026-12-11",
   "de": [

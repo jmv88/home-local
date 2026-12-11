@@ -25,4 +25,15 @@ async function dailyMeans(lat, lon, from) {
   add(await (await fetch(`https://api.open-meteo.com/v1/forecast?${q}&past_days=10&forecast_days=1`, { signal: AbortSignal.timeout(15000) })).json());
   delete out[today]; return out;
 }
-module.exports = { current, geocode, dailyMeans };
+// outlook for the oil tank: the next 16 days (forecast) and a normal year (the last 365 days, as MM-DD -> mean)
+async function outlook(lat, lon) {
+  const q = `latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&daily=temperature_2m_mean&timezone=auto`;
+  const fc = {}, norm = {};
+  const f = await (await fetch(`https://api.open-meteo.com/v1/forecast?${q}&forecast_days=16`, { signal: AbortSignal.timeout(15000) })).json();
+  if (f.daily && f.daily.time) f.daily.time.forEach((k, i) => { if (f.daily.temperature_2m_mean[i] != null) fc[k] = f.daily.temperature_2m_mean[i]; });
+  const d = x => new Date(Date.now() - x * 86400000).toISOString().slice(0, 10);
+  const a = await (await fetch(`https://archive-api.open-meteo.com/v1/archive?${q}&start_date=${d(372)}&end_date=${d(7)}`, { signal: AbortSignal.timeout(20000) })).json();
+  if (a.daily && a.daily.time) a.daily.time.forEach((k, i) => { if (a.daily.temperature_2m_mean[i] != null) norm[k.slice(5)] = a.daily.temperature_2m_mean[i]; });
+  return { fc, norm };
+}
+module.exports = { current, geocode, dailyMeans, outlook };
