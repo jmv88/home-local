@@ -86,6 +86,22 @@ assert.equal(r.status, 403); ok('second register refused');
   assert.equal(r.status, 429, 'even the right password waits while the name is locked');
   app.fails.clear(); ok('password guessing limited per address and per name');
 }
+{ // updates: button only with a running updater (heartbeat file), request file for it; nightly auto update as a setting
+  const D = process.env.DATA; const req = path.join(D, 'update-request'); const P = (u, b) => fetch(base + u, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(b) });
+  app.setS('latest', { version: '99.0.0', at: Date.now() });
+  let u = await (await fetch(base + '/api/update', { headers: { cookie } })).json(); assert.equal(u.newer, true); assert.equal(u.updater, false);
+  assert.equal((await P('/api/update', {})).status, 409, 'no updater, no button');
+  fs.writeFileSync(path.join(D, '.updater'), String(Math.floor(Date.now() / 1000)));
+  u = await (await fetch(base + '/api/update', { headers: { cookie } })).json(); assert.equal(u.updater, true);
+  assert.equal((await P('/api/update', {})).status, 200); assert.ok(fs.existsSync(req)); fs.unlinkSync(req);
+  app.autoUpdate(new Date(2026, 0, 5, 3, 30)); assert.ok(!fs.existsSync(req), 'auto update off by default');
+  assert.equal((await P('/api/update/auto', { on: true })).status, 200);
+  app.autoUpdate(new Date(2026, 0, 5, 14, 0)); assert.ok(!fs.existsSync(req), 'only at night');
+  app.autoUpdate(new Date(2026, 0, 5, 3, 30)); assert.ok(fs.existsSync(req), 'at night'); fs.unlinkSync(req);
+  app.autoUpdate(new Date(2026, 0, 5, 3, 40)); assert.ok(!fs.existsSync(req), 'once per version');
+  fs.writeFileSync(path.join(D, '.updater'), String(Math.floor(Date.now() / 1000) - 600)); assert.equal(app.updaterOn(), false, 'stale heartbeat');
+  app.setS('latest', null); app.setS('autoUpdate', false); ok('update now through the updater, nightly updates as a setting');
+}
 r = await fetch(base + '/api/state', { headers: { cookie } }); const st = await r.json();
 assert.equal(st.zones.length, 5); ok('state with session');
 { // home-network address: ticket from the online app logs in on the LAN listener only

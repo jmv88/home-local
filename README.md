@@ -1,5 +1,7 @@
 # Home
 
+[![ci](https://github.com/jmv88/home-local/actions/workflows/ci.yml/badge.svg)](https://github.com/jmv88/home-local/actions/workflows/ci.yml)
+
 Local heating and smart-home control that runs in your own house. Your own room schedules, open-window
 detection, presence, savings plan and statistics, without a cloud account and without a subscription.
 
@@ -29,10 +31,14 @@ With Docker (Raspberry Pi, Linux PC, NAS). Home needs host networking to find Ho
 on the home network:
 
 ```sh
+git clone https://github.com/jmv88/home-local.git && cd home-local
 docker compose up -d
 ```
 
-Then open `http://<this-machine>:3099` and create the first account.
+This pulls the ready-made image `ghcr.io/jmv88/home-local` (amd64 and arm64, e.g. Raspberry Pi 4/5 with a 64-bit OS;
+built and tested on GitHub for every change). Update: `docker compose pull && docker compose up -d`.
+
+Then open `http://<this-machine>:3099` on the home network and create the first account.
 
 Optional extras in `docker-compose.yml`: Matter (`--profile matter`) and Zigbee (`--profile zigbee`, see
 `docs/zigbee.md`).

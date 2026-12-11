@@ -1319,6 +1319,15 @@ ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}<p><small>${e(X('balNot
     console.log('restore staged by ' + user.name + ', restarting'); setTimeout(() => process.exit(0), 800);   // Docker / pm2 start it again
     return;
   }
+  // ── updates: the updater container (installer / compose profile) writes data/.updater every 30 s and acts on data/update-request ──
+  if (p === '/api/update' && m === 'GET') { const l = getS('latest', null); return send(res, 200, { version: VERSION, latest: l && l.version, newer: !!(l && vnum(l.version) > vnum(VERSION)), updater: updaterOn(), auto: getS('autoUpdate', false), asked: getS('updReq', null) }); }
+  if (p === '/api/update' && m === 'POST') {
+    if ((user.role || 'admin') !== 'admin') return send(res, 403, { error: 'role' });
+    if (PUBLIC_DEMO || HOSTED) return send(res, 403, { error: 'demo' });
+    if (!updaterOn()) return send(res, 409, { error: 'noupdater' });
+    askUpdate(user.name); return send(res, 200, { ok: true });
+  }
+  if (p === '/api/update/auto' && m === 'POST') { if ((user.role || 'admin') !== 'admin') return send(res, 403, { error: 'role' }); const b = await readBody(req); setS('autoUpdate', !!b.on); return send(res, 200, { ok: true }); }
   if (p === '/api/log') {
     const lg = ['de', 'en', 'ro'].includes(url.searchParams.get('lang')) ? url.searchParams.get('lang') : getS('lang', 'de');
     let rows = db.prepare('SELECT l.at, l.msg, z.name FROM log l LEFT JOIN zones z ON z.aid=l.aid ORDER BY l.at DESC LIMIT 100').all().map(r => ({ ...r, msg: R(r.msg, lg) }));
@@ -1649,6 +1658,17 @@ async function icsTick(force) {
   try { const ev = await ics.load(c.url, c.match || undefined); setS('icsCache', { at: Date.now(), events: ev.filter(e => e.to > Date.now() - 86400000).slice(0, 200) }); }
   catch (e) { setS('icsCache', { ...(getS('icsCache', {}) || {}), error: e.message, at: Date.now() }); }
 }
+// ── update helpers ──
+const vnum = v => String(v || '0').split('.').reduce((a, x) => a * 1000 + (Number(x) || 0), 0);
+const updaterOn = () => { try { return Date.now() / 1000 - Number(fs.readFileSync(path.join(DATA, '.updater'), 'utf8')) < 180; } catch { return false; } };
+function askUpdate(who) { fs.writeFileSync(path.join(DATA, 'update-request'), JSON.stringify({ at: Date.now(), from: VERSION, who })); setS('updReq', { at: Date.now(), from: VERSION, who }); console.log('update requested by ' + who); }
+// setting "install updates by itself" (default off): at night 3-5 h, once per new version
+function autoUpdate(now = new Date()) {
+  if (PUBLIC_DEMO || HOSTED || !getS('autoUpdate', false) || !updaterOn()) return;
+  const l = getS('latest', null); if (!l || vnum(l.version) <= vnum(VERSION) || getS('updAutoFor', '') === l.version) return;
+  const h = now.getHours(); if (h < 3 || h >= 5) return;
+  setS('updAutoFor', l.version); askUpdate('auto');
+}
 // ── backup helpers ──
 function backupBundle() {
   const tmp = path.join(DATA, '.backup-' + process.pid + '.db'); fs.rmSync(tmp, { force: true });
@@ -1681,7 +1701,7 @@ function autoBackup() {
     for (const f of listBackups().slice(4)) fs.rmSync(path.join(dir, f), { force: true });
   } catch (e) { console.error('auto backup', e.message); }
 }
-async function loop() { try { autoBackup(); } catch {} try { haTick(); } catch (e) { console.error('ha', e.message); } dynTick().catch(() => {}); calTick().catch(e => console.error('cal', e)); icsTick().catch(() => {}); priceTick().catch(() => {}); latestTick().catch(() => {}); await poll(); sample(); alertsTick().catch(e => console.error('alerts', e)); await wxTick(); await presTick().catch(e => console.error('presence', e)); await scheduleTick().catch(e => console.error('tick', e)); }
+async function loop() { try { autoBackup(); autoUpdate(); } catch {} try { haTick(); } catch (e) { console.error('ha', e.message); } dynTick().catch(() => {}); calTick().catch(e => console.error('cal', e)); icsTick().catch(() => {}); priceTick().catch(() => {}); latestTick().catch(() => {}); await poll(); sample(); alertsTick().catch(e => console.error('alerts', e)); await wxTick(); await presTick().catch(e => console.error('presence', e)); await scheduleTick().catch(e => console.error('tick', e)); }
 { const fz = getS('fritz', null); if (fz && fz.url && HK_URL !== 'mock') DRV.fritz = fritzDrv.create(fz); }   // FRITZ!Box set up in the app
 // self-check with repairs (app/doctor.js): stateless HTTP drivers are created again, the rest keeps its connection
 const doctor = doctorLib.create({ db, DRV, live, things, netlist, getS, setS, note, VERSION, dataDir: DATA,
@@ -1709,4 +1729,4 @@ if (require.main === module) {
   }
   loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
 }
-module.exports = { fails, autoBackup, listBackups, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };
+module.exports = { fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };

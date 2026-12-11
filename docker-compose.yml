@@ -1,7 +1,9 @@
+name: home-local
 services:
   home:
-    image: home-local:latest
-    build: .
+    # ready-made image (amd64 + arm64, built and tested on GitHub). To build it yourself instead:
+    # replace the image line with  build: .  and run  docker compose up -d --build
+    image: ghcr.io/jmv88/home-local:latest
     container_name: home
     network_mode: host          # needed to find HomeKit devices and phones on the home network
     restart: unless-stopped
@@ -56,3 +58,17 @@ services:
       - ./zigbee-data:/app/data
     devices:
       - /dev/ttyUSB0:/dev/ttyUSB0     # ls -l /dev/serial/by-id/  shows the real path of the stick
+
+  # ── optional: "Update now" in Home's settings (and nightly updates if switched on there) ──
+  # start with:  docker compose --profile updater up -d      (needs the Docker socket; official docker:cli image)
+  # it runs in this folder (same path inside), so  docker compose  sees the same project and files
+  updater:
+    profiles: [updater]
+    image: docker:cli
+    container_name: home-updater
+    restart: unless-stopped
+    working_dir: ${PWD}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${PWD}:${PWD}
+    command: ["sh", "-c", "while true; do date +%s > data/.updater; if [ -f data/update-request ]; then mv -f data/update-request data/update-started; echo \"$$(date) update\"; docker compose pull home && docker compose up -d home; fi; sleep 30; done"]

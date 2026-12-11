@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.50.0",
+  "date": "2026-12-11",
+  "de": [
+   "Updates mit einem Knopf unter Optionen (\"Jetzt aktualisieren\"), auf Wunsch nachts von selbst; Installation lädt ein fertiges Image (auch für Raspberry Pi), Bauen nur noch als Rückfall"
+  ],
+  "en": [
+   "Updates with one button under Settings (\"Update now\"), or by itself at night if you want; the install pulls a ready-made image (also for Raspberry Pi), building only as a fallback"
+  ],
+  "ro": [
+   "Actualizari dintr-un buton la Setari (\"Actualizeaza acum\"), sau singur noaptea daca vrei; instalarea descarca o imagine gata facuta (si pentru Raspberry Pi), compilarea doar ca rezerva"
+  ]
+ },
+ {
   "v": "0.49.0",
   "date": "2026-12-11",
   "de": [
