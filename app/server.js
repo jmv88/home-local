@@ -5,7 +5,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const crypto = require('node:crypto');
+const crypto = require('node:crypto'), zlib = require('node:zlib');
 const { DatabaseSync } = require('node:sqlite');
 const sched = require('./schedule');
 const insights = require('./insights');
@@ -71,7 +71,20 @@ const PUB = path.join(__dirname, '..', 'public');
 const VERSION = require('../package.json').version;
 
 fs.mkdirSync(DATA, { recursive: true });
-const db = new DatabaseSync(fs.existsSync(path.join(DATA, 'tado-local.db')) ? path.join(DATA, 'tado-local.db') : path.join(DATA, 'home.db'));   // older installs keep their file
+const DBFILE = fs.existsSync(path.join(DATA, 'tado-local.db')) ? path.join(DATA, 'tado-local.db') : path.join(DATA, 'home.db');   // older installs keep their file
+const HK_DATA = process.env.HK_DATA || '';   // HomeKit pairing keys (Docker: /data/homekit)
+// a restore uploaded in Settings is put in place here, before the database is opened; the old files are kept next to it
+(function applyRestore() {
+  const R = path.join(DATA, 'restore-pending'); if (!fs.existsSync(path.join(R, 'home.db'))) return;
+  const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+  for (const ext of ['', '-wal', '-shm']) if (fs.existsSync(DBFILE + ext)) fs.renameSync(DBFILE + ext, path.join(DATA, 'before-restore-' + ts + '.db' + ext));
+  fs.renameSync(path.join(R, 'home.db'), DBFILE);
+  const hk = path.join(R, 'homekit');
+  if (HK_DATA && fs.existsSync(hk)) { fs.mkdirSync(HK_DATA, { recursive: true }); for (const f of fs.readdirSync(hk)) fs.copyFileSync(path.join(hk, f), path.join(HK_DATA, f)); }
+  fs.rmSync(R, { recursive: true, force: true });
+  console.log('backup restored, previous database kept as before-restore-' + ts + '.db');
+})();
+const db = new DatabaseSync(DBFILE);
 db.exec(`PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT UNIQUE, pass TEXT, role TEXT DEFAULT 'admin');
@@ -1287,6 +1300,25 @@ ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}<p><small>${e(X('balNot
     const rows = db.prepare('SELECT at, temp, hum, target, heating FROM samples WHERE aid=? AND at > ? ORDER BY at').all(aid, Date.now() - days * 86400000);
     return send(res, 200, { rows });
   }
+  // ── backup: database (without login sessions) + HomeKit pairing keys, gzip JSON; restore swaps it in at the next start ──
+  if (p === '/api/backup' && m === 'GET') {
+    if ((user.role || 'admin') !== 'admin') return send(res, 403, { error: 'role' });
+    if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' });
+    const gz = backupBundle(); const day = new Date().toISOString().slice(0, 10);
+    res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': `attachment; filename="home-backup-${day}.gz"`, 'Content-Length': gz.length, 'Cache-Control': 'no-store', ...SEC });
+    return res.end(gz);
+  }
+  if (p === '/api/backup/info' && m === 'GET') return send(res, 200, { auto: getS('backupAuto', true), last: getS('backupLast', 0), dir: path.join(DATA, 'backups'), files: listBackups().map(f => ({ name: f, size: fs.statSync(path.join(DATA, 'backups', f)).size })) });
+  if (p === '/api/backup/auto' && m === 'POST') { if ((user.role || 'admin') !== 'admin') return send(res, 403, { error: 'role' }); const b = await readBody(req); setS('backupAuto', !!b.on); return send(res, 200, { ok: true }); }
+  if (p === '/api/restore' && m === 'POST') {
+    if ((user.role || 'admin') !== 'admin') return send(res, 403, { error: 'role' });
+    if (PUBLIC_DEMO || HOSTED) return send(res, 403, { error: 'demo' });
+    let raw; try { raw = await readRaw(req, 300e6); } catch { return send(res, 413, { error: 'big' }); }
+    try { stageRestore(raw); } catch (e) { return send(res, 400, { error: 'badfile', detail: e.message }); }
+    send(res, 200, { ok: true });
+    console.log('restore staged by ' + user.name + ', restarting'); setTimeout(() => process.exit(0), 800);   // Docker / pm2 start it again
+    return;
+  }
   if (p === '/api/log') {
     const lg = ['de', 'en', 'ro'].includes(url.searchParams.get('lang')) ? url.searchParams.get('lang') : getS('lang', 'de');
     let rows = db.prepare('SELECT l.at, l.msg, z.name FROM log l LEFT JOIN zones z ON z.aid=l.aid ORDER BY l.at DESC LIMIT 100').all().map(r => ({ ...r, msg: R(r.msg, lg) }));
@@ -1617,7 +1649,39 @@ async function icsTick(force) {
   try { const ev = await ics.load(c.url, c.match || undefined); setS('icsCache', { at: Date.now(), events: ev.filter(e => e.to > Date.now() - 86400000).slice(0, 200) }); }
   catch (e) { setS('icsCache', { ...(getS('icsCache', {}) || {}), error: e.message, at: Date.now() }); }
 }
-async function loop() { try { haTick(); } catch (e) { console.error('ha', e.message); } dynTick().catch(() => {}); calTick().catch(e => console.error('cal', e)); icsTick().catch(() => {}); priceTick().catch(() => {}); latestTick().catch(() => {}); await poll(); sample(); alertsTick().catch(e => console.error('alerts', e)); await wxTick(); await presTick().catch(e => console.error('presence', e)); await scheduleTick().catch(e => console.error('tick', e)); }
+// ── backup helpers ──
+function backupBundle() {
+  const tmp = path.join(DATA, '.backup-' + process.pid + '.db'); fs.rmSync(tmp, { force: true });
+  db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+  try { const t = new DatabaseSync(tmp); t.exec('DELETE FROM sessions'); t.close(); } catch {}   // no login sessions in a file that may travel
+  const b = { app: 'home', v: VERSION, at: Date.now(), db: fs.readFileSync(tmp).toString('base64'), files: {} };
+  fs.rmSync(tmp, { force: true });
+  if (HK_DATA && fs.existsSync(HK_DATA)) for (const f of fs.readdirSync(HK_DATA)) { const fp = path.join(HK_DATA, f); if (/\.json$/.test(f) && fs.statSync(fp).isFile() && fs.statSync(fp).size < 5e6) b.files['homekit/' + f] = fs.readFileSync(fp).toString('base64'); }
+  return zlib.gzipSync(JSON.stringify(b));
+}
+function stageRestore(raw) {
+  let b; try { b = JSON.parse(zlib.gunzipSync(raw).toString()); } catch { throw new Error('not a Home backup'); }
+  if (!b || b.app !== 'home' || typeof b.db !== 'string') throw new Error('not a Home backup');
+  const R = path.join(DATA, 'restore-pending'); fs.rmSync(R, { recursive: true, force: true }); fs.mkdirSync(path.join(R, 'homekit'), { recursive: true });
+  const f = path.join(R, 'home.db'); fs.writeFileSync(f, Buffer.from(b.db, 'base64'));
+  try { const t = new DatabaseSync(f, { readOnly: true }); const ok = t.prepare("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name IN ('users','zones','settings')").get().n === 3 && t.prepare('PRAGMA quick_check').get().quick_check === 'ok'; t.close(); if (!ok) throw new Error('x'); }
+  catch { fs.rmSync(R, { recursive: true, force: true }); throw new Error('damaged database'); }
+  for (const [k, v] of Object.entries(b.files || {})) { const m = /^homekit\/([\w.-]+\.json)$/.exec(k); if (m) fs.writeFileSync(path.join(R, 'homekit', m[1]), Buffer.from(String(v), 'base64')); }
+}
+function readRaw(req, max) {
+  return new Promise((ok, bad) => { let n = 0; const ch = []; req.on('data', c => { n += c.length; if (n > max) { bad(new Error('too big')); req.destroy(); } else ch.push(c); }); req.on('end', () => ok(Buffer.concat(ch))); req.on('error', bad); });
+}
+const listBackups = () => { try { return fs.readdirSync(path.join(DATA, 'backups')).filter(f => /^home-backup-[\d-]+\.gz$/.test(f)).sort().reverse(); } catch { return []; } };
+// automatic: once a week into data/backups, the newest 4 are kept (setting, default on)
+function autoBackup() {
+  if (PUBLIC_DEMO || !getS('backupAuto', true) || Date.now() - (getS('backupLast', 0) || 0) < 7 * 86400000) return;
+  try {
+    const dir = path.join(DATA, 'backups'); fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(dir, 'home-backup-' + new Date().toISOString().slice(0, 10) + '.gz'), backupBundle(), { mode: 0o600 }); setS('backupLast', Date.now());
+    for (const f of listBackups().slice(4)) fs.rmSync(path.join(dir, f), { force: true });
+  } catch (e) { console.error('auto backup', e.message); }
+}
+async function loop() { try { autoBackup(); } catch {} try { haTick(); } catch (e) { console.error('ha', e.message); } dynTick().catch(() => {}); calTick().catch(e => console.error('cal', e)); icsTick().catch(() => {}); priceTick().catch(() => {}); latestTick().catch(() => {}); await poll(); sample(); alertsTick().catch(e => console.error('alerts', e)); await wxTick(); await presTick().catch(e => console.error('presence', e)); await scheduleTick().catch(e => console.error('tick', e)); }
 { const fz = getS('fritz', null); if (fz && fz.url && HK_URL !== 'mock') DRV.fritz = fritzDrv.create(fz); }   // FRITZ!Box set up in the app
 // self-check with repairs (app/doctor.js): stateless HTTP drivers are created again, the rest keeps its connection
 const doctor = doctorLib.create({ db, DRV, live, things, netlist, getS, setS, note, VERSION, dataDir: DATA,
@@ -1645,4 +1709,4 @@ if (require.main === module) {
   }
   loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
 }
-module.exports = { fails, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };
+module.exports = { fails, autoBackup, listBackups, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };

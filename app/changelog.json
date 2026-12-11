@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.49.0",
+  "date": "2026-12-11",
+  "de": [
+   "Datensicherung unter Optionen: Sicherung herunterladen und wieder einspielen (Räume, Zeitpläne, Geräte, Verlauf, HomeKit-Kopplungen), dazu jede Woche automatisch"
+  ],
+  "en": [
+   "Backup under Settings: download a backup and restore it (rooms, schedules, devices, history, HomeKit pairings), plus an automatic one every week"
+  ],
+  "ro": [
+   "Backup la Setari: descarci un backup si il restaurezi (camere, programe, aparate, istoric, cuplari HomeKit), plus unul automat in fiecare saptamana"
+  ]
+ },
+ {
   "v": "0.48.1",
   "date": "2026-12-11",
   "de": [

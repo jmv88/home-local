@@ -906,3 +906,37 @@ async function doctorSection() {
   };
   try { draw(await api('/api/doctor')); } catch { el.remove(); }
 }
+
+// ── backup and restore (Settings): download, upload, weekly automatic copy in data/backups ──
+async function bkSection(el) {
+  if (!el) return; if (me.publicDemo || (S && S.role && S.role !== 'admin')) { el.closest('section').remove(); return; }
+  const inf = await api('/api/backup/info');
+  const fmt = ms => new Date(ms).toLocaleDateString(lang === 'en' ? 'en-GB' : lang === 'ro' ? 'ro-RO' : 'de-DE', { day: 'numeric', month: 'short', year: 'numeric' });
+  el.innerHTML = `<p class="muted">${t('bkP')}</p>
+    <div class="row2"><button class="btn primary" id="bkdl">${t('bkDl')}</button>${me.hosted ? '' : `<button class="btn" id="bkup">${t('bkUp')}</button>`}</div>
+    <input type="file" id="bkfile" accept=".gz,application/gzip" hidden>
+    <p id="bkmsg" class="muted"></p>
+    ${me.hosted ? '' : `<label class="sw"><input type="checkbox" id="bkauto"${inf.auto ? ' checked' : ''}> ${t('bkAuto')}</label>
+    <p class="muted small13">${inf.last ? t('bkLast', { d: fmt(inf.last), n: inf.files.length }) : t('bkNone')} ${t('bkDir', { d: esc(inf.dir) })}</p>`}`;
+  const msg = (k, err, v) => { const m = el.querySelector('#bkmsg'); m.className = err ? 'err' : 'muted'; m.textContent = t(k, v); };
+  el.querySelector('#bkdl').onclick = async () => {
+    msg('bkWait'); const r = await fetch('/api/backup'); const ct = r.headers.get('content-type') || '';
+    if (!r.ok || !/gzip/.test(ct)) { const j = await r.json().catch(() => ({})); return msg(j.error === 'too big' ? 'bkBig' : 'err', true); }
+    const blob = await r.blob(); if (blob.size < 100) return msg('err', true);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'home-backup-' + new Date().toISOString().slice(0, 10) + '.gz'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000); msg('bkDone', false, { s: Math.max(1, Math.round(blob.size / 1024)) });
+  };
+  const up = el.querySelector('#bkup'), fi = el.querySelector('#bkfile');
+  if (up) up.onclick = () => fi.click();
+  fi.onchange = async () => {
+    const f = fi.files[0]; if (!f) return; if (!confirm(t('bkSure'))) { fi.value = ''; return; }
+    msg('bkWait'); const r = await fetch('/api/restore', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
+    const j = await r.json().catch(() => ({})); fi.value = '';
+    if (!r.ok) return msg(j.error === 'badfile' ? 'bkBad' : j.error === 'big' || j.error === 'too big' ? 'bkBig' : 'err', true);
+    msg('bkOk'); setTimeout(() => location.reload(), 9000);
+  };
+  const au = el.querySelector('#bkauto'); if (au) au.onchange = () => api('/api/backup/auto', { on: au.checked });
+}
+Object.assign(L.de, { bkT: 'Datensicherung', bkP: 'Eine Datei mit allem, was sich nicht leicht neu einrichten lässt: Räume, Zeitpläne, Geräte, Kameras, Verlauf und die HomeKit-Kopplungen. Ohne Anmeldungen. Gut aufbewahren: sie enthält Passwörter deiner Geräte.', bkDl: 'Sicherung herunterladen', bkUp: 'Sicherung einspielen', bkAuto: 'Jede Woche automatisch sichern (die letzten 4 bleiben)', bkLast: 'Letzte automatische Sicherung: {d} · {n} gespeichert.', bkNone: 'Noch keine automatische Sicherung.', bkDir: 'Ordner: {d}', bkWait: 'Einen Moment ...', bkDone: 'Sicherung gespeichert ({s} KB).', bkBig: 'Zu groß für den Weg über das Internet. Bitte zu Hause im WLAN wiederholen.', bkBad: 'Das ist keine gültige Home-Sicherung.', bkSure: 'Alles in Home wird durch die Sicherung ersetzt. Der jetzige Stand bleibt als Kopie im Datenordner. Fortfahren?', bkOk: 'Sicherung eingespielt. Home startet neu, die Seite lädt gleich neu.' });
+Object.assign(L.en, { bkT: 'Backup', bkP: 'One file with everything that is hard to set up again: rooms, schedules, devices, cameras, history and the HomeKit pairings. No logins. Keep it safe: it holds your devices\' passwords.', bkDl: 'Download backup', bkUp: 'Restore a backup', bkAuto: 'Back up automatically every week (the last 4 are kept)', bkLast: 'Last automatic backup: {d} · {n} kept.', bkNone: 'No automatic backup yet.', bkDir: 'Folder: {d}', bkWait: 'One moment ...', bkDone: 'Backup saved ({s} KB).', bkBig: 'Too big for the way over the internet. Please try again at home on the Wi-Fi.', bkBad: 'This is not a valid Home backup.', bkSure: 'Everything in Home is replaced by the backup. The current state stays as a copy in the data folder. Continue?', bkOk: 'Backup restored. Home restarts, the page reloads in a moment.' });
+Object.assign(L.ro, { bkT: 'Backup', bkP: 'Un fisier cu tot ce nu se reface usor: camere, programe, aparate, camere video, istoric si cuplarile HomeKit. Fara logari. Pastreaza-l bine: contine parolele aparatelor tale.', bkDl: 'Descarca backup', bkUp: 'Restaureaza un backup', bkAuto: 'Backup automat in fiecare saptamana (raman ultimele 4)', bkLast: 'Ultimul backup automat: {d} · {n} pastrate.', bkNone: 'Inca niciun backup automat.', bkDir: 'Folder: {d}', bkWait: 'O clipa ...', bkDone: 'Backup salvat ({s} KB).', bkBig: 'Prea mare pentru drumul prin internet. Incearca din nou acasa, pe Wi-Fi.', bkBad: 'Acesta nu e un backup Home valid.', bkSure: 'Tot ce e in Home va fi inlocuit cu backup-ul. Starea de acum ramane ca o copie in folderul de date. Continui?', bkOk: 'Backup restaurat. Home reporneste, pagina se reincarca imediat.' });

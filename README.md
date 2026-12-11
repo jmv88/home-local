@@ -58,6 +58,12 @@ Everything is set in the app. A few environment variables for special setups:
 | `UPDATE_URL=off`, `PRICES_URL=off` | no update check, no dynamic power prices |
 | `REGISTER_ANYWHERE=1` | allow creating the first account from outside the home network (default: only home network / VPN) |
 
+## Backup
+
+Settings > Backup downloads one file with the database (without login sessions) and the HomeKit pairing keys, and restores it.
+Home also writes one every week to `data/backups` (the newest 4 are kept). Zigbee and Matter keep their own folders
+(`zigbee-data`, `matter-data`): copy those too when you move to a new machine.
+
 ## Tests
 
 ```sh

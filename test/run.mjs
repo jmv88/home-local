@@ -693,4 +693,35 @@ app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
   ch4.kill(); eng.close(); fs.rmSync(d4, { recursive: true, force: true });
   ok('house engine: rooms follow its plan, Program edits it, night temperatures, proposals keep the house rule, its journal in Log');
 }
+{ // backup and restore: database without sessions + HomeKit pairing keys; restore swaps at the next start, old kept
+  const { spawn } = await import('node:child_process'); const zl = await import('node:zlib'); const { DatabaseSync } = await import('node:sqlite');
+  const d5 = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-bk-')); const hk5 = path.join(d5, 'homekit'); fs.mkdirSync(hk5); fs.writeFileSync(path.join(hk5, 'pairing.json'), '{"tado":{"k":"one"}}');
+  const port = 44700 + Math.floor(Math.random() * 1000); const env = { ...process.env, DATA: d5, HK_DATA: hk5, PORT: String(port), HOST: '127.0.0.1', HK_URL: 'mock' }; delete env.LAN_LISTEN;
+  const b5 = 'http://127.0.0.1:' + port; let ch5;
+  const start = async () => { ch5 = spawn(process.execPath, ['app/server.js'], { env, stdio: 'ignore' }); for (let i = 0; i < 80; i++) { try { await fetch(b5 + '/api/hello'); return; } catch { await new Promise(r => setTimeout(r, 100)); } } throw new Error('no start'); };
+  await start();
+  const rr = await fetch(b5 + '/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'bk', pass: 'longenough1' }) }); const c5 = rr.headers.get('set-cookie').split(';')[0];
+  const post = (u, b) => fetch(b5 + u, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: c5 }, body: JSON.stringify(b) });
+  await post('/api/settings', { holidays: ['2026-12-24'] });
+  const gz = Buffer.from(await (await fetch(b5 + '/api/backup', { headers: { cookie: c5 } })).arrayBuffer());
+  const bj = JSON.parse(zl.gunzipSync(gz).toString()); assert.equal(bj.app, 'home'); assert.ok(bj.files['homekit/pairing.json']);
+  const tf = path.join(d5, 'check.db'); fs.writeFileSync(tf, Buffer.from(bj.db, 'base64')); const tdb = new DatabaseSync(tf); assert.equal(tdb.prepare('SELECT count(*) n FROM sessions').get().n, 0, 'no sessions in the backup'); tdb.close();
+  await post('/api/settings', { holidays: ['2027-01-01'] }); fs.writeFileSync(path.join(hk5, 'pairing.json'), '{}');
+  let r5 = await fetch(b5 + '/api/restore', { method: 'POST', headers: { cookie: c5, 'Content-Type': 'application/octet-stream' }, body: Buffer.from('not a backup') });
+  assert.equal(r5.status, 400); assert.equal((await r5.json()).error, 'badfile');
+  const exited = new Promise(r => ch5.on('exit', r));
+  r5 = await fetch(b5 + '/api/restore', { method: 'POST', headers: { cookie: c5, 'Content-Type': 'application/octet-stream' }, body: gz }); assert.equal(r5.status, 200);
+  await exited; await start();
+  assert.equal((await fetch(b5 + '/api/state', { headers: { cookie: c5 } })).status, 401, 'old session gone after restore');
+  const lr = await fetch(b5 + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'bk', pass: 'longenough1' }) }); const c6 = lr.headers.get('set-cookie').split(';')[0];
+  const set5 = await (await fetch(b5 + '/api/settings', { headers: { cookie: c6 } })).json(); assert.deepEqual(set5.holidays, ['2026-12-24']);
+  assert.equal(fs.readFileSync(path.join(hk5, 'pairing.json'), 'utf8'), '{"tado":{"k":"one"}}'); assert.ok(fs.readdirSync(d5).some(f => /^before-restore-.*\.db$/.test(f)));
+  ch5.kill(); fs.rmSync(d5, { recursive: true, force: true }); ok('backup: download without sessions, restore brings back settings and HomeKit pairings, previous state kept');
+}
+{ // weekly automatic backup, newest 4 kept
+  app.setS('backupLast', 0); app.autoBackup(); assert.equal(app.listBackups().length, 1);
+  app.autoBackup(); assert.equal(app.listBackups().length, 1, 'not again within the week');
+  app.setS('backupAuto', false); app.setS('backupLast', 0); app.autoBackup(); assert.equal(app.listBackups().length, 1, 'setting off'); app.setS('backupAuto', true);
+  ok('automatic weekly backup in data/backups, can be switched off');
+}
 console.log('ALL OK', n); process.exit(0);
