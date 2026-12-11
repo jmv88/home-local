@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.67.0",
+  "date": "2026-12-11",
+  "de": [
+   "Schimmelwarnung pro Raum mit kalten Wänden: Home schätzt aus Außentemperatur, Raumtemperatur und Feuchte, wie feucht es an der Außenwand ist, und sagt, ob jetzt Stoßlüften hilft oder ob der Raum warm gehalten werden soll"
+  ],
+  "en": [
+   "Mould warning per room with cold walls: from the outside temperature, room temperature and humidity Home estimates how humid it is at the outer wall and says whether airing helps now or the room should be kept warm"
+  ],
+  "ro": [
+   "Avertizare de mucegai pe camera, cu peretii reci: din temperatura de afara, temperatura camerei si umiditate, Home estimeaza cat de umed e la peretele exterior si spune daca ajuta aerisirea acum sau trebuie tinuta camera calda"
+  ]
+ },
+ {
   "v": "0.66.0",
   "date": "2026-12-11",
   "de": [

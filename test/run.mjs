@@ -194,6 +194,14 @@ if (m > 60 && m < 1380) {
   app.setS('presenceCfg', c0); app.setS('arrivals', []);
   ok('usual coming home: learned per weekday, preheating before it only with the setting');
 }
+{ // mould at cold walls: surface humidity from the outside temperature; airing advice only when the air outside is drier
+  const w = { at: Date.now(), temp: 0, hum: 80 };
+  assert.equal(app.mouldRisk({ temp: 21, humidity: 45 }, w), null, '45 % is fine');
+  const r = app.mouldRisk({ temp: 20, humidity: 65 }, w); assert.ok(r && r.rh >= 80 && r.wall === 14 && r.air === true, JSON.stringify(r));
+  assert.equal(app.mouldRisk({ temp: 20, humidity: 65 }, { ...w, temp: 15 }), null, 'mild outside: walls warm enough');
+  assert.equal(app.mouldRisk({ temp: 15, humidity: 85 }, { ...w, temp: 11.9, hum: 100 }).air, false, 'mild and humid outside: keep warm instead');
+  ok('mould at cold walls: wall surface humidity, airing or keep-warm advice');
+}
 { // tado schedule import: real block format (three-day timetable), off -> 5, merged neighbours, fake tado for the flow
   const ti = require('../app/tadoimport.js');
   const B = (d, a, b, c, on = true) => ({ dayType: d, start: a, end: b, setting: { type: 'HEATING', power: on ? 'ON' : 'OFF', temperature: on ? { celsius: c } : null } });
