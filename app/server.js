@@ -974,7 +974,7 @@ async function api(req, res, url) {
     }
     if (PUBLIC_DEMO || !CASA_URL) return send(res, 403, { error: 'demo' });
     if (!id.startsWith('c:')) return send(res, 400, { error: 'thing' });
-    const body = { id: id.slice(2) }; for (const k of ['on', 'fan', 'level', 'program', 'delayMin']) if (b[k] != null) body[k] = b[k]; if (b.auto === true) body.auto = true; if (b.startAt === 2 || b.startAt === 3) body.startAt = b.startAt; if (b.stop === true) body.stop = true; if (b.opts && typeof b.opts === 'object') body.opts = { HalfLoad: b.opts.HalfLoad === true, IntensivZone: b.opts.IntensivZone === true, VarioSpeedPlus: b.opts.VarioSpeedPlus === true };
+    const body = { id: id.slice(2) }; for (const k of ['on', 'fan', 'level', 'program', 'delayMin']) if (b[k] != null) body[k] = b[k]; if (b.auto === true) body.auto = true; if (b.startAt === 2 || b.startAt === 3) body.startAt = b.startAt; if (typeof b.early === 'boolean') body.early = b.early; if (b.stop === true) body.stop = true; if (b.opts && typeof b.opts === 'object') body.opts = { HalfLoad: b.opts.HalfLoad === true, IntensivZone: b.opts.IntensivZone === true, VarioSpeedPlus: b.opts.VarioSpeedPlus === true };
     try { const r = await fetch(CASA_URL + '/things/act', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) }); const j = await r.json().catch(() => ({})); return send(res, r.ok ? 200 : 400, r.ok ? { ok: true } : { error: j.error || 'HTTP ' + r.status }); }
     catch (e) { return send(res, 502, { error: e.message }); }
   }

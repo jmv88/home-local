@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.54.0",
+  "date": "2026-12-11",
+  "de": [
+   "Luftreiniger (Auto): \"Schon vorher einschalten\" lernt aus 4 Wochen, wann die Luft meist schlechter wird (z. B. beim Kochen), und startet 15 Minuten vorher leise"
+  ],
+  "en": [
+   "Air purifier (Auto): \"Switch on beforehand\" learns from 4 weeks when the air usually gets worse (e.g. cooking) and starts quietly 15 minutes before"
+  ],
+  "ro": [
+   "Purificator (Auto): \"Porneste dinainte\" invata din 4 saptamani cand se strica de obicei aerul (de ex. la gatit) si porneste incet cu 15 minute inainte"
+  ]
+ },
+ {
   "v": "0.53.0",
   "date": "2026-12-11",
   "de": [
