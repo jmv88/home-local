@@ -610,3 +610,9 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 /* name field for a phone in the network list: the whole row, so the hint "Name (z. B. Anna)" is not cut off */
 .li2 > span { min-width: 0; max-width: 100%; } .li2 > span b, .li2 > span small { overflow-wrap: anywhere; }
 .li2 .padd { flex: 1 1 100%; min-width: 0; } .li2 .padd input { flex: 1 1 0; width: 0; min-width: 0; }
+/* plus.js tables (year on year, tenant, oil orders) */
+.w { overflow-x: auto; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6px 0; }
+.tbl th, .tbl td { text-align: left; padding: 5px 4px; border-bottom: 1px solid rgba(0, 0, 0, .08); white-space: nowrap; }
+.tbl th { font-weight: 600; color: var(--muted, #666); font-size: 12.5px; }
+.tbl td.ok { color: #1b7f3b; } .tbl td.warn { color: #b25e00; }

@@ -1,5 +1,55 @@
 [
  {
+  "v": "0.75.0",
+  "date": "2026-12-11",
+  "de": [
+   "Sparen: Heizungsprüfung nach GModG mit Fälligkeit, Erinnerung und Bericht für den Installateur",
+   "Sparen: Vorjahresvergleich (Heizstunden je Gradtag)",
+   "Sparen: Heizöl-Bestellungen mit Preis je 100 l und Bestelldatum",
+   "Sparen: Mieter-Modus für die monatliche Verbrauchsinfo (HeizkostenV)",
+   "Luftfeuchte: Schimmelrisiko niedrig / erhöht / hoch je Raum (DIN 4108-2)",
+   "Standort: Kurzbefehl „Ich gehe schlafen“ (Nachttemperatur bis zum Morgen)",
+   "Gerätecheck meldet, wenn eine andere App denselben Heizkörper immer wieder umstellt"
+  ],
+  "en": [
+   "Saving: heating check under GModG with due date, reminder and report for the installer",
+   "Saving: year on year (heating hours per degree day)",
+   "Saving: heating oil orders with price per 100 l and order date",
+   "Saving: tenant mode for the monthly consumption info (HeizkostenV)",
+   "Humidity: mould risk low / elevated / high per room (DIN 4108-2)",
+   "Location: Shortcut \"I am going to bed\" (night temperature until the morning)",
+   "Device check reports when another app keeps changing the same radiator"
+  ],
+  "ro": [
+   "Economie: verificarea incalzirii dupa GModG cu scadenta, amintire si raport pentru instalator",
+   "Economie: comparatie cu anul trecut (ore de incalzire pe grad-zi)",
+   "Economie: comenzi de motorina cu pretul pe 100 l si data de comanda",
+   "Economie: mod chirias pentru informarea lunara despre consum (HeizkostenV)",
+   "Umiditate: risc de mucegai mic / crescut / mare pe camera (DIN 4108-2)",
+   "Locatie: scurtatura „Merg la culcare” (temperatura de noapte pana dimineata)",
+   "Verificarea dispozitivelor arata cand alta aplicatie schimba mereu acelasi calorifer"
+  ]
+ },
+ {
+  "v": "0.74.1",
+  "date": "2026-12-11",
+  "de": [
+   "Sparen: der Seitentitel ist wieder richtig",
+   "Ohne Internet zeigt der Hinweis wieder „Keine Verbindung übers Internet“",
+   "Abgleich-Bericht nennt das neue Gebäudemodernisierungsgesetz (GModG) statt des alten GEG"
+  ],
+  "en": [
+   "Saving: the page title is right again",
+   "Without internet the notice says \"No connection over the internet\" again",
+   "The balancing report names the new Building Modernisation Act (GModG) instead of the old GEG"
+  ],
+  "ro": [
+   "Economii: titlul paginii e din nou corect",
+   "Fara internet, mesajul spune din nou „Nu e legatura prin internet”",
+   "Raportul de echilibrare numeste noua lege GModG in loc de vechiul GEG"
+  ]
+ },
+ {
   "v": "0.74.0",
   "date": "2026-12-11",
   "de": [

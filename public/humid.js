@@ -60,7 +60,7 @@ function humSheet() {
     for (const x of z) {
       const r = huRate(x, H); if (r.k === 'dry') anyDry = true; if (['high', 'wet', 'mould'].includes(r.k)) anyWet = true;
       body += `<div class="card"><b>${esc(x.name)}: ${Math.round(x.humidity)} %</b> <span class="${huCls(r.k)}">${huLabel(r.k)}</span>${huBar(x.humidity, H)}
-        <small class="muted">${x.temp != null ? tmp(x.temp) + '° · ' + t('huDew', { t: tmp(r.dew) }) : ''}</small>${r.k === 'mould' && r.wall != null ? `<p class="muted">${t('huColdWall', { w: tmp(r.wall) })}</p>` : ''}</div>`;
+        <small class="muted">${x.temp != null ? tmp(x.temp) + '° · ' + t('huDew', { t: tmp(r.dew) }) : ''}</small>${r.k === 'mould' && r.wall != null ? `<p class="muted">${t('huColdWall', { w: tmp(r.wall) })}</p>` : ''}${x.mould ? `<p class="muted">${t('mlT')}: <span class="${{ low: 'ok', mid: 'warn', high: 'err' }[x.mould.level]}">${t('ml_' + x.mould.level)}</span>${x.mould.model === 'wall' ? ' · ' + t('mlWall', { w: tmp(x.mould.wall), r: x.mould.rh }) : ''}</p>` : ''}</div>`;
     }
     const tips = [...(anyWet ? t('huTipWet') : []), ...(anyDry ? t('huTipDry') : [])];
     if (tips.length) body += `<h3>${t('huTips')}</h3><ul>${tips.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;

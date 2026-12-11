@@ -11,6 +11,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-test-'));
 process.env.HK_URL = 'mock'; process.env.PRICES_URL = 'off'; process.env.UPDATE_URL = 'off'; process.env.DYN_URL = 'off'; process.env.DATA = tmp; process.env.LAN_LISTEN = '127.0.0.1:39998';   // the licence code is tested here; the free default in its own process below
 const sched = require('../app/schedule.js');
 let n = 0; const ok = (name) => { n++; console.log('ok', n, name); };
+{ const cl = require('./i18n-keys.cjs')(); assert.deepEqual(cl, [], 'a text key is defined by two files with different texts (the later file wins): ' + cl.join('; ')); ok('texts: no key defined twice by different files'); }
 
 // schedule maths
 const day = [{ min: 0, temp: 18 }, { min: 360, temp: 21 }, { min: 1320, temp: 18 }];
@@ -911,6 +912,37 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
     const th = require('../app/things/index.js'); assert.deepEqual(th.kinds().map(k => k.kind).sort(), ['camera', 'shellycloud']);
   } finally { delete process.env.HOSTED; }
   ok('hosted: private, loopback and home-network addresses refused, only internet device kinds offered');
+}
+{ // comparison features (app/plus.js): heating check, mould levels, bedtime, fighting controllers, tenant, oil, year on year
+  const P = app.plus; const post = (u, b) => fetch(base + u, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(b) });
+  app.setS('heater', { year: 2005, kind: 'oil' }); assert.equal(P.heaterDue().due, '2027-09-30');
+  app.setS('heater', { year: 2015, month: 6, kind: 'gas' }); assert.equal(P.heaterDue().due, '2031-06-01');
+  app.setS('heater', { year: 2015, kind: 'district' }); assert.equal(P.heaterDue(), null);
+  let r = await post('/api/heater', { kind: 'oil', year: 2008, month: 3, checked: null, remind: true }); assert.equal(r.status, 200); assert.equal((await r.json()).due.due, '2027-09-30');
+  assert.equal((await post('/api/heater', { kind: 'oil', year: 1800 })).status, 200); assert.equal(app.getS('heater').year, null, 'impossible year dropped');
+  const w = { temp: 0, hum: 80, at: Date.now() };
+  assert.equal(P.mouldLevel({ temp: 21, humidity: 60 }, w).level, 'high'); assert.equal(P.mouldLevel({ temp: 21, humidity: 50 }, w).level, 'mid'); assert.equal(P.mouldLevel({ temp: 21, humidity: 45 }, w).level, 'low');
+  assert.equal(P.mouldLevel({ temp: 21, humidity: 65 }, { ...w, temp: 18 }).model, 'room'); assert.equal(P.mouldLevel({ temp: 21, humidity: 65 }, { ...w, temp: 18 }).level, 'mid');
+  // bedtime: night value of the plan (03:00) until the morning rise, then the plan again
+  app.db.prepare("DELETE FROM blocks WHERE aid='x:sleep'").run(); for (const d of ['work', 'weekend']) for (const [mm, tt] of [[0, 18], [390, 21], [1320, 18]]) app.db.prepare('INSERT INTO blocks VALUES (?,?,?,?)').run('x:sleep', d, mm, tt);
+  const D = new Date(2027, 0, 13, 21, 30); app.setS('sleep', { at: D.getTime() });
+  assert.deepEqual(P.sleepTemp('x:sleep', new Date(2027, 0, 13, 22, 0)), { temp: 18, until: new Date(2027, 0, 14, 6, 30).getTime() });
+  assert.equal(P.sleepTemp('x:sleep', new Date(2027, 0, 14, 6, 45)), null, 'morning block: over');
+  app.setS('sleep', null); app.db.prepare("DELETE FROM blocks WHERE aid='x:sleep'").run();
+  { const g = await (await fetch(base + '/api/geo', { headers: { cookie } })).json(); assert.equal((await fetch(base + '/hook/geo?k=' + g.key + '&s=sleep')).status, 200); assert.ok(P.sleepOn()); assert.equal((await fetch(base + '/hook/geo?k=' + g.key + '&s=wake')).status, 200); assert.equal(P.sleepOn(), null); }
+  // two controllers: 3 changes right after Home set it -> device check item
+  app.setS('fights', []); for (let i = 0; i < 3; i++) P.fightLog('mock:2', 23, 21); assert.ok(P.fights().some(x => x.aid === 'mock:2' && x.kind === 'fight' && x.n === 3));
+  assert.ok((await (await fetch(base + '/api/check', { headers: { cookie } })).json()).list.some(x => x.kind === 'fight'), 'fight in the device check'); app.setS('fights', []);
+  // tenant + oil through the API
+  r = await post('/api/hkv', { on: true, unit: 'units', add: { m: '2026-11', v: 123.5 } }); let k = await r.json(); assert.ok(k.on && k.rows.some(x => x.m === '2026-11' && x.v === 123.5));
+  assert.equal((await post('/api/hkv', { add: { m: 'x', v: 1 } })).status, 400); k = await (await post('/api/hkv', { del: '2026-11' })).json(); assert.equal(k.rows.length, 0);
+  r = await post('/api/oil', { lead: 21, add: { d: '2026-10-01', l: 2000, eur: 2300 } }); let o = await r.json(); assert.equal(o.rows[0].per100, 115); assert.equal(o.avg100, 115);
+  assert.equal((await post('/api/oil', { add: { d: '2026-10-02', l: -5, eur: 1 } })).status, 400); app.setS('oil', null);
+  const pl = await (await fetch(base + '/api/plus', { headers: { cookie } })).json(); assert.ok(Array.isArray(pl.yoy.months) && pl.heater && pl.hkv && pl.oil);
+  await post('/api/heater', { kind: 'oil', year: 2008 });
+  const rep = await (await fetch(base + '/api/balance?format=html&lang=de', { headers: { cookie } })).text(); assert.match(rep, /Heizungsanlage/); assert.match(rep, /GModG/); assert.doesNotMatch(rep, /60b/);
+  app.setS('heater', null); app.setS('hkv', null);
+  ok('comparison features: heating check due dates, mould levels, bedtime, two controllers, tenant and oil entries, installer report');
 }
 app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
 { // house engine (CASA_URL + HEAT_VIA): its plan drives the rooms and is edited through Home; proposals keep the house rule
