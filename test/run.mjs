@@ -157,6 +157,25 @@ if (m > 60 && m < 1380) {
   app.db.prepare("DELETE FROM samples WHERE aid IN ('mock:2','mock:3','out')").run(); app.rateCache.clear();
   ok('flow temperature advice: wait / lower / keep from cold-day warm-up and holding time');
 }
+{ // tado schedule import: real block format (three-day timetable), off -> 5, merged neighbours, fake tado for the flow
+  const ti = require('../app/tadoimport.js');
+  const B = (d, a, b, c, on = true) => ({ dayType: d, start: a, end: b, setting: { type: 'HEATING', power: on ? 'ON' : 'OFF', temperature: on ? { celsius: c } : null } });
+  const blocks = [B('MONDAY_TO_FRIDAY', '00:00', '06:30', 18), B('MONDAY_TO_FRIDAY', '06:30', '08:00', 21.3), B('MONDAY_TO_FRIDAY', '08:00', '16:00', 0, false), B('MONDAY_TO_FRIDAY', '16:00', '22:00', 21), B('MONDAY_TO_FRIDAY', '22:00', '00:00', 18),
+    B('SATURDAY', '00:00', '00:00', 20), B('SUNDAY', '00:00', '00:00', 20)];
+  const pl = ti.plans(blocks);
+  assert.deepEqual(pl.work, [{ min: 0, temp: 18 }, { min: 390, temp: 21.5 }, { min: 480, temp: 5 }, { min: 960, temp: 21 }, { min: 1320, temp: 18 }]);
+  assert.deepEqual(pl.weekend, [{ min: 0, temp: 20 }]); assert.equal(pl.sundayDiffers, false);
+  const J = (o, st = 200) => ({ ok: st < 300, status: st, json: async () => o });
+  let pend = true; const fake = async (u, o) => {
+    if (u.endsWith('/device_authorize')) return J({ device_code: 'd1', user_code: 'ABC123', verification_uri_complete: 'https://login.tado.com/oauth2/device?user_code=ABC123', expires_in: 300, interval: 5 });
+    if (u.endsWith('/token')) return pend ? J({ error: 'authorization_pending' }, 400) : J({ access_token: 'tok' });
+    assert.equal(o.headers.authorization, 'Bearer tok');
+    if (u.endsWith('/me')) return J({ homes: [{ id: 7 }] }); if (u.endsWith('/homes/7/zones')) return J([{ id: 1, name: 'Wohnzimmer', type: 'HEATING' }, { id: 9, name: 'Warmwasser', type: 'HOT_WATER' }]);
+    if (u.endsWith('/activeTimetable')) return J({ id: 1, type: 'THREE_DAY' }); if (u.endsWith('/timetables/1/blocks')) return J(blocks); return J({}, 404); };
+  const st = await ti.start(fake); assert.equal(st.code, 'ABC123'); assert.equal(await ti.token('d1', fake), null); pend = false; assert.equal(await ti.token('d1', fake), 'tok');
+  const zs = await ti.read('tok', fake); assert.equal(zs.length, 1); assert.deepEqual(zs[0].work, pl.work);
+  ok('tado schedule import: blocks to Home plans, device login, only heating zones');
+}
 // HTTP: auth required, register once, no path traversal
 await new Promise(r => app.server.listen(0, '127.0.0.1', r));
 const base = 'http://127.0.0.1:' + app.server.address().port;

@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.59.0",
+  "date": "2026-12-11",
+  "de": [
+   "Zeitplan: einmalig aus der tado App übernehmen (bei tado bestätigen, Räume zuordnen; Home behält keinen tado Zugang)"
+  ],
+  "en": [
+   "Schedule: take it over once from the tado app (approve at tado, match the rooms; Home keeps no tado access)"
+  ],
+  "ro": [
+   "Program: se preia o data din aplicatia tado (confirmi la tado, potrivesti camerele; Home nu pastreaza accesul la tado)"
+  ]
+ },
+ {
   "v": "0.58.0",
   "date": "2026-12-11",
   "de": [
