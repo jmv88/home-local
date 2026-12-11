@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.66.0",
+  "date": "2026-12-11",
+  "de": [
+   "Gewohnte Heimkehr: Home lernt aus den Handys, wann ihr an jedem Wochentag nach Hause kommt, und heizt bei Abwesenheit rechtzeitig vorher wieder (Optionen > Anwesenheit, Standard aus)"
+  ],
+  "en": [
+   "Usual coming home: Home learns from the phones when you come home on each weekday and, while you are away, heats again in time before it (Settings > Presence, off by default)"
+  ],
+  "ro": [
+   "Ora obisnuita de venire: Home invata din telefoane cand veniti acasa in fiecare zi a saptamanii si, cand sunteti plecati, incalzeste din nou la timp inainte (Optionen > Anwesenheit, implicit oprit)"
+  ]
+ },
+ {
   "v": "0.65.0",
   "date": "2026-12-11",
   "de": [

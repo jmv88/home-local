@@ -183,6 +183,17 @@ if (m > 60 && m < 1380) {
   app.setS('icsCache', c0);
   ok('calendar as schedule: holiday, out and at-home events');
 }
+{ // usual coming home: 3 returns around 17:30 on the same weekday -> learned; with the setting, heating starts before it
+  app.setS('arrivals', []); const d = new Date(); d.setHours(17, 30, 0, 0);
+  for (const [w, m] of [[1, 0], [2, 20], [3, -15]]) { const x = new Date(d.getTime() - w * 7 * 86400000); x.setMinutes(x.getMinutes() + m); app.arriveLog(x.getTime(), 5 * 3600000); }
+  app.arriveLog(Date.now(), 3600000);   // back after 1 h: not counted
+  const u = app.usualArrival(d); assert.ok(u && u.min === 17 * 60 + 30 && u.n === 3, JSON.stringify(u));
+  const aid = 'mock:2', at = new Date(d.getTime() - 20 * 60000);
+  const c0 = app.getS('presenceCfg', {}); app.setS('presenceCfg', { ...c0, arrive: false }); assert.equal(app.comingSoon(aid, 21, at), false, 'off by default');
+  app.setS('presenceCfg', { ...c0, arrive: true }); assert.equal(app.comingSoon(aid, 21, at), true); assert.equal(app.comingSoon(aid, 21, new Date(d.getTime() - 5 * 3600000)), false, 'not hours before');
+  app.setS('presenceCfg', c0); app.setS('arrivals', []);
+  ok('usual coming home: learned per weekday, preheating before it only with the setting');
+}
 { // tado schedule import: real block format (three-day timetable), off -> 5, merged neighbours, fake tado for the flow
   const ti = require('../app/tadoimport.js');
   const B = (d, a, b, c, on = true) => ({ dayType: d, start: a, end: b, setting: { type: 'HEATING', power: on ? 'ON' : 'OFF', temperature: on ? { celsius: c } : null } });
