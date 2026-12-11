@@ -91,6 +91,7 @@
     [/^Alexa conectata la panou$/, 'Alexa verbunden', 'Alexa connected'],
     [/^Alexa deconectata de la panou$/, 'Alexa getrennt', 'Alexa disconnected'],
     [/^Soarele la pornirea din timp: (pornit|oprit)/, (i, o) => ['Sonne beim Vorheizen: ', 'Sun when preheating: '][i] + onOff[o][i]],
+    [/^Zile ca weekend din Home: ([^;]*)(?:; zile libere: (.*))?$/, (i, w, d) => { const D = { Du: ['So', 'Sun'], Lu: ['Mo', 'Mon'], Ma: ['Di', 'Tue'], Mi: ['Mi', 'Wed'], Jo: ['Do', 'Thu'], Vi: ['Fr', 'Fri'], Sa: ['Sa', 'Sat'] }; const ww = w === 'niciuna' ? ['keine', 'none'][i] : w.split(', ').map(x => (D[x] || [x, x])[i]).join(', '); return ['Wie Wochenende geheizt (aus Home): ', 'Heated like the weekend (from Home): '][i] + ww + (d ? ['; freie Tage: ', '; days off: '][i] + (i ? d : d.replace(/(\d{4})-(\d\d)-(\d\d)/g, '$3.$2.$1')) : ''); }],
     [/^Imprimanta: cerneala pe terminate/, 'Drucker: Tinte fast leer', 'Printer: ink running low'],
     [/^Imprimanta: pagina de intretinere printata/, 'Drucker: Pflegeseite gedruckt (Tinte trocknet nicht ein)', 'Printer: care page printed (ink does not dry)'],
     [/^(.+) conectat(?:: .*)?$/, (i, d) => /^(FRITZ!Box|Sensibo|Home Connect)$/.test(d) ? d + [' verbunden', ' connected'][i] : null],

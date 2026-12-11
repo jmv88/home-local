@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.73.0",
+  "date": "2026-12-11",
+  "de": [
+   "Feiertage, Wochenend-Tage, freie Tage und „Heute zu Hause“ gelten jetzt auch, wenn die Hausautomatik die Heizung steuert: diese Tage werden wie ein Wochenendtag geheizt",
+   "„Heute zu Hause“ auch auf der Startseite dieser Häuser"
+  ],
+  "en": [
+   "Public holidays, weekend days, days off and \"At home today\" now also count when the house automation controls the heating: those days are heated like a weekend day",
+   "\"At home today\" also on the start page of these houses"
+  ],
+  "ro": [
+   "Sarbatorile, zilele de weekend, zilele libere si „Azi acasa” conteaza acum si cand automatizarea casei conduce incalzirea: zilele acestea sunt incalzite ca o zi de weekend",
+   "„Azi acasa” si pe pagina de start a acestor case"
+  ]
+ },
+ {
   "v": "0.72.4",
   "date": "2026-12-11",
   "de": [

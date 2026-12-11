@@ -49,7 +49,18 @@ async function heatVia(aid, action, temp, who) {
 let house = null, houseAt = 0;
 async function houseTick() {
   if (!(HEAT_VIA && CASA_URL)) return;
-  try { const r = await fetch(CASA_URL + '/house', { signal: AbortSignal.timeout(5000) }); if (r.ok) { const j = await r.json(); if (j && j.plan && typeof j.plan === 'object') { house = j; houseAt = Date.now(); limitsFromHouse(j.limits); houseManual(); shadowTick(); } } } catch {}
+  try { const r = await fetch(CASA_URL + '/house', { signal: AbortSignal.timeout(5000) }); if (r.ok) { const j = await r.json(); if (j && j.plan && typeof j.plan === 'object') { house = j; houseAt = Date.now(); limitsFromHouse(j.limits); houseManual(); shadowTick(); daysPush(); } } } catch {}
+}
+// Feiertage, Wochenend-Tage, Freie Tage, 'Heute zu Hause' and calendar 'home' events also count in the owner's house:
+// the engine gets the weekend weekdays and the other weekend-like dates of the next 120 days (when they change, else every 6 h)
+let daysSent = '', daysAt = 0;
+async function daysPush() {
+  if (!(HEAT_VIA && CASA_URL)) return;
+  const weekend = (getS('weekend', [0, 6]) || []).map(Number), dates = [], d0 = new Date(); d0.setHours(12, 0, 0, 0);
+  for (let i = 0; i < 120; i++) { const d = new Date(d0.getTime() + i * 86400000); if (!weekend.includes(d.getDay()) && dayType(d) === 'weekend') dates.push(sched.ymd(d)); }
+  const body = JSON.stringify({ weekend, dates });
+  if (body === daysSent && Date.now() - daysAt < 6 * 3600000) return;
+  try { const r = await fetch(CASA_URL + '/days', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(5000) }); if (r.ok) { daysSent = body; daysAt = Date.now(); } } catch {}
 }
 // shadow check before the engine switch: every 5 min Home works out what it would set in each room (wanted(), same
 // plan) and compares it with what the house engine sets; nothing is written. Per room: minutes alike / different,
@@ -1168,7 +1179,7 @@ async function api(req, res, url) {
     if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' });
     const b = await readBody(req); const d = new Date(Date.now() + (b.tomorrow ? 86400000 : 0)); const k = sched.ymd(d);
     let L = (getS('dayHome', []) || []).filter(x => x >= sched.ymd(new Date())); L = b.on ? [...new Set([...L, k])] : L.filter(x => x !== k); setS('dayHome', L);
-    note(null, TK(b.on ? 'dayHomeOn' : 'dayHomeOff', { d: k })); Object.keys(st.sent).forEach(x => delete st.sent[x]); setTimeout(scheduleTick, 50);
+    note(null, TK(b.on ? 'dayHomeOn' : 'dayHomeOff', { d: k })); Object.keys(st.sent).forEach(x => delete st.sent[x]); setTimeout(scheduleTick, 50); daysPush();
     return send(res, 200, { ok: true });
   }
   if (p === '/api/learn' && m === 'GET') return send(res, 200, { list: getS('learnOn', true) === false ? [] : learnSuggest(), on: getS('learnOn', true) !== false });
@@ -1228,7 +1239,7 @@ async function api(req, res, url) {
     const zones = roomsView();
     const devices = db.prepare('SELECT z.aid, z.name, z.room_id, r.name room FROM zones z LEFT JOIN rooms r ON r.id = z.room_id ORDER BY r.sort, z.sort, z.aid').all().map(d => { const l = live.zones.find(x => x.aid === d.aid) || {}; return { ...d, driver: d.aid.split(':')[0], model: l.model || null, temp: l.temp ?? null, battery: l.battery ?? null, batteryLow: l.batteryLow === 1 || l.batteryLow === true, online: !!l.aid }; });
     const rooms = db.prepare('SELECT id, name, sort FROM rooms ORDER BY sort, id').all();
-    return send(res, 200, { dayProfile: houseOn() ? null : { today: dayType(new Date()), home: getS('dayHome', []).includes(sched.ymd(new Date())), feiertag: feiertage.isHoliday(new Date(), getS('feiertage', '')) }, boostMin: careCfg().boostMin, hum: { min: careCfg().humMin, max: careCfg().humMax, mould: careCfg().humMould }, links: (() => { const l = getS('latest', null) || {}; return { donate: process.env.DONATE_URL || l.donate || null, support: process.env.SUPPORT_URL || !l.support || /jurma\.site\/\?support=home/.test(l.support) ? SUPPORT_URL : l.support }; })(), gifts: false, role: user.role || 'admin', devices, rooms, license: lic(), presence: presState(), ok: live.ok, at: live.at, paired: live.paired, error: live.error, zones, outdoor: outdoor(), location: getS('location', null) ? getS('location').name : null, away: HEAT_VIA && CASA_URL ? (houseOn() && house.presence && house.presence.mode === 'away' ? { temp: house.minTemp || null, until: null, at: house.presence.since, via: true } : null) : getS('away', null), awayVia: !!(HEAT_VIA && CASA_URL), dayType: dayType(new Date()), readonly: READONLY && !HEAT_VIA, via: !!HEAT_VIA, demo: !!hkMock });
+    return send(res, 200, { dayProfile: { today: dayType(new Date()), home: getS('dayHome', []).includes(sched.ymd(new Date())), feiertag: feiertage.isHoliday(new Date(), getS('feiertage', '')) }, boostMin: careCfg().boostMin, hum: { min: careCfg().humMin, max: careCfg().humMax, mould: careCfg().humMould }, links: (() => { const l = getS('latest', null) || {}; return { donate: process.env.DONATE_URL || l.donate || null, support: process.env.SUPPORT_URL || !l.support || /jurma\.site\/\?support=home/.test(l.support) ? SUPPORT_URL : l.support }; })(), gifts: false, role: user.role || 'admin', devices, rooms, license: lic(), presence: presState(), ok: live.ok, at: live.at, paired: live.paired, error: live.error, zones, outdoor: outdoor(), location: getS('location', null) ? getS('location').name : null, away: HEAT_VIA && CASA_URL ? (houseOn() && house.presence && house.presence.mode === 'away' ? { temp: house.minTemp || null, until: null, at: house.presence.since, via: true } : null) : getS('away', null), awayVia: !!(HEAT_VIA && CASA_URL), dayType: dayType(new Date()), readonly: READONLY && !HEAT_VIA, via: !!HEAT_VIA, demo: !!hkMock });
   }
   if (p === '/api/set' && m === 'POST') {
     const b = await readBody(req); const aid = String(b.aid);
@@ -1660,6 +1671,7 @@ ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}<p><small>${e(X('balNot
     if (b.earlyStart != null) setS('earlyStart', !!b.earlyStart);
     if (b.earlyOff != null) setS('earlyOff', !!b.earlyOff);
     if (b.learnOn != null) setS('learnOn', !!b.learnOn);
+    setTimeout(daysPush, 100);
     if (b.feiertage != null) { const v = String(b.feiertage); if (v === '' || v === 'DE' || feiertage.STATES.includes(v.replace(/^DE-/, ''))) setS('feiertage', v); }
     if (b.sunAware != null && !!b.sunAware !== !!getS('sunAware', false)) { setS('sunAware', !!b.sunAware); if (CASA_URL) houseCall('/sun', { on: !!b.sunAware, who: user && user.name }).catch(e => console.error('sun via', e.message)); }
     if (b.earlyOffDip != null && [0.3, 0.5, 0.8, 1].includes(Number(b.earlyOffDip))) setS('earlyOffDip', Number(b.earlyOffDip));
