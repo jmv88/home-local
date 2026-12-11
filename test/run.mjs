@@ -435,6 +435,10 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   assert.equal((await post({ sub: { endpoint: 'http://evil/x', keys: sub.keys } })).status, 400); ok('non-https endpoint refused');
   await post({ op: 'off', sub }); assert.equal(app.db.prepare('SELECT COUNT(*) n FROM push_subs').get().n, 0);
   const w = await (await fetch(base + '/api/weekly', { headers: { cookie } })).json(); assert.ok(Array.isArray(w.rooms) && typeof w.hours === 'number'); ok('weekly report');
+  { app.smartCount('early'); app.smartCount('early'); app.smartCount('away'); app.smartCount('plan');
+    const r = await (await fetch(base + '/api/review', { headers: { cookie } })).json();
+    assert.equal(r.acts.early, 2); assert.equal(r.acts.away, 1); assert.ok(!('plan' in r.acts)); assert.ok(typeof r.hours === 'number');
+    ok('weekly review: counts what Home did by itself'); }
 }
 { // family account: may set temperatures, may not change schedules or settings
   const post = (u, b, c = cookie) => fetch(base + u, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: c }, body: JSON.stringify(b) });

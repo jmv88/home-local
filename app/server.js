@@ -69,6 +69,7 @@ function houseZone(room, v) {
   const out = { ...v, sched: true, house: true };
   if (lv) {
     const mid = new Date(); mid.setHours(0, 0, 0, 0);
+    { const wy = HOUSE_WHY[lv.why] || 'plan'; if (houseWhyLast[room.name] !== undefined && houseWhyLast[room.name] !== wy) smartCount(wy); houseWhyLast[room.name] = wy; }
     out.plan = { temp: lv.want, why: HOUSE_WHY[lv.why] || 'plan', next: lv.next && lv.next.at ? { min: Math.round((lv.next.at - mid.getTime()) / 60000), temp: lv.next.target } : null };
     out.override = lv.override ? { until: lv.override.until, temp: null } : null;
   }
@@ -346,7 +347,7 @@ function coolTick(z, ring, cfg, now) {
   if (cfg.on && !st.vent[z.aid] && win.some(r => now - r.at <= 12 * 60000 && r.temp - z.temp >= DROP[cfg.sens])) return;   // an open window: that message comes instead
   if (now - (st.cool[z.aid] || 0) < 3600000) return; st.cool[z.aid] = now;
   const m = Math.max(1, Math.round((now - peak.at) / 60000));
-  note(z.aid, TK('coolLog', { t: d, m })); notify('window', roomName(z.aid), TK('pushCool', { t: d, m }), 'cool' + z.aid);
+  smartCount('cool'); note(z.aid, TK('coolLog', { t: d, m })); notify('window', roomName(z.aid), TK('pushCool', { t: d, m }), 'cool' + z.aid);
 }
 async function restoreAfter(aid, prev) {
   delete st.sent[aid];
@@ -375,7 +376,7 @@ async function windowTick() {
       if (!w && open.length && now - st.cOpen[z.aid] >= 30000 && cfg.on && !st.vent[z.aid]) {
         st.win[z.aid] = { since: now, minT: z.temp, peak: z.temp, prev: { target: z.target, mode: z.mode }, restored: false, contact: true };
         if (!READONLY && z.mode !== 0) { try { await setZone(z.aid, z.target ?? 18, 0); } catch {} }
-        note(z.aid, TK('winContact', { n: open[0].name })); notify('window', roomName(z.aid), TK('winContact', { n: open[0].name }), 'win' + z.aid);
+        smartCount('window'); note(z.aid, TK('winContact', { n: open[0].name })); notify('window', roomName(z.aid), TK('winContact', { n: open[0].name }), 'win' + z.aid);
         continue;
       }
       if (w && w.contact) {
@@ -717,7 +718,7 @@ async function scheduleTick() {
     try {
       await setZone(zr.aid, w.temp, 1);
       st.sent[zr.aid] = { temp: w.temp, at: Date.now() }; changed = true;
-      note(zr.aid, TK('whyT', { w: w.why, t: w.temp }));
+      note(zr.aid, TK('whyT', { w: w.why, t: w.temp })); smartCount(w.why);
     } catch (e) { note(zr.aid, TK('err', { t: e.message })); }
   }
   if (changed) setTimeout(poll, 1500);
@@ -1059,6 +1060,7 @@ async function api(req, res, url) {
     } catch (e) { if (!res.headersSent) return send(res, 502, { error: String(e.message).slice(0, 120) }); return; }
   }
   if (p === '/api/weekly') return send(res, 200, weekly());
+  if (p === '/api/review') return send(res, 200, review());
   if (p === '/api/push' && m === 'GET') {
     const ep = url.searchParams.get('endpoint'); const s = ep && db.prepare('SELECT topics FROM push_subs WHERE endpoint=?').get(ep);
     return send(res, 200, { key: vapid().publicKey, topics: TOPICS, subscribed: !!s, mine: s ? JSON.parse(s.topics) : null, devices: db.prepare('SELECT COUNT(*) n FROM push_subs').get().n });
@@ -1763,6 +1765,29 @@ function seedDemo() {
 
 // battery, mould, lost connection, weekly report: checked every minute, each message at most once per period
 let lastOk = Date.now(), offSent = false;
+// what Home did on its own, per day (for the weekly review): early start, early lowering, away, window, ...
+function smartCount(kind, n = 1) {
+  if (!kind || kind === 'plan') return; const d = sched.ymd(new Date()); const S0 = getS('smart', {}) || {};
+  const o = S0[d] = S0[d] || {}; o[kind] = (o[kind] || 0) + n;
+  for (const k of Object.keys(S0)) if (k < sched.ymd(new Date(Date.now() - 21 * 86400000))) delete S0[k];
+  setS('smart', S0);
+}
+const houseWhyLast = {};
+// weekly review (owner 2026-12-11): this week vs last week, corrected for the weather (degree days), what Home did by
+// itself, the warmest and coolest room
+function review(now = Date.now()) {
+  { const S1 = getS('smart', {}) || {}; if (!Object.keys(S1).length) setS('smart', { [sched.ymd(new Date(now))]: {} }); }
+  const w = weekly(now);
+  const out = db.prepare("SELECT at, temp FROM samples WHERE aid='out' AND at > ? ORDER BY at").all(now - 14 * 86400000);
+  const ddOf = (a, b) => { const days = {}; for (const o of out) if (o.at >= a && o.at < b) { const k = sched.ymd(new Date(o.at)); (days[k] = days[k] || []).push(o.temp); } const l = Object.values(days).filter(x => x.length >= 6).map(x => x.reduce((q, y) => q + y, 0) / x.length); return l.length >= 2 ? { n: l.length, dd: l.reduce((q, m) => q + Math.max(0, 15 - m), 0) * 7 / l.length, mean: l.reduce((q, m) => q + m, 0) / l.length } : null; };
+  const c = ddOf(now - 7 * 86400000, now), p = ddOf(now - 14 * 86400000, now - 7 * 86400000);
+  let adj = null; if (c && p && c.n >= 4 && p.n >= 4 && c.dd > 5 && p.dd > 5 && w.prevHours > 0.5) adj = Math.round(((w.hours / c.dd) / (w.prevHours / p.dd) - 1) * 100);
+  const S0 = getS('smart', {}) || {}, acts = {}; for (const [d, o] of Object.entries(S0)) if (d >= sched.ymd(new Date(now - 6 * 86400000))) for (const [k, n] of Object.entries(o)) acts[k] = (acts[k] || 0) + n;
+  const temps = db.prepare('SELECT aid, AVG(temp) t FROM samples WHERE at > ? AND temp IS NOT NULL AND aid NOT IN (\'out\', \'sun\') AND aid NOT LIKE \'th:%\' GROUP BY aid').all(now - 7 * 86400000)
+    .filter(r => live.zones.some(z => z.aid === r.aid)).map(r => ({ name: roomName(r.aid), t: Math.round(r.t * 10) / 10 }));
+  const byT = {}; for (const r of temps) (byT[r.name] = byT[r.name] || []).push(r.t); const rt = Object.entries(byT).map(([name, l]) => ({ name, t: Math.round(l.reduce((q, x) => q + x, 0) / l.length * 10) / 10 })).sort((a, b) => b.t - a.t);
+  return { ...w, out: c ? Math.round(c.mean * 10) / 10 : null, prevOut: p ? Math.round(p.mean * 10) / 10 : null, adj, acts, since: Object.keys(S0).sort()[0] || null, warm: rt[0] || null, cool: rt.length > 1 ? rt[rt.length - 1] : null };
+}
 function weekly(now = Date.now()) {
   // heating time = time until the next sample while heating (samples are 5 min apart, older demo data 30 min; gaps capped at 30 min)
   const sum = (from, to) => db.prepare("SELECT aid, SUM(CASE WHEN heating=1 THEN MIN(COALESCE(nx, at + 300000) - at, 1800000) ELSE 0 END) ms FROM (SELECT aid, at, heating, LEAD(at) OVER (PARTITION BY aid ORDER BY at) nx FROM samples WHERE aid<>'out' AND at>=? AND at<?) GROUP BY aid").all(from, to);
@@ -2007,4 +2032,4 @@ if (require.main === module) {
   }
   loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
 }
-module.exports = { rateCache, flowAdvice, sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };
+module.exports = { review, smartCount, rateCache, flowAdvice, sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };

@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.61.0",
+  "date": "2026-12-11",
+  "de": [
+   "Wochenrückblick (Startseite, unter „Diese Woche“): Heizstunden, Kosten, Vergleich mit der Vorwoche auch wetterbereinigt, was Home von selbst gemacht hat, wärmster und kühlster Raum"
+  ],
+  "en": [
+   "Weekly review (home page, under 'This week'): heating hours, cost, comparison with last week also weather-adjusted, what Home did by itself, warmest and coolest room"
+  ],
+  "ro": [
+   "Rezumatul saptamanii (pagina principala, sub „Saptamana asta”): ore de incalzire, cost, comparatie cu saptamana trecuta si fara efectul vremii, ce a facut Home singur, camera cea mai calda si cea mai rece"
+  ]
+ },
+ {
   "v": "0.60.1",
   "date": "2026-12-11",
   "de": [
