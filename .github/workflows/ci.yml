@@ -16,7 +16,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm test
+      - name: npm test
+        # on failure the last lines also go into an annotation (readable without signing in)
+        run: npm test > test-output.txt 2>&1 || { cat test-output.txt; echo "::error title=tests failed::$(tail -30 test-output.txt | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')"; exit 1; }
   image:
     needs: test
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
