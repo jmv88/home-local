@@ -30,7 +30,7 @@ function sensorKind(dev) {   // a room thermometer (temperature, no climate) or 
 }
 // everything else on the stick for the devices page: lights, plugs/switches, door/window contacts, smoke, water, motion,
 // CO, temperature. Read from the exposes, so every model zigbee2mqtt knows works without code here.
-const BIN = { contact: 'contact', smoke: 'smoke', water_leak: 'leak', occupancy: 'motion', presence: 'motion', carbon_monoxide: 'co', gas: 'smoke' };
+const BIN = { contact: 'contact', smoke: 'smoke', water_leak: 'leak', occupancy: 'motion', presence: 'motion', carbon_monoxide: 'co', gas: 'gas' };
 function thingDefs(dev) {
   const ex = (dev.definition && dev.definition.exposes) || []; const out = [];
   for (const e of ex) {
@@ -56,6 +56,7 @@ function thingItems(dev, s) {
     else if (t.kind === 'leak') v.leak = s.water_leak === true;
     else if (t.kind === 'smoke') v.smoke = s[t.prop] === true;
     else if (t.kind === 'co') v.coDetected = s.carbon_monoxide === true;
+    else if (t.kind === 'gas') v.gas = s.gas === true;   // natural gas / LPG detectors (Heiman, Tuya ...)
     else if (t.kind === 'motion') v.motion = s[t.prop] === true;
     else if (t.kind === 'temp') v.temp = s.temperature != null ? Number(s.temperature) : null;
     else if (t.kind === 'hum') v.hum = s.humidity != null ? Number(s.humidity) : null;

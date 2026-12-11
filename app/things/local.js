@@ -43,6 +43,8 @@ function shellyGen1(st, se, devName) {
       const bat = st.bat && st.bat.value != null ? num(st.bat.value) : null;
       if (st.sensor && st.sensor.state) out.push({ key: 'sensor', kind: 'contact', name: dev, values: { contact: st.sensor.state === 'open' ? 1 : 0, battery: bat }, writable: [], range: {} });   // Door/Window 1+2
       if (typeof st.flood === 'boolean') out.push({ key: 'flood', kind: 'leak', name: dev, values: { leak: st.flood, battery: bat }, writable: [], range: {} });
+      // Shelly Gas: alarm_state none / mild / heavy (test = self-test, not an alarm)
+      if (st.gas_sensor && st.gas_sensor.alarm_state) out.push({ key: 'gas', kind: 'gas', name: dev, values: { gas: ['mild', 'heavy'].includes(st.gas_sensor.alarm_state), ppm: st.concentration && st.concentration.is_valid !== false ? num(st.concentration.ppm) : null }, writable: [], range: {} });
       if (typeof st.smoke === 'boolean') out.push({ key: 'smoke', kind: 'smoke', name: dev, values: { smoke: st.smoke, battery: bat }, writable: [], range: {} });
       if (st.tmp && st.hum) { out.push({ key: 'tmp', kind: 'temp', name: dev, values: { temp: num(st.tmp.tC ?? st.tmp.value) }, writable: [], range: {} }); out.push({ key: 'hum', kind: 'hum', name: dev, values: { hum: num(st.hum.value) }, writable: [], range: {} }); }
   return out;
@@ -50,7 +52,7 @@ function shellyGen1(st, se, devName) {
 
 // ── Shelly ──
 const shelly = {
-  kind: 'shelly', label: { de: 'Shelly (Relais, Dimmer, Rollladen, Tür/Fenster, Rauch, Wasser)', en: 'Shelly (relay, dimmer, blind, door/window, smoke, water)', ro: 'Shelly (releu, dimmer, jaluzea, usa/geam, fum, apa)' },
+  kind: 'shelly', label: { de: 'Shelly (Relais, Dimmer, Rollladen, Tür/Fenster, Rauch, Gas, Wasser)', en: 'Shelly (relay, dimmer, blind, door/window, smoke, gas, water)', ro: 'Shelly (releu, dimmer, jaluzea, usa/geam, fum, gaz, apa)' },
   fields: [{ k: 'url', type: 'url', req: true }, { k: 'user', type: 'text' }, { k: 'pass', type: 'password', secret: true }],
   async gen(c) { const j = await getJson(base(c.url) + '/shelly', c); return j.gen >= 2 ? 2 : 1; },
   async items(c) {

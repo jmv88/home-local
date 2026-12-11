@@ -226,7 +226,8 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
     { type: 'EndDevice', ieee_address: '0xc3', friendly_name: 'Lampe', definition: { vendor: 'IKEA', model: 'LED', exposes: [{ type: 'light' }] } },
     { type: 'Router', ieee_address: '0xc4', friendly_name: 'Stehlampe', definition: { vendor: 'IKEA', model: 'LED2', exposes: [{ type: 'light', features: [{ name: 'state', property: 'state', value_on: 'ON', value_off: 'OFF' }, { name: 'brightness', property: 'brightness', value_max: 254 }] }] } },
     { type: 'Router', ieee_address: '0xc5', friendly_name: 'Steckdose', definition: { vendor: 'Nous', model: 'A1Z', exposes: [{ type: 'switch', features: [{ name: 'state', property: 'state', value_on: 'ON', value_off: 'OFF' }] }, { type: 'numeric', name: 'power', property: 'power' }] } },
-    { type: 'EndDevice', ieee_address: '0xc6', friendly_name: 'Rauchmelder', definition: { vendor: 'Heiman', model: 'HS1SA', exposes: [{ type: 'binary', name: 'smoke', property: 'smoke' }, { type: 'numeric', name: 'battery', property: 'battery' }] } }]));
+    { type: 'EndDevice', ieee_address: '0xc6', friendly_name: 'Rauchmelder', definition: { vendor: 'Heiman', model: 'HS1SA', exposes: [{ type: 'binary', name: 'smoke', property: 'smoke' }, { type: 'numeric', name: 'battery', property: 'battery' }] } },
+    { type: 'EndDevice', ieee_address: '0xc7', friendly_name: 'Gasmelder', definition: { vendor: 'Heiman', model: 'HS1CG', exposes: [{ type: 'binary', name: 'gas', property: 'gas' }] } }]));
   const zb = require('../app/drivers/zigbee.js').create('mqtt://127.0.0.1:' + port);
   for (let i = 0; i < 50 && !zb.info().connected; i++) await new Promise(r => setTimeout(r, 20));
   await new Promise(r => setTimeout(r, 100));
@@ -246,14 +247,14 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   assert.deepEqual(find('zigbee2mqtt/Küche/set'), { occupied_heating_setpoint: 22.5, system_mode: 'heat' });
   assert.deepEqual(find('zigbee2mqtt/Flur/set'), { current_heating_setpoint: 5, preset: 'manual' });
   assert.deepEqual(find('zigbee2mqtt/bridge/request/permit_join'), { time: 240 }); ok('zigbee: set temperature, off without off-mode, manual preset, permit join (z2m 2.x)');
-  deliver('zigbee2mqtt/Stehlampe', JSON.stringify({ state: 'ON', brightness: 127 })); deliver('zigbee2mqtt/Steckdose', JSON.stringify({ state: 'OFF', power: 0 })); deliver('zigbee2mqtt/Rauchmelder', JSON.stringify({ smoke: true, battery: 15 }));
+  deliver('zigbee2mqtt/Stehlampe', JSON.stringify({ state: 'ON', brightness: 127 })); deliver('zigbee2mqtt/Steckdose', JSON.stringify({ state: 'OFF', power: 0 })); deliver('zigbee2mqtt/Rauchmelder', JSON.stringify({ smoke: true, battery: 15 })); deliver('zigbee2mqtt/Gasmelder', JSON.stringify({ gas: true }));
   await new Promise(r => setTimeout(r, 100));
   const th = await zb.things(); const byK = k => th.find(x => x.kind === k);
-  assert.equal(byK('light').values.brightness, 50); assert.deepEqual(byK('light').writable, ['on', 'brightness']); assert.equal(byK('outlet').values.on, false); assert.equal(byK('smoke').values.smoke, true); assert.equal(byK('smoke').values.battery, 15);
+  assert.equal(byK('light').values.brightness, 50); assert.deepEqual(byK('light').writable, ['on', 'brightness']); assert.equal(byK('outlet').values.on, false); assert.equal(byK('smoke').values.smoke, true); assert.equal(byK('smoke').values.battery, 15); assert.equal(byK('gas').values.gas, true); assert.equal(byK('gas').name, 'Gasmelder');
   assert.equal(byK('contact').values.contact, 1, 'window contact open (z2m contact:false)'); assert.ok(!th.some(x => x.name === 'Lampe'), 'light without state feature skipped');
   await zb.thing('0xc5:sw', 'on', true); await zb.thing('0xc4:sw', 'brightness', 100); await new Promise(r => setTimeout(r, 100));
   assert.deepEqual(find('zigbee2mqtt/Steckdose/set'), { state: 'ON' }); assert.deepEqual(find('zigbee2mqtt/Stehlampe/set'), { state: 'ON', brightness: 254 });
-  await assert.rejects(zb.thing('0xc6:smoke', 'on', true)); ok('zigbee: lights, plugs, smoke detector and door contact on the devices page, switched via MQTT');
+  await assert.rejects(zb.thing('0xc6:smoke', 'on', true)); ok('zigbee: lights, plugs, smoke and gas detectors and door contact on the devices page, switched via MQTT');
   { // Home Assistant bridge: discovery config + state, a setpoint from HA comes back
     const got = []; const rooms = [{ aid: 'mock:2', name: 'Wohnzimmer', temp: 20.5, target: 21, off: false, heating: true, humidity: 45 }];
     const ha = require('../app/habridge.js').create('mqtt://127.0.0.1:' + port, { rooms: () => rooms, setRoom: async (aid, v) => got.push([aid, v]) });
@@ -612,18 +613,18 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   const { shelly, valetudo } = require('../app/things/local.js'); let vac = 'docked'; const puts = [];
   const srv = http.createServer((q, s) => { let body = ''; q.on('data', c => body += c); q.on('end', () => { s.setHeader('Content-Type', 'application/json');
     if (q.url === '/shelly') return s.end(JSON.stringify({ type: 'SHDW-2' }));
-    if (q.url === '/status') return s.end(JSON.stringify({ sensor: { state: 'open', is_valid: true }, bat: { value: 18 }, tmp: { tC: 21 }, lux: { value: 40 } }));
+    if (q.url === '/status') return s.end(JSON.stringify({ sensor: { state: 'open', is_valid: true }, bat: { value: 18 }, tmp: { tC: 21 }, lux: { value: 40 }, gas_sensor: { sensor_state: 'normal', self_test_state: 'not_completed', alarm_state: 'mild' }, concentration: { ppm: 120, is_valid: true } }));
     if (q.url === '/settings') return s.end(JSON.stringify({ name: 'Balkontür' }));
     if (q.url === '/api/v2/robot') return s.end(JSON.stringify({ manufacturer: 'Roborock', modelName: 'S5', implementation: 'RoborockS5ValetudoRobot' }));
     if (q.url === '/api/v2/robot/state/attributes') return s.end(JSON.stringify([{ __class: 'StatusStateAttribute', value: vac }, { __class: 'BatteryStateAttribute', level: 87 }]));
     if (q.url === '/api/v2/robot/capabilities/BasicControlCapability' && q.method === 'PUT') { puts.push(JSON.parse(body).action); vac = 'cleaning'; return s.end('"OK"'); }
     s.statusCode = 404; s.end('{}'); }); });
   await new Promise(r => srv.listen(0, '127.0.0.1', r)); const su = 'http://127.0.0.1:' + srv.address().port;
-  const sh = await shelly.items({ url: su }); const dw = sh.find(x => x.kind === 'contact'); assert.equal(dw.values.contact, 1); assert.equal(dw.values.battery, 18); assert.equal(dw.name, 'Balkontür');
+  const sh = await shelly.items({ url: su }); const dw = sh.find(x => x.kind === 'contact'); assert.equal(dw.values.contact, 1); assert.equal(dw.values.battery, 18); assert.equal(dw.name, 'Balkontür'); const gs = sh.find(x => x.kind === 'gas'); assert.equal(gs.values.gas, true); assert.equal(gs.values.ppm, 120);
   let v = await valetudo.items({ url: su }); assert.equal(v[0].kind, 'vacuum'); assert.equal(v[0].name, 'Roborock S5'); assert.equal(v[0].values.status, 'docked'); assert.equal(v[0].values.on, false); assert.equal(v[0].values.battery, 87);
   await valetudo.act({ url: su }, 'robot', 'clean', 1); await valetudo.act({ url: su }, 'robot', 'dock', 1); await valetudo.act({ url: su }, 'robot', 'clean', 0); assert.deepEqual(puts, ['start', 'home', 'pause']);
   v = await valetudo.items({ url: su }); assert.equal(v[0].values.on, true); await assert.rejects(valetudo.act({ url: su }, 'robot', 'on', true));
-  srv.close(); ok('devices: FRITZ contact/bulb/water, Shelly door/window, Valetudo vacuum start/pause/dock');
+  srv.close(); ok('devices: FRITZ contact/bulb/water, Shelly door/window + Gas, Valetudo vacuum start/pause/dock');
   const { itemsOf } = require('../app/drivers/matter.js');
   const it = itemsOf({ node_id: 7, available: true, attributes: { '0/40/1': 'IKEA', '0/40/3': 'TRADFRI', '0/40/5': 'Stehlampe', '1/29/0': [{ '0': 257, '1': 1 }], '1/6/0': true, '1/8/0': 127,
     '2/29/0': [{ '0': 21, '1': 1 }], '2/69/0': false, '3/29/0': [{ '0': 118, '1': 1 }], '3/92/1': 1, '3/92/2': 0, '4/29/0': [{ '0': 116, '1': 1 }], '4/97/4': 66, '4/47/12': 180, '5/29/0': [{ '0': 0x10A, '1': 1 }], '5/6/0': false, '6/29/0': [{ '0': 0x11, '1': 1 }] } });

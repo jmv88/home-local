@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.48.0",
+  "date": "2026-12-11",
+  "de": [
+   "Gasmelder: Zigbee-Gasmelder und Shelly Gas, Alarm als Push mit Verhaltenshinweisen",
+   "CO-Melder zeigen jetzt „Kohlenmonoxid erkannt“ statt „Rauch erkannt“"
+  ],
+  "en": [
+   "Gas detectors: Zigbee gas detectors and Shelly Gas, alarm as a push with what to do",
+   "CO detectors now say \"Carbon monoxide detected\" instead of \"Smoke detected\""
+  ],
+  "ro": [
+   "Detectoare de gaz: Zigbee si Shelly Gas, alarma ca push cu ce trebuie facut",
+   "Detectoarele de CO scriu acum „Monoxid de carbon detectat” in loc de „Fum detectat”"
+  ]
+ },
+ {
   "v": "0.47.4",
   "date": "2026-12-11",
   "de": [
