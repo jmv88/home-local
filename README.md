@@ -11,6 +11,16 @@ detection, presence, savings plan and statistics, without a cloud account and wi
   internet is down.
 - **Languages:** German, English, Romanian.
 
+<p>
+<img src="docs/screenshots/home.png" width="190" alt="Home screen">
+<img src="docs/screenshots/rooms.png" width="190" alt="Rooms">
+<img src="docs/screenshots/room.png" width="190" alt="One room">
+<img src="docs/screenshots/devices.png" width="190" alt="Devices">
+<img src="docs/screenshots/save.png" width="190" alt="Saving plan">
+</p>
+
+Screenshots from the built-in demo house (`PUBLIC_DEMO=1`, simulated devices).
+
 ## Install
 
 With Docker (Raspberry Pi, Linux PC, NAS). Home needs host networking to find HomeKit devices and phones
