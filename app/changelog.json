@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.72.0",
+  "date": "2026-12-11",
+  "de": [
+   "Erste Schritte: bei einem neuen Home eine kurze Liste auf der Startseite (Heizung verbinden, Ort, Zeitplan, Handys) mit „Los“ zu jedem Schritt; bei der Einrichtung ein Link zum Demo-Haus"
+  ],
+  "en": [
+   "First steps: on a new Home a short list on the home page (connect heating, place, schedule, phones) with 'Go' for each step; during setup a link to the demo house"
+  ],
+  "ro": [
+   "Primii pasi: la un Home nou, o lista scurta pe pagina principala (conecteaza incalzirea, localitatea, programul, telefoanele) cu „Hai” la fiecare pas; la configurare, un link spre casa demonstrativa"
+  ]
+ },
+ {
   "v": "0.71.0",
   "date": "2026-12-11",
   "de": [

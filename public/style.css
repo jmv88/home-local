@@ -598,3 +598,6 @@ span.warn { color: #b45309; font-weight: 600; } span.ok { color: #15803d; font-w
 .scene.wide { grid-column: 1 / -1; }
 .dy-cheap { fill: #22a06b; background: #22a06b; } .dy-mid { fill: #c9ccd1; } .dy-dear { fill: #e5484d; background: #e5484d; } .dy-k { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; }
 #wgscript { width: 100%; font: 11px ui-monospace, Menlo, monospace; } .wg-steps { margin: 4px 0 8px 18px; padding: 0; } .wg-steps li { margin: 3px 0; }
+.gs { border-left: 4px solid #4c8bf5; } .gs-l { list-style: none; margin: 6px 0 0; padding: 0; } .gs-l li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #eee; } .gs-l li:last-child { border-bottom: 0; }
+.gs-l li > span:nth-child(2) { flex: 1; } .gs-l small { display: block; color: #6b7280; } .gs-n { width: 26px; height: 26px; border-radius: 50%; background: #eef2ff; color: #3b5bdb; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; flex: none; } .gs-l li.gsd .gs-n { background: #22a06b; color: #fff; } .gs-l li.gsd b { color: #6b7280; }
+.gs-ck { width: 16px; height: 16px; }

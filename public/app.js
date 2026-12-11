@@ -179,6 +179,7 @@ async function setup() {
     bindTabs(); fritzBox($('#fz'), async () => boot()); return;
   }
   shell(`<header class="top"><div><h1>${t('setupT')}</h1><p>${t('setupP')}</p></div></header>
+    ${me && !me.publicDemo ? `<p class="card muted gsdemo">${t('gsDemo')} <a href="https://demo-heizung.jurma.site/" target="_blank" rel="noopener">${t('gsDemoL')}</a></p>` : ''}
     <section class="card setup"><h3>${t('hkT')}</h3><p class="muted">${t('hkP')}</p><button class="btn primary" id="find">${t('search')}</button><div id="found"></div><p class="err" id="serr"></p></section>
     <section class="card" id="zb"></section>${S && S.paired ? '' : `<p class="foot">${t('setupLater')}</p>`}`);
   zigbeeBox($('#zb'));
@@ -231,6 +232,7 @@ function home() {
     ${stale ? `<div class="alert"><b>${t('noLive')}</b><small>${t('noLiveP')}</small></div>` : ''}
     ${z.filter(x => x.window).map(x => `<div class="alert win ${x.window.forgotten ? 'big' : ''}"><b>${esc(x.window.forgotten ? t('winAlert', { n: x.name, m: x.window.minutes }) : t('winAlertNew', { n: x.name }))}</b><button class="btn small" data-winok="${esc(x.aid)}">${t('winClosedBtn')}</button></div>`).join('')}
     ${batt.map(x => `<div class="alert soft"><b>${t('battery')}: ${esc(x.name)}</b></div>`).join('')}
+    <section class="card gs" id="gs" hidden></section>
     <section class="card hc" id="hc" hidden></section>
     <section class="card lc" id="lc" hidden></section>
     <div class="hrow"><h2 class="h">${t('rooms')}</h2><span class="hacts">${!me.publicDemo && S.role !== 'family' ? `<button class="lnk" id="radd">+ ${t('radShort')}</button>` : ''}<button class="lnk" id="redit">${t('edit')}</button></span></div><div class="accs">${z.map(zoneTile).join('')}</div>
@@ -248,7 +250,7 @@ function home() {
   bindWin($('#app'), refresh);
   $('#app').querySelectorAll('[data-sim]').forEach(b => b.onclick = () => { b.disabled = true; api('/api/demo-presence', { gone: b.dataset.sim === '1' }).then(() => setTimeout(refresh, 1800)); });
   const ho = $('#hopen'); if (ho) { ho.onclick = () => openHelp('home'); $('#hhide').onclick = () => { localStorage.setItem('tl_helpseen', '1'); home(); }; }
-  weekCard($('#wk')); healthCard($('#hc')); learnCard($('#lc'));
+  weekCard($('#wk')); healthCard($('#hc')); if (window.startCard) startCard($('#gs')); learnCard($('#lc'));
   $('#redit').onclick = () => { view = 'rooms'; render(); scrollTo(0, 0); };
   const ra = $('#radd'); if (ra) ra.onclick = () => { addState = { step: 1, kind: null, known: (S.devices || []).map(d => d.aid) }; view = 'add'; render(); scrollTo(0, 0); };
   $('#towall').onclick = () => { location.hash = 'wand'; view = 'wall'; render(); };
