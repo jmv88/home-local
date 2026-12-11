@@ -15,4 +15,14 @@ async function geocode(name, lang = 'de') {
   const j = await (await fetch(u, { signal: AbortSignal.timeout(15000) })).json();
   return (j.results || []).map(r => ({ name: r.name, region: [r.admin1, r.country].filter(Boolean).join(', '), lat: r.latitude, lon: r.longitude }));
 }
-module.exports = { current, geocode };
+// daily mean outside temperature for past days (meter readings), dates as YYYY-MM-DD of the place:
+// the archive for older days (it lags ~5 days), the forecast API's past_days for the recent ones
+async function dailyMeans(lat, lon, from) {
+  const q = `latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&daily=temperature_2m_mean&timezone=auto`; const out = {};
+  const add = j => { const d = j && j.daily; if (d && d.time) d.time.forEach((k, i) => { if (d.temperature_2m_mean[i] != null) out[k] = d.temperature_2m_mean[i]; }); };
+  const today = new Date().toISOString().slice(0, 10), archEnd = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
+  if (from < archEnd) add(await (await fetch(`https://archive-api.open-meteo.com/v1/archive?${q}&start_date=${from}&end_date=${archEnd}`, { signal: AbortSignal.timeout(20000) })).json());
+  add(await (await fetch(`https://api.open-meteo.com/v1/forecast?${q}&past_days=10&forecast_days=1`, { signal: AbortSignal.timeout(15000) })).json());
+  delete out[today]; return out;
+}
+module.exports = { current, geocode, dailyMeans };

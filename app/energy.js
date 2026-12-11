@@ -113,7 +113,7 @@ function money(tariff, rooms) {
   const kwhPerHour = kwhYear / yearH;
   const per = rooms.map(r => { const share = H > 1 ? (r.heatH || 0) / H : 1 / Math.max(1, rooms.length); const cost = kwhYear * share * tariff.price; return { aid: r.aid, costYear: Math.round(cost), saveYear: r.savingPct ? Math.round(cost * r.savingPct / 100) : 0 }; });
   const costYear = per.reduce((a, r) => a + r.costYear, 0);
-  const out = { price: tariff.price, kwhYear: Math.round(kwhYear), estimated: !(tariff.kwhYear > 0), insulation: ins, kwhPerHour, costYear, saveYear: per.reduce((a, r) => a + r.saveYear, 0), rooms: per };
+  const out = { price: tariff.price, kwhYear: Math.round(kwhYear), estimated: !(tariff.kwhYear > 0), fromMeter: !!tariff.fromMeter, insulation: ins, kwhPerHour, costYear, saveYear: per.reduce((a, r) => a + r.saveYear, 0), rooms: per };
   // CO2 price inside the bill (BEHG 2026: 65 EUR/t; ETS2 from 2028 expected higher): kg CO2 per kWh fuel, incl. 19 % VAT
   const EF = { gas: 0.201, oil: 0.266 }[tariff.fuel];
   if (EF) { const tco2 = kwhYear * EF / 1000; out.co2 = { t: Math.round(tco2 * 10) / 10, now: Math.round(tco2 * 65 * 1.19), at100: Math.round(tco2 * 100 * 1.19), at150: Math.round(tco2 * 150 * 1.19) }; }
@@ -142,4 +142,21 @@ function balance(rooms) {
   const hint = mr == null ? null : mr > 2.5 && !out.some(r => r.verdict === 'low') ? 'curveDown' : mr < 0.6 ? 'curveUp' : 'curveOk';
   return { ready: true, median: Math.round(med * 100) / 100, rateMedian: mr, hint, rooms: out };
 }
-module.exports = { balance, money, energyClass, lossK, insulation, ecoDay, roomPlan, demand };
+// real meter readings: use between readings, and a yearly figure scaled by heating degree-days (Gt20/15: days with a
+// mean below 15 count 20 - mean). reads: [{d:'YYYY-MM-DD', v}] sorted; factor: units -> kWh; tank: oil level in litres,
+// which goes down with use and up with a delivery (a period with a delivery in it is left out, its use is unknown).
+// dayOut: { 'YYYY-MM-DD': mean outside }. Days without outside data get the average of the covered days (needs 70 %).
+function meterYear(reads, factor, dayOut, tank = false) {
+  if (!reads || reads.length < 2) return null;
+  let units = 0, days = 0, kd = 0, have = 0;
+  for (let i = 1; i < reads.length; i++) {
+    const a = reads[i - 1], b = reads[i], du = tank ? a.v - b.v : b.v - a.v; if (du < 0) continue;
+    const t0 = Date.parse(a.d), t1 = Date.parse(b.d); units += du; days += Math.round((t1 - t0) / 86400000);
+    for (let t = t0; t < t1; t += 86400000) { const m = dayOut[new Date(t).toISOString().slice(0, 10)]; if (m != null) { have++; if (m < 15) kd += 20 - m; } }
+  }
+  if (days < 7 || !(units > 0)) return null;
+  const kwh = units * factor; const out = { days, units: Math.round(units * 10) / 10, kwh: Math.round(kwh), perDay: Math.round(kwh / days * 10) / 10, from: reads[0].d, to: reads[reads.length - 1].d, year: null };
+  if (have >= days * 0.7 && have > 0) { kd = kd * days / have; out.kd = Math.round(kd); if (kd >= 30) out.year = Math.round(kwh * YEAR_DD / kd); }
+  return out;
+}
+module.exports = { meterYear, balance, money, energyClass, lossK, insulation, ecoDay, roomPlan, demand };

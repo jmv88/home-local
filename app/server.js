@@ -1183,6 +1183,23 @@ async function api(req, res, url) {
     await presTick(true); setTimeout(scheduleTick, 50); setTimeout(poll, 1500);
     return send(res, 200, { ok: true });
   }
+  if (p === '/api/meter') {   // real meter readings (gas m³ or kWh) -> actual use and a yearly figure for the costs
+    if (m === 'POST') {
+      if (user.role === 'family') return send(res, 403, { error: 'family' });
+      const b = await readBody(req); const mt = meterCfg();
+      if (b.unit === 'm3' || b.unit === 'kWh') mt.unit = b.unit;
+      if (b.factor != null) { const f = Number(String(b.factor).replace(',', '.')); if (f >= 5 && f <= 13) mt.factor = f; }
+      if (b.del) mt.reads = mt.reads.filter(r => r.d !== b.del);
+      if (b.d != null) {
+        const v = Number(String(b.v ?? '').replace(',', '.')); if (!/^\d{4}-\d{2}-\d{2}$/.test(b.d) || !(v >= 0 && v < 1e8) || Date.parse(b.d) > Date.now() + 86400000) return send(res, 400, { error: 'reading' });
+        mt.reads = mt.reads.filter(r => r.d !== b.d); mt.reads.push({ d: b.d, v }); mt.reads.sort((x, y) => x.d.localeCompare(y.d));
+        const i = mt.reads.findIndex(r => r.d === b.d); if (!isTank() && ((i > 0 && mt.reads[i - 1].v > v) || (i < mt.reads.length - 1 && mt.reads[i + 1].v < v))) { mt.reads = mt.reads.filter(r => r.d !== b.d); return send(res, 400, { error: 'order' }); }
+        mt.reads = mt.reads.slice(-60);
+      }
+      setS('meter', mt); if (b.d != null) await Promise.race([meterWx(true), new Promise(r => setTimeout(r, 8000))]); return send(res, 200, { ok: true, meter: meterNow() });
+    }
+    return send(res, 200, meterNow());
+  }
   if (p === '/api/tariff' && m === 'POST') {
     const b = await readBody(req); const n = (x, lo, hi) => { const v = Number(String(x ?? '').replace(',', '.')); return v >= lo && v <= hi ? v : null; };
     const fuel = prices.RANGE[b.fuel] ? b.fuel : 'gas';
@@ -1197,7 +1214,7 @@ async function api(req, res, url) {
       const r = energy.roomPlan({ name: zr.name, samples, out, work: planFor(zr.aid, 'work'), weekend: planFor(zr.aid, 'weekend'), dayType, floor: houseFloor(zr.aid) });
       return { aid: zr.aid, name: members(zr.aid).length > 1 ? roomName(zr.aid) + ' · ' + zr.name : roomName(zr.aid), sched: !!zr.sched_on || !!(houseOn() && house.plan[roomOfAid(zr.aid)]), work: planFor(zr.aid, 'work'), weekend: planFor(zr.aid, 'weekend'), ...r };
     });
-    return send(res, 200, { rooms, hasOutdoor: out.length > 24, tariff: getS('tariff', null), money: energy.money(tariffNow(), rooms), eff: tariffNow(), std: prices.standard(getS('priceFeed', null)) });
+    return send(res, 200, { rooms, hasOutdoor: out.length > 24, tariff: getS('tariff', null), money: moneyNow(rooms), meter: meterNow(), eff: tariffNow(), std: prices.standard(getS('priceFeed', null)) });
   }
   if (p === '/api/balance' && m === 'GET') {
     const out = db.prepare("SELECT at, temp FROM samples WHERE aid='out' AND at > ? ORDER BY at").all(Date.now() - 31 * 86400000);
@@ -1627,7 +1644,7 @@ function weekly(now = Date.now()) {
     // radiators of one room count once (weekly hours are per room too)
     const byRoom = {}; for (const r of rs) { const k = roomName(r.aid); (byRoom[k] = byRoom[k] || []).push(r); }
     const rooms2 = Object.values(byRoom).map(l => ({ heatH: l.reduce((a, r) => a + r.heatH, 0) / l.length, dd: Math.max(...l.map(r => r.dd)), insulation: l[0].insulation }));
-    const mo = energy.money(tf, rooms2);
+    const mo = moneyNow(rooms2);
     if (mo) eur = { now: Math.round(t * mo.kwhPerHour * tf.price * 100) / 100, prev: Math.round(p * mo.kwhPerHour * tf.price * 100) / 100 };
   }
   return { eur, hours: Math.round(t * 10) / 10, prevHours: Math.round(p * 10) / 10, pct: p > 0.5 ? Math.round((t - p) / p * 100) : null, rooms };
@@ -1687,6 +1704,23 @@ async function priceTick(force) {
   try { setS('priceFeed', { ...(await prices.fetchFeed(PRICES_URL)), at: Date.now() }); } catch (e) { console.error('prices', e.message); priceAt = Date.now() - 24 * 3600000 + 15 * 60000; }   // retry in 15 min
 }
 const tariffNow = () => prices.effective(getS('tariff', null), getS('priceFeed', null));
+const meterCfg = () => ({ unit: 'm3', factor: 10.3, reads: [], ...(getS('meter', null) || {}) });
+const isTank = () => (getS('tariff', null) || {}).fuel === 'oil';
+function meterNow() {
+  const mt = meterCfg(), tank = isTank(); mt.tank = tank; const f = tank ? prices.KWH_PER_L : mt.unit === 'm3' ? mt.factor : 1; if (mt.reads.length < 2) return { ...mt, use: null };
+  const days = {}; for (const r of db.prepare("SELECT at, temp FROM samples WHERE aid='out' AND at >= ? AND temp IS NOT NULL").all(Date.parse(mt.reads[0].d) - 86400000)) { const k = new Date(r.at).toISOString().slice(0, 10); (days[k] = days[k] || []).push(r.temp); }
+  const dayOut = { ...((getS('dayMeans', null) || {}).days || {}) }; for (const k in days) if (days[k].length >= 6) dayOut[k] = days[k].reduce((a, b) => a + b, 0) / days[k].length;
+  return { ...mt, use: energy.meterYear(mt.reads, f, dayOut, tank) };
+}
+// weather for the meter periods: daily means from Open-Meteo (only the place is sent), once a day and after a new reading
+async function meterWx(force) {
+  const mt = meterCfg(), loc = getS('location', null); if (mt.reads.length < 2 || !loc || hkMock) return;
+  const c = getS('dayMeans', null) || { at: 0, days: {} }; if (!force && Date.now() - c.at < 20 * 3600000) return;
+  try { const d = await weather.dailyMeans(loc.lat, loc.lon, mt.reads[0].d); const keep = Object.fromEntries(Object.entries({ ...c.days, ...d }).filter(([k]) => k >= mt.reads[0].d)); setS('dayMeans', { at: Date.now(), days: keep }); }
+  catch (e) { setS('dayMeans', { ...c, at: Date.now() - 18 * 3600000 }); console.error('meter weather', e.message); }
+}
+// money with the measured yearly use when there are readings and the bill figure was left empty
+function moneyNow(rooms) { const tf = tariffNow(); const mu = meterNow().use; return energy.money(tf && !(tf.kwhYear > 0) && mu && mu.year ? { ...tf, kwhYear: mu.year, fromMeter: true } : tf, rooms); }
 let icsAt = 0;
 async function icsTick(force) {
   const c = getS('icsCfg', null); if (!c || !c.url) return;
@@ -1737,7 +1771,7 @@ function autoBackup() {
     for (const f of listBackups().slice(4)) fs.rmSync(path.join(dir, f), { force: true });
   } catch (e) { console.error('auto backup', e.message); }
 }
-async function loop() { try { autoBackup(); autoUpdate(); } catch {} try { haTick(); } catch (e) { console.error('ha', e.message); } dynTick().catch(() => {}); calTick().catch(e => console.error('cal', e)); icsTick().catch(() => {}); priceTick().catch(() => {}); latestTick().catch(() => {}); await poll(); sample(); alertsTick().catch(e => console.error('alerts', e)); await wxTick(); await presTick().catch(e => console.error('presence', e)); await scheduleTick().catch(e => console.error('tick', e)); }
+async function loop() { try { autoBackup(); autoUpdate(); } catch {} meterWx().catch(() => {}); try { haTick(); } catch (e) { console.error('ha', e.message); } dynTick().catch(() => {}); calTick().catch(e => console.error('cal', e)); icsTick().catch(() => {}); priceTick().catch(() => {}); latestTick().catch(() => {}); await poll(); sample(); alertsTick().catch(e => console.error('alerts', e)); await wxTick(); await presTick().catch(e => console.error('presence', e)); await scheduleTick().catch(e => console.error('tick', e)); }
 { const fz = getS('fritz', null); if (fz && fz.url && HK_URL !== 'mock') DRV.fritz = fritzDrv.create(fz); }   // FRITZ!Box set up in the app
 // self-check with repairs (app/doctor.js): stateless HTTP drivers are created again, the rest keeps its connection
 const doctor = doctorLib.create({ db, DRV, live, things, netlist, getS, setS, note, VERSION, dataDir: DATA,
@@ -1765,4 +1799,4 @@ if (require.main === module) {
   }
   loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
 }
-module.exports = { lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };
+module.exports = { moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };

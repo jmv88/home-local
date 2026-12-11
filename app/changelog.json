@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.52.0",
+  "date": "2026-12-11",
+  "de": [
+   "Neu unter Sparen: Zählerstände (Gas in m³ oder kWh, Wärme, Strom) oder bei Öl der Stand im Tank. Home zeigt den echten Verbrauch, rechnet ihn mit dem Wetter aufs Jahr hoch und nimmt ihn für die Kosten, wenn kein Jahresverbrauch eingetragen ist"
+  ],
+  "en": [
+   "New under Save: meter readings (gas in m³ or kWh, heat, power) or, with oil, the level in the tank. Home shows the real use, scales it to a year with the weather and uses it for the costs when no yearly use is entered"
+  ],
+  "ro": [
+   "Nou la Economii: citiri de contor (gaz in m³ sau kWh, caldura, curent) sau, la motorina, nivelul din rezervor. Home arata consumul real, il extinde pe un an dupa vreme si il foloseste la costuri cand nu e trecut consumul anual"
+  ]
+ },
+ {
   "v": "0.51.1",
   "date": "2026-12-11",
   "de": [

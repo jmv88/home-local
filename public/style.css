@@ -572,3 +572,7 @@ span.warn { color: #b45309; font-weight: 600; } span.ok { color: #15803d; font-w
 .hs-rules { border-top: 1px solid #e6e6ea; margin-top: 12px; padding-top: 4px; }
 .hs-rules .row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .hs-rules input[type=time] { width: auto; margin: -6px 0 8px 32px; }
+.mtl { margin: 8px 0 12px; }
+.mtrow { display: flex; align-items: baseline; gap: 12px; padding: 6px 0; border-bottom: 1px solid rgba(0,0,0,.06); }
+.mtrow span { flex: 1; color: #6b6f78; }
+.mtrow button { flex: none; }

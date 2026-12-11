@@ -84,6 +84,25 @@ if (m > 60 && m < 1380) {
   assert.ok(cold < med && med < mild, `cold ${cold} < median ${med} < mild ${mild}`); assert.ok(Math.abs(cold - 0.95) < 0.1, 'cold ' + cold);
   app.db.prepare("DELETE FROM samples WHERE aid IN ('wtest','out')").run(); ok('preheat speed learned per outside temperature (earlier start on cold days)');
 }
+{ // meter readings: 30 days at 5° outside = 30 x 15 Kd = 450 Kd; 300 m³ x 10 = 3000 kWh -> 3000 x 3600 / 450 = 24000 kWh a year
+  const { meterYear } = await import('../app/energy.js').then(m => m.default || m);
+  const dayOut = {}; for (let i = 0; i < 30; i++) dayOut[new Date(Date.parse('2026-01-01') + i * 86400000).toISOString().slice(0, 10)] = i % 10 ? 5 : null;
+  Object.keys(dayOut).forEach(k => dayOut[k] == null && delete dayOut[k]);
+  const r = meterYear([{ d: '2026-01-01', v: 1000 }, { d: '2026-01-31', v: 1300 }], 10, dayOut);
+  assert.equal(r.kwh, 3000); assert.equal(r.days, 30); assert.equal(r.perDay, 100); assert.equal(r.year, 24000, 'missing days filled with the average');
+  assert.equal(meterYear([{ d: '2026-01-01', v: 1000 }, { d: '2026-01-31', v: 1300 }], 10, {}).year, null, 'no weather -> no yearly figure');
+  assert.equal(meterYear([{ d: '2026-01-01', v: 1000 }, { d: '2026-01-03', v: 1010 }], 10, dayOut), null, 'under a week');
+  const tk = meterYear([{ d: '2026-01-01', v: 2000 }, { d: '2026-01-11', v: 1900 }, { d: '2026-01-16', v: 2800 }, { d: '2026-01-26', v: 2700 }], 10, dayOut, true);
+  assert.equal(tk.units, 200); assert.equal(tk.days, 20, 'oil tank: the period with the delivery is left out');
+  const sm = app.db.prepare('INSERT INTO samples (at, aid, temp) VALUES (?,?,?)'); const t0 = Date.now() - 40 * 86400000;
+  for (let h = 0; h < 40 * 24; h += 3) sm.run(t0 + h * 3600000, 'out', 5);
+  const d = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+  app.setS('meter', { unit: 'm3', factor: 10, reads: [{ d: d(35), v: 1000 }, { d: d(5), v: 1300 }] }); app.setS('tariff', { fuel: 'gas', auto: false, price: 0.1, kwhYear: null, area: 100 });
+  const mo = app.moneyNow([{ heatH: 100, dd: 300 }]); assert.ok(mo.fromMeter && Math.abs(mo.kwhYear - 24000) < 800, 'costs use the meter ' + mo.kwhYear); assert.equal(mo.estimated, false);
+  app.setS('tariff', { fuel: 'gas', auto: false, price: 0.1, kwhYear: 15000, area: 100 }); assert.equal(app.moneyNow([{ heatH: 100, dd: 300 }]).kwhYear, 15000, 'the bill figure wins');
+  app.setS('meter', null); app.setS('tariff', null); app.db.prepare("DELETE FROM samples WHERE aid='out'").run();
+  ok('meter readings: real use, yearly figure by degree-days, costs use it when no bill figure');
+}
 // HTTP: auth required, register once, no path traversal
 await new Promise(r => app.server.listen(0, '127.0.0.1', r));
 const base = 'http://127.0.0.1:' + app.server.address().port;
