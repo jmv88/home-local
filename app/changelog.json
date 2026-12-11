@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.72.4",
+  "date": "2026-12-11",
+  "de": [
+   "Probelauf vor dem Wechsel der Heizungssteuerung: Home rechnet alle 5 Minuten mit, was es in jedem Raum einstellen würde, und vergleicht es mit der bisherigen Steuerung (schreibt nichts)"
+  ],
+  "en": [
+   "Trial run before switching the heating control: every 5 minutes Home works out what it would set in each room and compares it with the current control (writes nothing)"
+  ],
+  "ro": [
+   "Proba inainte de schimbarea controlului incalzirii: la fiecare 5 minute Home calculeaza ce ar seta in fiecare camera si compara cu controlul actual (nu scrie nimic)"
+  ]
+ },
+ {
   "v": "0.72.3",
   "date": "2026-12-11",
   "de": [

@@ -49,7 +49,30 @@ async function heatVia(aid, action, temp, who) {
 let house = null, houseAt = 0;
 async function houseTick() {
   if (!(HEAT_VIA && CASA_URL)) return;
-  try { const r = await fetch(CASA_URL + '/house', { signal: AbortSignal.timeout(5000) }); if (r.ok) { const j = await r.json(); if (j && j.plan && typeof j.plan === 'object') { house = j; houseAt = Date.now(); limitsFromHouse(j.limits); houseManual(); } } } catch {}
+  try { const r = await fetch(CASA_URL + '/house', { signal: AbortSignal.timeout(5000) }); if (r.ok) { const j = await r.json(); if (j && j.plan && typeof j.plan === 'object') { house = j; houseAt = Date.now(); limitsFromHouse(j.limits); houseManual(); shadowTick(); } } } catch {}
+}
+// shadow check before the engine switch: every 5 min Home works out what it would set in each room (wanted(), same
+// plan) and compares it with what the house engine sets; nothing is written. Per room: minutes alike / different,
+// and the last 200 differences (start, end, both values and reasons). GET /api/shadow
+let shadowAt = 0;
+function shadowTick() {
+  if (!house || !house.rooms || Date.now() - shadowAt < 5 * 60000) return; shadowAt = Date.now();
+  const S = getS('shadow', null) || { since: Date.now(), rooms: {}, eps: [] }; const now = Date.now();
+  for (const r of db.prepare('SELECT r.name, MIN(z.aid) aid FROM rooms r JOIN zones z ON z.room_id = r.id GROUP BY r.id').all()) {
+    const lv = house.rooms[r.name]; if (!lv || lv.want == null) continue;
+    let w = null; try { w = wanted(r.aid); } catch {} if (!w) continue;
+    const hand = !!(lv.override && lv.override.until > now);
+    const R = S.rooms[r.name] || (S.rooms[r.name] = { same: 0, diff: 0, hand: 0 });
+    const open = S.eps.find(e => e.room === r.name && !e.to);
+    if (hand) { R.hand += 5; if (open) open.to = now; continue; }
+    const same = Math.abs(w.temp - lv.want) < 0.25;
+    R[same ? 'same' : 'diff'] += 5;
+    if (same) { if (open) open.to = now; continue; }
+    if (open && open.casa === lv.want && open.home === w.temp && open.why === w.why) continue;
+    if (open) open.to = now;
+    S.eps.push({ room: r.name, from: now, to: null, casa: lv.want, cwhy: HOUSE_WHY[lv.why] || lv.why, home: w.temp, why: w.why });
+  }
+  S.eps = S.eps.slice(-200); setS('shadow', S);
 }
 // a change by hand noticed by the house engine (thermostat wheel, Apple Home): learn it, unless it came from this app
 function houseManual() {
@@ -1125,6 +1148,8 @@ async function api(req, res, url) {
   }
   if (p === '/api/weekly') return send(res, 200, weekly());
   if (p === '/api/review') return send(res, 200, review());
+  if (p === '/api/shadow' && m === 'GET') return send(res, 200, getS('shadow', null) || { since: null, rooms: {}, eps: [] });
+  if (p === '/api/shadow' && m === 'DELETE') { if (user.role !== 'admin' && user.role != null) return send(res, 403, { error: 'family' }); setS('shadow', null); return send(res, 200, { ok: true }); }
   if (p === '/api/widget-key' && m === 'GET') { const W = getS('widget', null), c = getS('cloud', null); return send(res, 200, { key: W && W.key || null, cloud: c && c.house ? { url: c.url, house: c.house } : null }); }
   if (p === '/api/widget-key' && m === 'POST') {
     if (PUBLIC_DEMO || /^family$/.test(user.role || '')) return send(res, 403, { error: 'role' });
