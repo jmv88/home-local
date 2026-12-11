@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.72.2",
+  "date": "2026-12-11",
+  "de": [
+   "Fehlerbehebung iPhone: Datums- und Uhrzeitfelder sind nicht mehr breiter als ihre Spalte und liegen nicht mehr über dem Feld daneben"
+  ],
+  "en": [
+   "iPhone fix: date and time fields are no longer wider than their column and no longer cover the field next to them"
+  ],
+  "ro": [
+   "Corectura iPhone: campurile de data si ora nu mai sunt mai late decat coloana lor si nu mai acopera campul de alaturi"
+  ]
+ },
+ {
   "v": "0.72.1",
   "date": "2026-12-11",
   "de": [
