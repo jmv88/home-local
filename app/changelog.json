@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.56.1",
+  "date": "2026-12-11",
+  "de": [
+   "Vorheizen rechnet mit der Wettervorhersage für die Zeit des Aufheizens, nicht mit der Temperatur von jetzt (kalte Morgen: früher)"
+  ],
+  "en": [
+   "Preheating uses the weather forecast for the warm-up time, not the temperature right now (cold mornings: earlier)"
+  ],
+  "ro": [
+   "Pornirea din timp foloseste prognoza meteo pentru intervalul de incalzire, nu temperatura de acum (dimineti reci: mai devreme)"
+  ]
+ },
+ {
   "v": "0.56.0",
   "date": "2026-12-11",
   "de": [

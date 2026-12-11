@@ -322,6 +322,12 @@ async function wxTick() {
   wxAt = Date.now();
   try { const w = await weather.current(loc.lat, loc.lon); setS('weather', w); db.prepare('INSERT INTO samples VALUES (?,?,?,?,?,?)').run(w.at, 'out', w.temp, w.hum, null, 0); } catch (e) { console.error('weather', e.message); }
 }
+// outside temperature to expect between two times: mean of the forecast hours (weather fetch), else the current
+function outdoorMean(from, to) {
+  const w = getS('weather', null); if (!w) return null; const h = (w.hours || []).filter(x => x[0] >= from - 1800000 && x[0] <= to + 1800000);
+  if (h.length && Date.now() - w.at < 6 * 3600000) return h.reduce((a, x) => a + x[1], 0) / h.length;
+  return Date.now() - w.at < 3 * 3600000 ? w.temp : null;
+}
 const outdoor = () => { const w = getS('weather', null); return w && Date.now() - w.at < 3 * 3600000 ? w : null; };
 
 // ── open window: the temperature falls fast -> radiator off; rises again -> window closed, radiator back ──
@@ -539,7 +545,7 @@ function wanted(aid, now = new Date()) {
   const z = live.zones.find(x => x.aid === aid);
   if (nx && nx.temp > temp && getS('earlyStart', true)) {
     const cur = z && z.temp != null ? z.temp : temp;
-    const o = outdoor(); const lead = Math.min(careCfg().hp ? 300 : 150, Math.max(0, (nx.temp - cur) / warmRate(aid, o && o.temp) * 60));
+    const atNx = new Date(now).setHours(0, 0, 0, 0) + nx.min * 60000; const lead = Math.min(careCfg().hp ? 300 : 150, Math.max(0, (nx.temp - cur) / warmRate(aid, outdoorMean(Math.min(Date.now(), atNx), atNx)) * 60));
     if (nx.min - m <= lead) { temp = nx.temp; why = 'early'; }
   }
   // early switch-off (setting, default off): before a lower block, lower already while the room stays within the allowed dip;
