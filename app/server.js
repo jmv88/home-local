@@ -461,7 +461,9 @@ function planFor(aid, day) {
 }
 // owner's house rule for proposals: never below the away minimum, at night the bedroom / other rooms night temperatures
 const houseFloor = aid => { if (!houseOn()) return null; const n = house.night || {}; return { min: house.minTemp || 0, night: roomOfAid(aid) === n.bedroom ? n.temp : n.rest }; };
-function dayType(d) { const holidays = getS('holidays', []); const ymd = sched.ymd(d); return (getS('weekend', [0, 6]).includes(d.getDay()) || holidays.includes(ymd)) ? 'weekend' : 'work'; }
+// a 'home' event in the calendar (home office, sick, day off) that covers part of the day 06-18 makes it a weekend-like day
+function calHome(d) { const cal = getS('icsCache', null); if (!cal) return false; const a = new Date(d).setHours(6, 0, 0, 0), b = new Date(d).setHours(18, 0, 0, 0); return (cal.events || []).some(e => e.kind === 'home' && e.from < b && e.to > a); }
+function dayType(d) { const holidays = getS('holidays', []); const ymd = sched.ymd(d); return (getS('weekend', [0, 6]).includes(d.getDay()) || holidays.includes(ymd) || calHome(d)) ? 'weekend' : 'work'; }
 const rateCache = new Map();
 const learnedRate = aid => { const v = warmRateCalc(aid).med; const n = db.prepare('SELECT COUNT(*) n FROM samples WHERE aid=? AND heating=1 AND at > ?').get(aid, Date.now() - 30 * 86400000).n; return n >= 12 ? v : null; };
 // the room's cooling constant (per hour and degree of inside-outside difference), from the last 30 days, cached 6 h
@@ -631,7 +633,8 @@ function wanted(aid, now = new Date()) {
     if (d && Date.now() - d.last_seen < 7 * 60000 && m >= f && m < t2 && temp < rule.temp) { temp = rule.temp; why = 'device'; }
   }
   const cal = getS('icsCache', null);
-  if (cal && (cal.events || []).some(e => now.getTime() >= e.from && now.getTime() < e.to)) { const lim = presCfg().vacTemp; if (temp > lim) { temp = lim; why = 'vacation'; } }
+  if (cal && (cal.events || []).some(e => (!e.kind || e.kind === 'vac') && now.getTime() >= e.from && now.getTime() < e.to)) { const lim = presCfg().vacTemp; if (temp > lim) { temp = lim; why = 'vacation'; } }
+  if (cal && (cal.events || []).some(e => e.kind === 'away' && now.getTime() >= e.from && now.getTime() < e.to)) { const lim = presCfg().awayTemp; if (temp > lim) { temp = lim; why = 'calAway'; } }
   const away = getS('away', null);
   if (away && (!away.until || Date.now() < away.until)) { temp = Math.min(temp, away.temp || 17); why = 'away'; }
   const ps = presState();
@@ -644,7 +647,8 @@ function wanted(aid, now = new Date()) {
 function awayLimit() {
   let lim = null; const lower = (t, why) => { if (lim == null || t < lim.temp) lim = { temp: Number(t), why }; };
   const cal = getS('icsCache', null);
-  if (cal && (cal.events || []).some(e => Date.now() >= e.from && Date.now() < e.to)) lower(presCfg().vacTemp, 'vacation');
+  if (cal && (cal.events || []).some(e => (!e.kind || e.kind === 'vac') && Date.now() >= e.from && Date.now() < e.to)) lower(presCfg().vacTemp, 'vacation');
+  if (cal && (cal.events || []).some(e => e.kind === 'away' && Date.now() >= e.from && Date.now() < e.to)) lower(presCfg().awayTemp, 'calAway');
   const away = getS('away', null); if (away && (!away.until || Date.now() < away.until)) lower(away.temp || 17, 'away');
   const ps = presState(); if (ps && ps.state !== 'home') lower(ps.state === 'vacation' ? presCfg().vacTemp : presCfg().awayTemp, ps.state === 'vacation' ? 'vacation' : 'autoAway');
   return lim;
@@ -1267,7 +1271,8 @@ async function api(req, res, url) {
     if (!b.url) { setS('icsCfg', null); setS('icsCache', null); return send(res, 200, { ok: true }); }
     try { new URL(String(b.url).replace(/^webcal:/i, 'https:')); } catch { return send(res, 400, { error: 'url' }); }
     const match = String(b.match || '').trim().slice(0, 200); if (match) { try { new RegExp(match); } catch { return send(res, 400, { error: 'match' }); } }
-    setS('icsCfg', { url: String(b.url).slice(0, 1000), match: match || null }); await icsTick(true); Object.keys(st.sent).forEach(k => delete st.sent[k]);
+    const kw = k => { const v = String(b[k] == null ? ics.KINDS[k] : b[k]).trim().slice(0, 200); try { new RegExp(v); return v; } catch { return ics.KINDS[k]; } };
+    setS('icsCfg', { url: String(b.url).slice(0, 1000), match: match || null, home: kw('home'), away: kw('away') }); await icsTick(true); Object.keys(st.sent).forEach(k => delete st.sent[k]);
     return send(res, 200, { ok: true, cache: getS('icsCache', null) });
   }
   if (p === '/api/devrule' && m === 'POST') {
@@ -2098,7 +2103,7 @@ let icsAt = 0;
 async function icsTick(force) {
   const c = getS('icsCfg', null); if (!c || !c.url) return;
   if (!force && Date.now() - icsAt < 6 * 3600000) return; icsAt = Date.now();
-  try { const ev = await ics.load(c.url, c.match || undefined); setS('icsCache', { at: Date.now(), events: ev.filter(e => e.to > Date.now() - 86400000).slice(0, 200) }); }
+  try { const ev = await ics.load(c.url, { vac: c.match || ics.KINDS.vac, away: c.away == null ? ics.KINDS.away : c.away, home: c.home == null ? ics.KINDS.home : c.home }); setS('icsCache', { at: Date.now(), events: ev.filter(e => e.to > Date.now() - 86400000).slice(0, 200) }); }
   catch (e) { setS('icsCache', { ...(getS('icsCache', {}) || {}), error: e.message, at: Date.now() }); }
 }
 // ── update helpers ──
@@ -2172,4 +2177,4 @@ if (require.main === module) {
   }
   loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
 }
-module.exports = { manualLog, learnSuggest, learnRows, learnApply, health, healthSlow, healthCache: () => healthCache, review, smartCount, rateCache, flowAdvice, sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };
+module.exports = { dayType, calHome, awayLimit, manualLog, learnSuggest, learnRows, learnApply, health, healthSlow, healthCache: () => healthCache, review, smartCount, rateCache, flowAdvice, sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };

@@ -170,6 +170,19 @@ if (m > 60 && m < 1380) {
   app.db.prepare("DELETE FROM samples WHERE aid LIKE 'mock:%' OR aid='out'").run();
   ok('device check: slower radiator and stuck sensor are noticed, with what to do');
 }
+{ // calendar as schedule: holiday / out / at home kinds; at home makes a workday a weekend day, out lowers while it lasts
+  const ics = require('../app/ics.js');
+  const day = new Date(); day.setDate(day.getDate() + ((8 - day.getDay()) % 7 || 7)); day.setHours(0, 0, 0, 0);   // next Monday
+  const ymd = d => d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+  const txt = `BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Homeoffice\nDTSTART;VALUE=DATE:${ymd(day)}\nEND:VEVENT\nBEGIN:VEVENT\nSUMMARY:Urlaub Italien\nDTSTART;VALUE=DATE:20300101\nDTEND;VALUE=DATE:20300105\nEND:VEVENT\nBEGIN:VEVENT\nSUMMARY:Dienstreise Berlin\nDTSTART:20000101T080000\nDTEND:20991231T180000\nEND:VEVENT\nBEGIN:VEVENT\nSUMMARY:Zahnarzt\nDTSTART:20300101T080000\nEND:VEVENT\nEND:VCALENDAR`;
+  const ev = ics.parse(txt, ics.KINDS); assert.deepEqual(ev.map(e => e.kind).sort(), ['away', 'home', 'vac']);
+  assert.ok(ics.parse(txt).every(e => e.kind === 'vac'), 'old call: holidays only');
+  const c0 = app.getS('icsCache', null); app.setS('icsCache', { at: Date.now(), events: ev });
+  assert.equal(app.dayType(day), 'weekend', 'home office day heated like a weekend'); assert.equal(app.dayType(new Date(day.getTime() + 86400000 + 9 * 3600000)), 'work');
+  const lim = app.awayLimit(); assert.ok(lim && lim.why === 'calAway', JSON.stringify(lim));
+  app.setS('icsCache', c0);
+  ok('calendar as schedule: holiday, out and at-home events');
+}
 { // tado schedule import: real block format (three-day timetable), off -> 5, merged neighbours, fake tado for the flow
   const ti = require('../app/tadoimport.js');
   const B = (d, a, b, c, on = true) => ({ dayType: d, start: a, end: b, setting: { type: 'HEATING', power: on ? 'ON' : 'OFF', temperature: on ? { celsius: c } : null } });

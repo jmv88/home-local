@@ -7,17 +7,22 @@ function parseDate(v) {
   if (!m[4]) return new Date(+m[1], +m[2] - 1, +m[3]).getTime();                     // all-day: local midnight
   return m[7] ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
 }
-// -> [{from, to, title}]
-function parse(txt, match = 'urlaub|ferien|vacation|holiday|concediu|vacanta|reise|trip') {
-  const re = new RegExp(match, 'i'); const out = [];
+// kinds of events (owner 2026-12-11: the calendar becomes the heating plan): vac = holiday (vacation temperature),
+// away = out for the day or a few hours (away temperature while it lasts), home = at home on a workday (the day is
+// heated like a weekend day). First matching kind wins: away, vac, home (a 'Dienstreise' is not a holiday).
+const KINDS = { vac: 'urlaub|ferien|vacation|holiday|concediu|vacanta|reise|trip', away: 'dienstreise|geschäftsreise|business trip|unterwegs|auswärts|delegatie|deplasare|plecat', home: 'home ?office|homeoffice|zu hause|daheim|krank|work from home|wfh|sick|day off|acasa|liber|bolnav' };
+// -> [{from, to, title, kind}]; match: string (holidays only, as before) or { vac, away, home }
+function parse(txt, match = KINDS.vac) {
+  const m0 = typeof match === 'string' ? { vac: match } : match;
+  const res = Object.entries(m0).filter(([, v]) => v).map(([k, v]) => [k, new RegExp(v, 'i')]); const out = [];
   for (const ev of unfold(txt).split('BEGIN:VEVENT').slice(1)) {
     const body = ev.split('END:VEVENT')[0];
     const get = k => { const m = new RegExp('^' + k + '(?:;[^:\\r\\n]*)?:(.*)$', 'mi').exec(body); return m ? m[1].trim() : ''; };
     const title = get('SUMMARY').replace(/\\([,;\\])/g, '$1').replace(/\\n/gi, ' ');
-    if (!re.test(title)) continue;
+    const hit = ['away', 'vac', 'home'].map(k => res.find(r => r[0] === k)).filter(Boolean).find(r => r[1].test(title)); if (!hit) continue;
     const from = parseDate(get('DTSTART')); let to = parseDate(get('DTEND'));
     if (from == null) continue; if (to == null) to = from + 86400000;
-    out.push({ from, to, title: title.slice(0, 80) });
+    out.push({ from, to, title: title.slice(0, 80), kind: hit[0] });
   }
   return out.sort((a, b) => a.from - b.from);
 }
@@ -29,4 +34,4 @@ async function load(url, match) {
   const txt = await r.text(); if (txt.length > 5e6 || !/BEGIN:VCALENDAR/.test(txt)) throw new Error('no calendar');
   return parse(txt, match);
 }
-module.exports = { parse, load, parseDate };
+module.exports = { parse, load, parseDate, KINDS };

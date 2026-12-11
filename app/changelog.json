@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.65.0",
+  "date": "2026-12-11",
+  "de": [
+   "Kalender als Zeitplan: neben Urlaub jetzt auch „Unterwegs“ (Dienstreise: Abwesend-Temperatur, solange der Termin dauert) und „Zu Hause“ (Homeoffice, krank: der Werktag wird wie ein Wochenendtag geheizt). Wörter einstellbar"
+  ],
+  "en": [
+   "Calendar as schedule: besides holidays now also 'Out' (business trip: away temperature while the event lasts) and 'At home' (home office, sick: the workday is heated like a weekend day). Words adjustable"
+  ],
+  "ro": [
+   "Calendarul ca program: pe langa concediu acum si „Plecat” (deplasare: temperatura de absenta cat tine evenimentul) si „Acasa” (home office, bolnav: ziua lucratoare e incalzita ca in weekend). Cuvintele se pot schimba"
+  ]
+ },
+ {
   "v": "0.64.0",
   "date": "2026-12-11",
   "de": [
