@@ -83,15 +83,7 @@ async function api(p, body) {
   if (!body && window.roomTr && /^\/api\/(state|energy|weekly|log|stats|rooms|balance|health|sensors|doctor|care|plan)/.test(p)) trNames(j);
   return j;
 }
-const I = {
-  home: '<svg viewBox="0 0 24 24"><path d="M12 2.6 1.6 11.2l1.3 1.5 1.1-.9V20a1.5 1.5 0 0 0 1.5 1.5H10v-6.2h4v6.2h4.5A1.5 1.5 0 0 0 20 20v-8.2l1.1.9 1.3-1.5z"/></svg>',
-  plan: '<svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M7 2h2v2h6V2h2v2h1.5A2.5 2.5 0 0 1 21 6.5v12a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 18.5v-12A2.5 2.5 0 0 1 5.5 4H7zM5 9.5v9a.5.5 0 0 0 .5.5h13a.5.5 0 0 0 .5-.5v-9zM7 11.5h3v3H7zm4.5 0h3v3h-3zM7 15.5h3v2H7z"/></svg>',
-  log: '<svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M6.5 2H15l5 5v12.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2zM14 3.8V8h4.2zM7.5 11.5v1.8h9v-1.8zm0 3.8v1.8h6.5v-1.8z"/></svg>',
-  settings: '<svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M10.3 2h3.4l.5 2.6c.7.2 1.3.6 1.9 1l2.5-.9 1.7 2.9-2 1.8c.1.7.1 1.5 0 2.2l2 1.8-1.7 2.9-2.5-.9c-.6.4-1.2.8-1.9 1l-.5 2.6h-3.4l-.5-2.6c-.7-.2-1.3-.6-1.9-1l-2.5.9-1.7-2.9 2-1.8c-.1-.7-.1-1.5 0-2.2l-2-1.8 1.7-2.9 2.5.9c.6-.4 1.2-.8 1.9-1zM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z"/></svg>',
-  energy: '<svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M21 3c.4 11.2-3.2 17.5-10.2 17.5-1.5 0-2.8-.3-4-1l-2.4 2.4L3 20.5l2.4-2.4c-.6-1.1-.9-2.4-.9-3.8C4.5 7.6 11 3.1 21 3zM8 17.4l1.1 1.1 7.4-7.4-1.1-1.1z"/></svg>',
-  leaf: '<svg viewBox="0 0 24 24"><path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14zM5 19l7-7" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
-  batt: '<svg viewBox="0 0 24 24"><path d="M3 8h15v8H3zM20 11v2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 10h3v4H5z"/></svg>',
-};
+const I = {};   // icons: public/icons.js (Home's own set, loaded last)
 
 function shell(inner) {
   const tabs = ['home', 'things', 'plan', 'energy', 'log', 'settings'].map(v => `<button data-v="${v}" class="${view === v ? 'on' : ''}" aria-label="${t(v)}">${I[v]}<span>${v === 'settings' ? t('setShort') : v === 'things' ? t('thShort') : t(v)}</span></button>`).join('');

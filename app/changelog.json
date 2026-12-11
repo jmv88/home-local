@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.60.1",
+  "date": "2026-12-11",
+  "de": [
+   "Neues App-Symbol (Haus mit Wärmewellen) und eigenes QR-Symbol; die alten Symbole sind ganz entfernt"
+  ],
+  "en": [
+   "New app icon (house with heat waves) and own QR icon; the old icons are removed completely"
+  ],
+  "ro": [
+   "Iconita noua a aplicatiei (casa cu unde de caldura) si iconita QR proprie; iconitele vechi sunt scoase de tot"
+  ]
+ },
+ {
   "v": "0.60.0",
   "date": "2026-12-11",
   "de": [
