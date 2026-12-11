@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.78.0",
+  "date": "2026-12-11",
+  "de": [
+   "Haus: niemand zu Hause = absenken, und vor der gelernten Heimkehr (je Wochentag) rechtzeitig wieder warm"
+  ],
+  "en": [
+   "House: nobody home = lower, and warm again in time before the learned arrival (per weekday)"
+  ],
+  "ro": [
+   "Casa: nimeni acasa = coboara, si se incalzeste din timp inainte de ora de venire invatata (pe zi a saptamanii)"
+  ]
+ },
+ {
   "v": "0.77.0",
   "date": "2026-12-11",
   "de": [

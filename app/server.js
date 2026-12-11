@@ -121,7 +121,7 @@ function limitsFromHouse(L) {
 const houseOn = () => !!(house && house.plan && typeof house.plan === 'object' && Date.now() - houseAt < 5 * 60000);
 const roomOfAid = aid => (db.prepare('SELECT COALESCE(r.name, z.name) n FROM zones z LEFT JOIN rooms r ON r.id = z.room_id WHERE z.aid=?').get(String(aid)) || {}).n || '';
 const hm2min = x => { const [h, mm] = String(x).split(':').map(Number); return h * 60 + mm; };
-const HOUSE_WHY = { program: 'plan', 'pornire din timp': 'early', 'calculatorul e pornit': 'device', 'minim cat lipsiti': 'away', 'acasa in zi de lucru': 'homeday', 'venim acasa': 'coming' };
+const HOUSE_WHY = { program: 'plan', 'pornire din timp': 'early', 'calculatorul e pornit': 'device', 'minim cat lipsiti': 'away', 'acasa in zi de lucru': 'homeday', 'venim acasa': 'coming', 'nimeni acasa': 'away', 'vine cineva curand': 'coming' };
 const houseWhy = w => /^home:\w+$/.test(String(w || '')) ? String(w).slice(5) : HOUSE_WHY[w] || 'plan';   // 'home:<why>': the engine wrote Home's own temperature
 function houseZone(room, v) {
   if (!v || !houseOn() || !house.plan[room.name]) return v;
