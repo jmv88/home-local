@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.64.0",
+  "date": "2026-12-11",
+  "de": [
+   "Gezeichneter Zeitplan: jeder Tag als Bild, mit dem Finger bearbeiten (Grenze ziehen verschiebt die Zeit, Abschnitt antippen für wärmer/kälter, Teilen, Entfernen). Die genauen Zeiten bleiben unter „Genaue Zeiten“"
+  ],
+  "en": [
+   "Drawn schedule: each day as a picture, edited with the finger (drag a border to move the time, tap a part for warmer/cooler, split, remove). The exact times stay under 'Exact times'"
+  ],
+  "ro": [
+   "Program desenat: fiecare zi ca un desen, editat cu degetul (tragi de margine ca sa muti ora, atingi o portiune pentru mai cald/mai rece, imparte, sterge). Orele exacte raman sub „Ore exacte”"
+  ]
+ },
+ {
   "v": "0.63.0",
   "date": "2026-12-11",
   "de": [

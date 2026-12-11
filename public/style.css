@@ -587,3 +587,11 @@ span.warn { color: #b45309; font-weight: 600; } span.ok { color: #15803d; font-w
 .hc { border-left: 4px solid #f59e0b; } .hc-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; } .hc-i { margin: 4px 0; color: #4b5563; } .hc-i b { color: var(--ink); }
 .hc-row { padding: 10px 0; border-bottom: 1px solid #eee; } .hc-row small { color: #6b7280; } .hc-row p { margin: 4px 0 0; }
 .lc { border-left: 4px solid #ff8a3d; } .lc p { margin: 6px 0 10px; } .lc-b { display: flex; gap: 8px; flex-wrap: wrap; }
+/* drawn schedule (plandraw.js) */
+.pdraw { margin: 4px 0 8px; } .pd-svg { width: 100%; height: auto; display: block; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.pd-seg { cursor: pointer; } .pd-seg.on { stroke: #1f2328; stroke-width: 1.5; } .pd-top { stroke: rgba(0,0,0,.25); stroke-width: 1; fill: none; }
+.pd-t { font-size: 10px; font-weight: 600; fill: #1f2328; } .pd-ax { font-size: 9px; fill: #8a8e96; } .pd-base { stroke: #d6d3cf; stroke-width: 1; }
+.pd-now { stroke: #e11d48; stroke-width: 1.2; stroke-dasharray: 2 2; } .pd-h path { stroke: #1f2328; stroke-width: 1.2; stroke-dasharray: 3 2; } .pd-h circle { fill: #fff; stroke: #1f2328; stroke-width: 1.6; cursor: ew-resize; }
+.pd-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; } .pd-r { flex: 1 1 100%; font-size: 13px; color: #4b5563; } .pd-v { min-width: 48px; text-align: center; font-size: 17px; }
+.pd-hint { font-size: 12px; margin: 4px 0 0; } .pexact summary { cursor: pointer; color: #c2410c; font-weight: 600; margin: 6px 0; }
+.pd-ht { fill: #1f2328; font-weight: 600; }

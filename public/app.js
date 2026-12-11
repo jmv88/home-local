@@ -423,7 +423,7 @@ async function plan() {
   if (!zones.some(z => z.aid === planAid)) planAid = zones[0].aid;
   const p = await api('/api/plan?aid=' + encodeURIComponent(planAid));
   const z = zones.find(x => x.aid === planAid);
-  const rows = (day, list) => `<div class="day" data-day="${day}"><h3>${t(day)}</h3>${(list.length ? list : (day === 'work' ? [{ min: 0, temp: 18 }, { min: 360, temp: 21 }, { min: 480, temp: 19 }, { min: 1020, temp: 21 }, { min: 1320, temp: 18 }] : [{ min: 0, temp: 18 }, { min: 480, temp: 21 }, { min: 1350, temp: 18 }])).map(r => row(r)).join('')}<button type="button" class="btn small" data-add>${t('addRow')}</button></div>`;
+  const rows = (day, list) => `<div class="day" data-day="${day}"><h3>${t(day)}</h3><div class="pdraw"></div><details class="pexact"><summary>${t('pExact')}</summary>${(list.length ? list : (day === 'work' ? [{ min: 0, temp: 18 }, { min: 360, temp: 21 }, { min: 480, temp: 19 }, { min: 1020, temp: 21 }, { min: 1320, temp: 18 }] : [{ min: 0, temp: 18 }, { min: 480, temp: 21 }, { min: 1350, temp: 18 }])).map(r => row(r)).join('')}<button type="button" class="btn small" data-add>${t('addRow')}</button></details></div>`;
   shell(`<header class="top"><div><h1>${t('plan')}</h1></div></header>
     <div class="chips">${zones.map(x => `<button class="chip ${x.aid === planAid ? 'on' : ''}" data-pz="${x.aid}">${esc(x.name)}</button>`).join('')}</div>
     ${p.house ? `<p class="card muted hsp">${t('houseP')}${p.house.local ? '' : ' ' + t('houseOff')}</p>` : ''}
@@ -438,7 +438,7 @@ async function plan() {
   const ti = $('#tdi'); if (ti) ti.onclick = tadoImportSheet;
   $('#app').querySelectorAll('[data-pz]').forEach(b => b.onclick = () => { planAid = b.dataset.pz; plan(); });
   $('#app').querySelectorAll('[data-add]').forEach(b => b.onclick = () => { b.insertAdjacentHTML('beforebegin', row({ min: 12 * 60, temp: 20 })); bindDel(); });
-  bindDel();
+  bindDel(); if (window.planDraw) $('#pf').querySelectorAll('.day').forEach(planDraw);
   const s2 = $('#sch2'); if (s2) s2.onchange = () => api('/api/zone', { aid: planAid, sched: s2.checked }).then(refresh);
   const collect = () => { const o = {}; $('#pf').querySelectorAll('.day').forEach(d => { o[d.dataset.day] = [...d.querySelectorAll('.prow')].map(r => ({ time: r.querySelector('[type=time]').value, temp: Number(r.querySelector('[type=number]').value) })); }); return o; };
   $('#pf').onsubmit = async e => { e.preventDefault(); try { await api('/api/plan', { aid: planAid, ...collect() }); $('#perr').textContent = t('saved'); } catch (x) { $('#perr').textContent = t('err') + ': ' + x.message; } };
