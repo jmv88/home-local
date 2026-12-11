@@ -498,6 +498,11 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
     assert.equal((await post('/api/day-home', { on: true })).status, 200); assert.equal(app.dayType(today), 'weekend');
     await post('/api/day-home', { on: false }); assert.equal(app.dayType(today) === 'weekend', wasWe);
     ok('at home today: one tap, heated like a weekend day'); }
+  { const c0 = app.getS('care', {}), p0 = app.getS('dynPrices', null); const t0 = Math.floor(Date.now() / 3600000) * 3600;
+    app.setS('care', { ...c0, dyn: true }); app.setS('dynPrices', { at: Date.now(), s: Array.from({ length: 96 }, (_, i) => t0 + i * 900), p: Array.from({ length: 96 }, (_, i) => 50 + 40 * Math.sin(i / 96 * 2 * Math.PI)) });
+    const d = await (await fetch(base + '/api/dyn', { headers: { cookie } })).json();
+    assert.equal(d.hours.length, 24); assert.ok(d.hours.some(h => h.level === 'cheap') && d.hours.some(h => h.level === 'dear'));
+    app.setS('care', c0); app.setS('dynPrices', p0); ok('dynamic tariff: next 24 h hourly with cheap and dear hours'); }
   { // learning from hand changes: 3 workdays around 18:00 at 22.5 -> proposal; apply changes the plan; no -> gone
     const post = (u, b) => fetch(base + u, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(b) });
     const aid = 'mock:2'; const before = await (await fetch(base + '/api/plan?aid=' + aid, { headers: { cookie } })).json();

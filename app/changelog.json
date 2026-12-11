@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.69.0",
+  "date": "2026-12-11",
+  "de": [
+   "Dynamischer Stromtarif: unter „Sparen“ der Börsenpreis der nächsten 24 Stunden als Grafik, günstige Stunden grün (Home speichert Wärme), teure rot (Home heizt etwas weniger)"
+  ],
+  "en": [
+   "Dynamic tariff: under 'Save' the exchange price for the next 24 hours as a chart, cheap hours green (Home stores heat), expensive red (Home heats a little less)"
+  ],
+  "ro": [
+   "Tarif dinamic: la „Sparen” pretul de la bursa pe urmatoarele 24 de ore ca grafic, orele ieftine verzi (Home stocheaza caldura), cele scumpe rosii (Home incalzeste putin mai putin)"
+  ]
+ },
+ {
   "v": "0.68.0",
   "date": "2026-12-11",
   "de": [

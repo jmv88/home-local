@@ -1094,6 +1094,14 @@ async function api(req, res, url) {
   }
   if (p === '/api/weekly') return send(res, 200, weekly());
   if (p === '/api/review') return send(res, 200, review());
+  if (p === '/api/dyn' && m === 'GET') {   // next 24 h of exchange prices, hourly, with Home's level (cheap / mid / dear)
+    const d = getS('dynPrices', null); if (!d || !careCfg().dyn) return send(res, 200, { on: !!careCfg().dyn, hours: [] });
+    const t0 = Math.floor(Date.now() / 3600000) * 3600, hrs = [];
+    for (let h = 0; h < 24; h++) { const a = t0 + h * 3600, l = []; for (let k = 0; k < d.s.length; k++) if (d.s[k] >= a && d.s[k] < a + 3600 && d.p[k] != null) l.push(d.p[k]); if (l.length) hrs.push({ at: a * 1000, p: Math.round(l.reduce((x, y) => x + y, 0) / l.length * 10) / 10 }); }
+    if (hrs.length < 12) return send(res, 200, { on: true, hours: [] });
+    const so = hrs.map(x => x.p).sort((a, b) => a - b), q1 = so[Math.floor(so.length * 0.25)], q3 = so[Math.floor(so.length * 0.75)];
+    return send(res, 200, { on: true, shift: Number(careCfg().dynShift) || 1, hours: hrs.map(x => ({ ...x, level: x.p <= q1 ? 'cheap' : x.p >= q3 ? 'dear' : 'mid' })) });
+  }
   if (p === '/api/day-home' && m === 'POST') {   // 'at home today' (or tomorrow): this day is heated like a weekend day
     if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' });
     const b = await readBody(req); const d = new Date(Date.now() + (b.tomorrow ? 86400000 : 0)); const k = sched.ymd(d);

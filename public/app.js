@@ -471,7 +471,7 @@ async function energyView() {
       ${r.work.length ? `<div class="pcmp"><small>${t('current')} · ${t('work')}</small>${planBar(r.work)}<small>${t('eco')} · ${t('work')}</small>${planBar(r.eco.work)}</div>` : `<p class="hint">${t('enNoPlan')}</p><button class="btn small" data-toplan="${esc(r.aid)}">${t('enToPlan')}</button>`}
       ${r.savingPct ? `<div class="row2 eact"><b class="save">${t('saving', { t: r.savingPct })}${eurRoom(e, r.aid)}</b><button class="btn primary small" data-apply="${esc(r.aid)}">${t('apply')}</button></div>` : ''}
     </section>`).join('')}`);
-  bindTabs(); bindMoney(e); balanceCard($('#balc'));
+  bindTabs(); bindMoney(e); balanceCard($('#balc')); { const b = $('#balc'); if (b && window.dynCard) { const d = document.createElement('section'); d.className = 'card'; d.hidden = true; b.before(d); dynCard(d); } }
   $('#app').querySelectorAll('[data-toplan]').forEach(b => b.onclick = () => { planAid = b.dataset.toplan; view = 'plan'; render(); scrollTo(0, 0); });
   $('#app').querySelectorAll('[data-apply]').forEach(b => b.onclick = async () => { b.disabled = true; await api('/api/energy/apply', { aid: b.dataset.apply }); b.textContent = t('applied'); setTimeout(energyView, 900); });
 }
