@@ -859,6 +859,8 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   const rr = await fetch(b3 + '/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'f', pass: 'longenough1' }) }); const c3 = rr.headers.get('set-cookie').split(';')[0];
   const s3 = await (await fetch(b3 + '/api/state', { headers: { cookie: c3 } })).json(); assert.equal(s3.license.open, true); assert.equal(s3.license.licensed, true); assert.equal(s3.gifts, false);
   assert.equal((await fetch(b3 + '/api/presence', { headers: { cookie: c3 } })).status, 200);
+  for (const body of ['{', 'x']) assert.equal((await fetch(b3 + '/api/shade', { method: 'POST', headers: { cookie: c3, 'Content-Type': 'application/json' }, body })).status, 400);   // broken input: 400, not a server error
+  assert.equal((await fetch(b3 + '/api/shade', { method: 'POST', headers: { cookie: c3, 'Content-Type': 'application/json' }, body: 'null' })).status < 500, true);
   ch3.kill(); fs.rmSync(d3, { recursive: true, force: true }); ok('free by default: all functions, no licence');
 }
 { // FRITZ!DECT 350 contact, DECT 500 bulb; Shelly door/window, flood, Plus Smoke; Valetudo robot vacuum

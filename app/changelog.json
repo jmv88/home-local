@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.72.1",
+  "date": "2026-12-11",
+  "de": [
+   "Fehlerbehebung: beschädigte Anfragen werden als falsche Eingabe abgelehnt statt als Serverfehler; die Preisliste wird nach einem Neustart schneller erneut geladen"
+  ],
+  "en": [
+   "Fix: damaged requests are refused as wrong input instead of a server error; the price list is fetched again sooner after a restart"
+  ],
+  "ro": [
+   "Corectura: cererile stricate sunt refuzate ca date gresite, nu ca eroare de server; lista de preturi se reincarca mai repede dupa o repornire"
+  ]
+ },
+ {
   "v": "0.72.0",
   "date": "2026-12-11",
   "de": [

@@ -827,7 +827,7 @@ function send(res, code, obj, headers = {}) {
   res.end(body);
 }
 function readBody(req) {
-  return new Promise((ok, bad) => { let n = 0; const ch = []; req.on('data', c => { n += c.length; if (n > 1e5) { bad(new Error('too big')); req.destroy(); } else ch.push(c); }); req.on('end', () => { try { ok(ch.length ? JSON.parse(Buffer.concat(ch).toString()) : {}); } catch { bad(new Error('bad json')); } }); });
+  return new Promise((ok, bad) => { let n = 0; const ch = []; req.on('data', c => { n += c.length; if (n > 1e5) { bad(Object.assign(new Error('too big'), { status: 413 })); req.destroy(); } else ch.push(c); }); req.on('end', () => { try { const j = ch.length ? JSON.parse(Buffer.concat(ch).toString()) : {}; ok(j !== null && typeof j === 'object' ? j : {}); } catch { bad(Object.assign(new Error('bad json'), { status: 400 })); } }); });
 }
 const SEC = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'" };
 
@@ -1810,7 +1810,7 @@ const server = http.createServer(async (req, res) => {
     }
     res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': f.endsWith('sw.js') ? 'no-cache' : 'max-age=86400', ...SEC });
     fs.createReadStream(f).pipe(res);
-  } catch (e) { if (!res.headersSent) send(res, 500, { error: e.message }); }
+  } catch (e) { if (!res.headersSent) send(res, e.status || 500, { error: e.message }); }
 });
 
 // ── public demo: a believable house with plans, a day of history and a few log lines; rebuilt every hour ──
@@ -2093,11 +2093,11 @@ async function latestTick() {
   if (Date.now() - latestAt < 24 * 3600000 || process.env.UPDATE_URL === 'off') return; latestAt = Date.now();
   try { const r = await fetch(process.env.UPDATE_URL || 'https://demo-heizung.jurma.site/latest.json', { signal: AbortSignal.timeout(15000) }); const j = await r.json(); if (/^\d+\.\d+\.\d+$/.test(j.version || '')) setS('latest', { version: j.version, at: Date.now(), donate: /^https:\/\//.test(j.donate || '') ? String(j.donate).slice(0, 300) : null, support: /^https:\/\//.test(j.support || '') ? String(j.support).slice(0, 300) : null }); } catch {}
 }
-let priceAt = 0;
+let priceAt = 0, priceFails = 0;
 async function priceTick(force) {
   if (!force && Date.now() - priceAt < 24 * 3600000) return; priceAt = Date.now();
   if (PRICES_URL === 'off') return;
-  try { setS('priceFeed', { ...(await prices.fetchFeed(PRICES_URL)), at: Date.now() }); } catch (e) { console.error('prices', e.message); priceAt = Date.now() - 24 * 3600000 + 15 * 60000; }   // retry in 15 min
+  try { setS('priceFeed', { ...(await prices.fetchFeed(PRICES_URL)), at: Date.now() }); priceFails = 0; } catch (e) { priceFails++; if (priceFails > 1) console.error('prices', e.message); priceAt = Date.now() - 24 * 3600000 + (priceFails > 1 ? 15 : 2) * 60000; }   // first try after a restart can meet our own server restarting: retry in 2 min, then every 15 min
 }
 // waiting plug switches (see /api/things/at): on at 'at', off at 'offAt' if given
 async function thingAct(id, prop, v) {
