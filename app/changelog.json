@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.58.0",
+  "date": "2026-12-11",
+  "de": [
+   "Sparen: Rat zur Vorlauftemperatur. An kalten Tagen prüft Home, wie schnell jeder Raum aufheizt und wie viel Heizzeit er zum Halten braucht, und sagt, ob die Heizung mit weniger heißem Wasser auskäme (nur ein Rat, Home ändert an der Heizung nichts)"
+  ],
+  "en": [
+   "Save: flow temperature advice. On cold days Home checks how fast each room warms up and how much heating time it needs to hold, and tells you whether the heating could work with cooler water (advice only, Home changes nothing on the boiler)"
+  ],
+  "ro": [
+   "Economie: sfat pentru temperatura turului. In zilele reci Home verifica cat de repede se incalzeste fiecare camera si cat timp trebuie sa incalzeasca ca sa tina temperatura, si iti spune daca centrala s-ar descurca cu apa mai putin fierbinte (doar sfat, Home nu schimba nimic la centrala)"
+  ]
+ },
+ {
   "v": "0.57.0",
   "date": "2026-12-11",
   "de": [

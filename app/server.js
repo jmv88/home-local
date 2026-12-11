@@ -1301,7 +1301,7 @@ async function api(req, res, url) {
       const r = energy.roomPlan({ name: zr.name, samples, out, work: planFor(zr.aid, 'work'), weekend: planFor(zr.aid, 'weekend'), dayType, floor: houseFloor(zr.aid) });
       return { aid: zr.aid, name: members(zr.aid).length > 1 ? roomName(zr.aid) + ' · ' + zr.name : roomName(zr.aid), sched: !!zr.sched_on || !!(houseOn() && house.plan[roomOfAid(zr.aid)]), work: planFor(zr.aid, 'work'), weekend: planFor(zr.aid, 'weekend'), ...r };
     });
-    return send(res, 200, { rooms, hasOutdoor: out.length > 24, tariff: getS('tariff', null), money: moneyNow(rooms), meter: meterView(), eff: tariffNow(), std: prices.standard(getS('priceFeed', null)) });
+    return send(res, 200, { rooms, hasOutdoor: out.length > 24, tariff: getS('tariff', null), money: moneyNow(rooms), meter: meterView(), flow: flowAdvice(), eff: tariffNow(), std: prices.standard(getS('priceFeed', null)) });
   }
   if (p === '/api/balance' && m === 'GET') {
     const out = db.prepare("SELECT at, temp FROM samples WHERE aid='out' AND at > ? ORDER BY at").all(Date.now() - 31 * 86400000);
@@ -1859,6 +1859,33 @@ async function tankTick() {
   }
 }
 // money with the measured yearly use when there are readings and the bill figure was left empty
+// flow temperature advice (owner 2026-12-11, advice only, Home never touches the boiler): on cold days (daily mean
+// <= 5 deg, at least 3 days in 30) per room the warm-up speed at the coldest outside temperature and the share of time
+// it has to heat to HOLD a comfort temperature (target >= 19, room within 0.3 of it). All rooms fast (>= 1.2 deg/h)
+// and holding with little heating (< 40 %) -> the water is hotter than needed: lower; any room slow (< 0.6 deg/h) or
+// heating most of the time (> 70 %) -> do not lower. Needs 2 rooms with enough data.
+function flowAdvice() {
+  const since = Date.now() - 30 * 86400000;
+  const out = db.prepare("SELECT at, temp FROM samples WHERE aid='out' AND at > ? ORDER BY at").all(since - 86400000);
+  const days = {}; for (const o of out) { const k = sched.ymd(new Date(o.at)); (days[k] = days[k] || []).push(o.temp); }
+  const cold = new Set(Object.entries(days).filter(([, l]) => l.length >= 6 && l.reduce((a, b) => a + b, 0) / l.length <= 5).map(([k]) => k));
+  if (cold.size < 3) return { state: 'wait', cold: cold.size };
+  const minOut = Math.min(...out.filter(o => cold.has(sched.ymd(new Date(o.at)))).map(o => o.temp));
+  const rooms = [];
+  for (const z of live.zones) {
+    const rows = db.prepare('SELECT at, temp, target, heating FROM samples WHERE aid=? AND at > ? AND temp IS NOT NULL AND target >= 19').all(z.aid, since);
+    const hold = rows.filter(r => cold.has(sched.ymd(new Date(r.at))) && r.temp >= r.target - 0.3);
+    const rc = warmRateCalc(z.aid); if (hold.length < 36 || !rc.fit && learnedRate(z.aid) == null) continue;
+    const rate = warmRate(z.aid, minOut), duty = hold.filter(r => r.heating).length / hold.length;
+    rooms.push({ name: members(z.aid).length > 1 ? roomName(z.aid) + ' · ' + z.name : roomName(z.aid), rate: Math.round(rate * 10) / 10, duty: Math.round(duty * 100) });
+  }
+  if (rooms.length < 2) return { state: 'wait', cold: cold.size };
+  const tight = rooms.filter(r => r.rate < 0.6 || r.duty > 70);
+  const slow = rooms.slice().sort((a, b) => a.rate - b.rate)[0];
+  if (tight.length) return { state: 'keep', out: minOut, rooms, tight: tight.map(r => r.name) };
+  if (rooms.every(r => r.rate >= 1.2 && r.duty < 40)) return { state: 'lower', out: minOut, rooms, slow };
+  return { state: 'ok', out: minOut, rooms, slow };
+}
 function moneyNow(rooms) { const tf = tariffNow(); const mu = meterNow().use; return energy.money(tf && !(tf.kwhYear > 0) && mu && mu.year ? { ...tf, kwhYear: mu.year, fromMeter: true } : tf, rooms); }
 let icsAt = 0;
 async function icsTick(force) {
@@ -1938,4 +1965,4 @@ if (require.main === module) {
   }
   loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
 }
-module.exports = { sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };
+module.exports = { rateCache, flowAdvice, sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };

@@ -146,6 +146,17 @@ if (m > 60 && m < 1380) {
   app.setS('sunAware', false); app.setS('weather', w0); app.db.prepare("DELETE FROM samples WHERE aid IN ('sunroom','sun','out')").run(); app.sunCache.clear();
   ok('sun: learned free warming per room, used for preheating only with the setting');
 }
+{ // flow temperature advice: wait without cold days; lower when every room is fast and holds easily; keep when one is tight
+  assert.equal(app.flowAdvice().state, 'wait');
+  const ins = app.db.prepare('INSERT INTO samples (at, aid, temp, hum, target, heating) VALUES (?,?,?,?,?,?)'); const t0 = Date.now() - 6 * 86400000;
+  for (let at = t0; at < Date.now(); at += 1800000) ins.run(at, 'out', 1, null, null, 0);
+  const fill = (heatShare) => { app.db.prepare("DELETE FROM samples WHERE aid LIKE 'mock:%'").run(); for (const aid of ['mock:2', 'mock:3']) for (let i = 0, at = t0; at < Date.now(); at += 600000, i++) {
+    const warm = i % 30 < 3; ins.run(at, aid, warm ? 19 + (i % 30) * 0.4 : 21, null, 21, warm || (i % 10) < heatShare ? 1 : 0); } app.rateCache.clear(); };
+  fill(2); const a = app.flowAdvice(); assert.equal(a.state, 'lower', JSON.stringify(a));
+  fill(8); const b = app.flowAdvice(); assert.equal(b.state, 'keep', JSON.stringify(b)); assert.ok(b.tight.length >= 1);
+  app.db.prepare("DELETE FROM samples WHERE aid IN ('mock:2','mock:3','out')").run(); app.rateCache.clear();
+  ok('flow temperature advice: wait / lower / keep from cold-day warm-up and holding time');
+}
 // HTTP: auth required, register once, no path traversal
 await new Promise(r => app.server.listen(0, '127.0.0.1', r));
 const base = 'http://127.0.0.1:' + app.server.address().port;
