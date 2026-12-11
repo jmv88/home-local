@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.47.4",
+  "date": "2026-12-11",
+  "de": [
+   "Live-Demo startet immer auf Deutsch (Englisch: ?lang=en)"
+  ],
+  "en": [
+   "The live demo always opens in German (English: ?lang=en)"
+  ],
+  "ro": [
+   "Demo-ul live porneste mereu in germana (engleza: ?lang=en)"
+  ]
+ },
+ {
   "v": "0.47.3",
   "date": "2026-12-11",
   "de": [

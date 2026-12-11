@@ -467,7 +467,7 @@ async function settings() {
       <div class="card" id="helpc"></div>
       <div class="card row2"><button class="btn" id="hlp">${t('help')}</button><button class="btn" id="lo">${t('logout')}</button></div>`);
     bindTabs(); pushSection($('#pushc')); lanSection(); helpSection(); { const g = document.createElement('section'); g.className = 'card'; g.innerHTML = `<h3>${t('geoT')}</h3><div></div>`; $('#pushc').closest('.card, section').after(g); geoSection(g.querySelector('div')); }
-    $('#langsel').onchange = async e => { lang = e.target.value; localStorage.setItem('tl_lang', lang); await api('/api/lang', { lang }); me.lang = lang; pushLang(); S = await api('/api/state'); settings(); };
+    $('#langsel').onchange = async e => { lang = e.target.value; localStorage.setItem('tl_lang', lang); sessionStorage.setItem('tl_dlang', lang); await api('/api/lang', { lang }); me.lang = lang; pushLang(); S = await api('/api/state'); settings(); };
     $('#pw').onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target); try { await api('/api/password', { old: f.get('old'), pass: f.get('pass') }); $('#pwerr').textContent = t('saved'); e.target.reset(); } catch (x) { $('#pwerr').textContent = t(x.code === 'pass8' ? 'pass8' : 'wrong'); } };
     if (me.cloud) $('#pw').innerHTML = `<p class="muted">${t('clAccP')}</p><a class="btn" href="/konto">${t('clAcc')}</a>`;
     $('#lo').onclick = () => api('/api/logout', {}).then(boot); $('#hlp').onclick = () => openHelp('settings');
@@ -475,7 +475,7 @@ async function settings() {
   }
   if (me.publicDemo) {
     shell(`<header class="top"><div><h1>${t('settings')}</h1></div></header><div class="card"><label>${t('lang')}<select id="dl">${['de', 'en', 'ro'].map(l => `<option value="${l}" ${lang === l ? 'selected' : ''}>${{ de: 'Deutsch', en: 'English', ro: 'Romana' }[l]}</option>`).join('')}</select></label><p class="muted">${t('demoSet')}</p></div><section class="card" id="pres"></section>`);
-    bindTabs(); presSection(); $('#dl').onchange = e => { lang = e.target.value; localStorage.setItem('tl_lang', lang); settings(); }; return;
+    bindTabs(); presSection(); $('#dl').onchange = e => { lang = e.target.value; localStorage.setItem('tl_lang', lang); sessionStorage.setItem('tl_dlang', lang); settings(); }; return;
   }
   const s = await api('/api/settings');
   const F = (title, inner, id) => `<section class="card fold"><details${id ? ` data-k="${id}"` : ''}><summary>${title}</summary><div class="foldb">${inner}</div></details></section>`;
@@ -515,7 +515,7 @@ async function settings() {
     await api('/api/settings', { weekend: f.getAll('wd').map(Number), holidays: String(f.get('hol')).split(/\s+/).filter(Boolean), earlyStart: !!f.get('early'), window: { on: !!f.get('won'), sens: f.get('wsens'), remind: Number(f.get('wrem')), max: Number(f.get('wmax')), cool: Number(f.get('wcool')) } });
     settings();
   };
-  $('#langsel').onchange = async e => { lang = e.target.value; localStorage.setItem('tl_lang', lang); await api('/api/settings', { lang }); pushLang(); S = await api('/api/state'); me.lang = lang; settings(); };
+  $('#langsel').onchange = async e => { lang = e.target.value; localStorage.setItem('tl_lang', lang); sessionStorage.setItem('tl_dlang', lang); await api('/api/settings', { lang }); pushLang(); S = await api('/api/state'); me.lang = lang; settings(); };
   $('#news').onclick = () => { view = 'news'; render(); scrollTo(0, 0); }; updSection($('#upd'));
   presSection(); pushSection($('#pushc')); lanSection(); helpSection(); cloudSection(); doctorSection(); famSection($('#fam')); careSection($('#carec')); geoSection($('#geoc')); haSection($('#hac')); healthSection($('#hlc')); icsSection($('#icsc'));
   $('#app').querySelectorAll('.fold details').forEach(d => { const k = 'tl_fold_' + d.dataset.k; if (localStorage.getItem(k) === '1') d.open = true; d.addEventListener('toggle', () => localStorage.setItem(k, d.open ? '1' : '0')); });
@@ -560,8 +560,11 @@ function render() { document.documentElement.lang = lang;
 async function boot() {
   me = await fetch('/api/hello').then(r => r.json());
   // logged in: the account's language wins over what this browser remembered (home-screen app and Safari keep separate storage)
-  lang = (me.user && !me.publicDemo && me.lang) || localStorage.getItem('tl_lang') || me.lang || (navigator.language || 'de').slice(0, 2); if (!L[lang]) lang = 'en';
-  if (me.user && !me.publicDemo) localStorage.setItem('tl_lang', lang);
+  // the public demo always opens in German (owner 2026-12-11); a language picked during the visit holds until the tab closes
+  if (me.publicDemo) { const ql = new URLSearchParams(location.search).get('lang'); if (ql && L[ql]) sessionStorage.setItem('tl_dlang', ql); lang = sessionStorage.getItem('tl_dlang') || 'de'; }   // ?lang=en for links from English pages
+  else lang = (me.user && me.lang) || localStorage.getItem('tl_lang') || me.lang || (navigator.language || 'de').slice(0, 2);
+  if (!L[lang]) lang = 'en';
+  if (me.user && !me.publicDemo) localStorage.setItem('tl_lang', lang); sessionStorage.setItem('tl_dlang', lang);
   if (!me.user) return auth(!me.users);
   if (location.hash === '#wand') view = 'wall';
   S = await api('/api/state'); render();

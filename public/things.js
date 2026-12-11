@@ -293,7 +293,7 @@ function appWizard() {
   if (st === 'remote') body = `<div class="wopts">${opt('wm', 'r', AW.remote, t('wzM_r'), t('wzM_rP'))}${opt('wm', 'l', !AW.remote, t('wzM_l'), t('wzM_lP'))}</div>`;
   el.innerHTML = `<section class="card wiz"><p class="muted">${t('awHi')}</p><span class="muted">${t('wzStep', { a: AW.step + 1, b: steps.length })}</span><h2 class="wq">${t('wzQ_' + st)}</h2>${body}
     <div class="row wnav">${AW.step > 0 ? `<button type="button" class="btn" id="wback">${t('wzBack')}</button>` : ''}<button type="button" class="btn primary" id="wnext">${AW.step === steps.length - 1 ? t('awFinish') : t('wzNext')}</button></div></section>`;
-  el.querySelectorAll('[data-wl]').forEach(b => b.onclick = async () => { lang = b.dataset.wl; localStorage.setItem('tl_lang', lang); try { await api('/api/settings', { lang }); } catch { } if (me) me.lang = lang; document.documentElement.lang = lang; bindTabsRefresh(); appWizard(); });
+  el.querySelectorAll('[data-wl]').forEach(b => b.onclick = async () => { lang = b.dataset.wl; localStorage.setItem('tl_lang', lang); sessionStorage.setItem('tl_dlang', lang); try { await api('/api/settings', { lang }); } catch { } if (me) me.lang = lang; document.documentElement.lang = lang; bindTabsRefresh(); appWizard(); });
   el.querySelectorAll('[data-wd]').forEach(b => b.onclick = () => { const d = b.dataset.wd; AW.devices = AW.devices.includes(d) ? AW.devices.filter(x => x !== d) : [...AW.devices, d]; appWizard(); });
   el.querySelectorAll('[data-wm]').forEach(b => b.onclick = () => { AW.remote = b.dataset.wm === 'r'; appWizard(); });
   const bk = $('#wback'); if (bk) bk.onclick = () => { AW.step--; appWizard(); };
