@@ -46,7 +46,16 @@ async function heatVia(aid, action, temp, who) {
 let house = null, houseAt = 0;
 async function houseTick() {
   if (!(HEAT_VIA && CASA_URL)) return;
-  try { const r = await fetch(CASA_URL + '/house', { signal: AbortSignal.timeout(5000) }); if (r.ok) { const j = await r.json(); if (j && j.plan && typeof j.plan === 'object') { house = j; houseAt = Date.now(); } } } catch {}
+  try { const r = await fetch(CASA_URL + '/house', { signal: AbortSignal.timeout(5000) }); if (r.ok) { const j = await r.json(); if (j && j.plan && typeof j.plan === 'object') { house = j; houseAt = Date.now(); limitsFromHouse(j.limits); } } } catch {}
+}
+// the engine keeps the per-room limits (it writes the temperatures); Home shows them: copy min/max by room name
+function limitsFromHouse(L) {
+  if (!L || typeof L !== 'object') return; const R = getS('roomLimits', {}) || {}; let ch = false; const norm = x => String(x || '').toLowerCase().replace(/^tado\s+/, '');
+  for (const r of db.prepare('SELECT id, name FROM rooms').all()) {
+    const h = Object.entries(L).find(([k]) => norm(k) === norm(r.name)); const cur = R[r.id] || {}; const min = h ? h[1].min || null : null, max = h ? h[1].max || null : null;
+    if ((cur.min || null) !== min || (cur.max || null) !== max) { R[r.id] = { ...cur, min, max }; ch = true; }
+  }
+  if (ch) setS('roomLimits', R);
 }
 const houseOn = () => !!(house && house.plan && typeof house.plan === 'object' && Date.now() - houseAt < 5 * 60000);
 const roomOfAid = aid => (db.prepare('SELECT COALESCE(r.name, z.name) n FROM zones z LEFT JOIN rooms r ON r.id = z.room_id WHERE z.aid=?').get(String(aid)) || {}).n || '';
@@ -63,8 +72,8 @@ function houseZone(room, v) {
   }
   return out;
 }
-async function houseCall(p, body) {
-  const r = await fetch(CASA_URL + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
+async function houseCall(p, body, ms = 10000) {
+  const r = await fetch(CASA_URL + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); await houseTick(); return j;
 }
 const PUB = path.join(__dirname, '..', 'public');
@@ -857,7 +866,7 @@ async function api(req, res, url) {
   // full family access: everything except inviting people and pairing/unpairing the thermostats (main user only)
   if (user.role === 'family_full' && (p === '/api/users' || (m === 'POST' && ['/api/setup/pair', '/api/setup/unpair', '/api/register'].includes(p)))) return send(res, 403, { error: 'family' });
   // with HEAT_VIA the other controller runs airing, boost, away and the care rules: refuse instead of pretending
-  if (HEAT_VIA && m === 'POST' && ['/api/away', '/api/care', '/api/limits'].concat(houseOn() ? [] : ['/api/plan', '/api/copy-plan', '/api/energy/apply']).includes(p)) return send(res, 409, { error: 'via' });   // with the house engine the plan is edited there
+  if (HEAT_VIA && m === 'POST' && ['/api/care'].concat(CASA_URL ? [] : ['/api/away', '/api/limits']).concat(houseOn() ? [] : ['/api/plan', '/api/copy-plan', '/api/energy/apply']).includes(p)) return send(res, 409, { error: 'via' });   // with the house engine the plan is edited there
   if (p === '/api/lang' && m === 'POST') {   // the person's own language, kept on the account so every phone shows the same
     const b = await readBody(req); if (!['de', 'en', 'ro'].includes(b.lang)) return send(res, 400, { error: 'lang' });
     db.prepare('UPDATE users SET lang=? WHERE id=?').run(b.lang, user.id); return send(res, 200, { ok: true });
@@ -1036,7 +1045,7 @@ async function api(req, res, url) {
     const zones = roomsView();
     const devices = db.prepare('SELECT z.aid, z.name, z.room_id, r.name room FROM zones z LEFT JOIN rooms r ON r.id = z.room_id ORDER BY r.sort, z.sort, z.aid').all().map(d => { const l = live.zones.find(x => x.aid === d.aid) || {}; return { ...d, driver: d.aid.split(':')[0], model: l.model || null, temp: l.temp ?? null, battery: l.battery ?? null, batteryLow: l.batteryLow === 1 || l.batteryLow === true, online: !!l.aid }; });
     const rooms = db.prepare('SELECT id, name, sort FROM rooms ORDER BY sort, id').all();
-    return send(res, 200, { boostMin: careCfg().boostMin, hum: { min: careCfg().humMin, max: careCfg().humMax, mould: careCfg().humMould }, links: (() => { const l = getS('latest', null) || {}; return { donate: process.env.DONATE_URL || l.donate || null, support: process.env.SUPPORT_URL || !l.support || /jurma\.site\/\?support=home/.test(l.support) ? SUPPORT_URL : l.support }; })(), gifts: false, role: user.role || 'admin', devices, rooms, license: lic(), presence: presState(), ok: live.ok, at: live.at, paired: live.paired, error: live.error, zones, outdoor: outdoor(), location: getS('location', null) ? getS('location').name : null, away: getS('away', null), dayType: dayType(new Date()), readonly: READONLY && !HEAT_VIA, via: !!HEAT_VIA, demo: !!hkMock });
+    return send(res, 200, { boostMin: careCfg().boostMin, hum: { min: careCfg().humMin, max: careCfg().humMax, mould: careCfg().humMould }, links: (() => { const l = getS('latest', null) || {}; return { donate: process.env.DONATE_URL || l.donate || null, support: process.env.SUPPORT_URL || !l.support || /jurma\.site\/\?support=home/.test(l.support) ? SUPPORT_URL : l.support }; })(), gifts: false, role: user.role || 'admin', devices, rooms, license: lic(), presence: presState(), ok: live.ok, at: live.at, paired: live.paired, error: live.error, zones, outdoor: outdoor(), location: getS('location', null) ? getS('location').name : null, away: HEAT_VIA && CASA_URL ? (houseOn() && house.presence && house.presence.mode === 'away' ? { temp: house.minTemp || null, until: null, at: house.presence.since, via: true } : null) : getS('away', null), awayVia: !!(HEAT_VIA && CASA_URL), dayType: dayType(new Date()), readonly: READONLY && !HEAT_VIA, via: !!HEAT_VIA, demo: !!hkMock });
   }
   if (p === '/api/set' && m === 'POST') {
     const b = await readBody(req); const aid = String(b.aid);
@@ -1119,6 +1128,7 @@ async function api(req, res, url) {
   }
   if (p === '/api/away' && m === 'POST') {
     const b = await readBody(req);
+    if (HEAT_VIA && CASA_URL) { try { await houseCall('/away', { on: !!b.on, who: user.name }, 45000); return send(res, 200, { ok: true }); } catch (e) { return send(res, 502, { error: 'via', detail: e.message }); } }   // = the engine's Plec / Am venit
     if (!b.on) setS('away', null); else setS('away', { temp: Math.max(5, Math.min(21, Number(b.temp) || 17)), until: b.until ? Number(b.until) : null, at: Date.now() });
     Object.keys(st.sent).forEach(k => delete st.sent[k]); setTimeout(scheduleTick, 50);
     return send(res, 200, { ok: true });
@@ -1310,6 +1320,11 @@ ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}<p><small>${e(X('balNot
     const n = (x, lo, hi) => { const v = Number(x); return Number.isFinite(v) && v >= lo && v <= hi ? Math.round(v * 2) / 2 : null; };
     const R = getS('roomLimits', {}) || {}; const L = { min: n(b.min, 5, 25), max: n(b.max, 5, 30), lock: !!b.lock, quiet: !!b.quiet };
     if (L.min && L.max && L.min > L.max) return send(res, 400, { error: 'minmax' });
+    if (HEAT_VIA && CASA_URL) {   // the engine writes the temperatures, so it keeps the limits (min/max; no child lock on tado)
+      const rn = db.prepare('SELECT name FROM rooms WHERE id=?').get(id).name;
+      try { await houseCall('/limits', { room: rn, min: L.min, max: L.max, who: user.name }); } catch (e) { return send(res, 502, { error: 'via', detail: e.message }); }
+      return send(res, 200, { ok: true });
+    }
     R[id] = L; setS('roomLimits', R);
     // child lock goes to the thermostats that have one (Zigbee); HomeKit radiators have no lock to switch
     for (const z of db.prepare('SELECT aid FROM zones WHERE room_id=?').all(id)) { const [d, dev] = drvOf(z.aid); if (d && d.lock && !READONLY) { try { await d.lock(dev, L.lock); } catch {} } }

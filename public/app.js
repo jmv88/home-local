@@ -242,7 +242,7 @@ function home() {
     <div class="hrow"><h2 class="h">${t('rooms')}</h2><span class="hacts">${!me.publicDemo && S.role !== 'family' ? `<button class="lnk" id="radd">+ ${t('radShort')}</button>` : ''}<button class="lnk" id="redit">${t('edit')}</button></span></div><div class="accs">${z.map(zoneTile).join('')}</div>
     ${z.map(x => adviceBox(x, true)).join('') ? `<div class="advs">${z.map(x => adviceBox(x, true)).join('')}</div>` : ''}
     <div class="scenes"><button class="scene ${away || (S.presence && S.presence.state !== 'home') ? '' : 'on'}" data-away="0"><span class="acc-ic">${I.home}</span><b>${S.presence && S.presence.state !== 'home' ? (S.presence.state === 'vacation' ? t('vacMode') : t('nobody')) : t('home2')}</b>${S.presence ? `<small>${S.presence.state === 'home' ? esc(t('homeWho', { u: (S.presence.who || []).join(', ') || '-' })) : t('since', { t: new Date(S.presence.since).toTimeString().slice(0, 5) })}</small>` : ''}</button>
-      <button class="scene ${away ? 'on' : ''}" data-away="1"><span class="acc-ic">${I.leaf}</span><b>${t('away')}</b>${away ? `<small>${t('awayP', { t: tmp(S.away.temp) })}</small>` : ''}</button></div>
+      <button class="scene ${away ? 'on' : ''}" data-away="1"><span class="acc-ic">${I.leaf}</span><b>${t('away')}</b>${away ? `<small>${S.away.via ? (S.away.temp ? t('awayViaOn', { t: tmp(S.away.temp) }) : '') : t('awayP', { t: tmp(S.away.temp) })}</small>` : ''}</button></div>
     ${S.demo && S.presence ? `<div class="row2 simrow"><button class="btn small" data-sim="${S.presence.state === 'home' ? 1 : 0}">${S.presence.state === 'home' ? t('simGo') : t('simBack')}</button></div>` : ''}
     ${localStorage.getItem('tl_helpseen') ? '' : `<div class="alert soft tip"><b>${t('helpTip')}</b><div class="row2"><button class="btn small primary" id="hopen">${t('helpOpen')}</button><button class="btn small" id="hhide">${t('dismiss')}</button></div></div>`}
     <section class="card week" id="wk"></section>
@@ -337,6 +337,11 @@ function closeSheet() { $('#sheet').hidden = true; document.body.classList.remov
 function openSheet(html) { const s = $('#sheet'); document.body.classList.add('locked'); s.querySelector('.sheet-card').innerHTML = `<button class="x" data-close aria-label="close">&times;</button>` + html; s.hidden = false; s.querySelectorAll('[data-close]').forEach(x => x.onclick = closeSheet); return s.querySelector('.sheet-card'); }
 
 function awaySheet() {
+  if (S.awayVia) {   // the house engine: same as its Plec button
+    const c = openSheet(`<h2>${t('away')}</h2><p class="muted">${t('awayViaP')}</p><p class="err" id="awerr"></p><button class="btn primary" id="awgo">${t('awayOn')}</button>`);
+    c.querySelector('#awgo').onclick = async ev => { ev.target.disabled = true; try { await api('/api/away', { on: true }); closeSheet(); refresh(); } catch (x) { c.querySelector('#awerr').textContent = x.message; ev.target.disabled = false; } };
+    return;
+  }
   const c = openSheet(`<h2>${t('away')}</h2><label>°C<input id="awt" type="number" min="5" max="21" step="0.5" value="17"></label>
     <label>${t('awayUntil')}<input id="awu" type="date"></label><button class="btn primary" id="awgo">${t('awayOn')}</button>`);
   c.querySelector('#awgo').onclick = async () => {

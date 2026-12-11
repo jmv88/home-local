@@ -732,10 +732,12 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
 app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
 { // house engine (CASA_URL + HEAT_VIA): its plan drives the rooms and is edited through Home; proposals keep the house rule
   const http = await import('node:http'); const { spawn } = await import('node:child_process'); const posted = [];
-  let plan = { Wohnzimmer: { work: [['00:00', 22], ['07:30', 21], ['14:45', 22]], weekend: [['00:00', 22]], custom: false } };
+  let plan = { Wohnzimmer: { work: [['00:00', 22], ['07:30', 21], ['14:45', 22]], weekend: [['00:00', 22]], custom: false } }; let presence = { mode: 'home', since: Date.now() }; const limits = {};
   const eng = http.createServer((q, s) => { let b = ''; q.on('data', c => b += c); q.on('end', () => {
     s.writeHead(200, { 'Content-Type': 'application/json' });
-    if (q.method === 'GET' && q.url === '/house') return s.end(JSON.stringify({ plan, local: true, night: { temp: 21, rest: 22, bedroom: 'Schlafzimmer' }, minTemp: 21, rooms: plan ? Object.fromEntries(Object.keys(plan).map(k => [k, { want: 22, why: 'program', next: { at: Date.now() + 3600000, target: 21 }, override: null }])) : {} }));
+    if (q.method === 'POST' && q.url === '/away') { posted.push({ url: q.url, body: JSON.parse(b) }); presence = { mode: JSON.parse(b).on ? 'away' : 'home', since: Date.now() }; return s.end('{"ok":true}'); }
+    if (q.method === 'POST' && q.url === '/limits') { const x = JSON.parse(b); posted.push({ url: q.url, body: x }); if (x.min || x.max) limits[x.room] = { min: x.min, max: x.max }; else delete limits[x.room]; return s.end('{"ok":true}'); }
+    if (q.method === 'GET' && q.url === '/house') return s.end(JSON.stringify({ presence, limits, plan, local: true, night: { temp: 21, rest: 22, bedroom: 'Schlafzimmer' }, minTemp: 21, rooms: plan ? Object.fromEntries(Object.keys(plan).map(k => [k, { want: 22, why: 'program', next: { at: Date.now() + 3600000, target: 21 }, override: null }])) : {} }));
     if (q.method === 'GET' && q.url === '/events') return s.end(JSON.stringify({ events: [{ at: Date.now(), kind: 'auto', text: 'Comanda din Heizlokal: purifier {"on":true}' }] }));
     if (q.url === '/things') return s.end('{"things":[]}');
     posted.push({ url: q.url, body: b ? JSON.parse(b) : {} }); s.end('{"ok":true}'); }); });
@@ -760,6 +762,17 @@ app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
   assert.ok(er.eco.work.filter(b => b.min < 360).every(b => b.temp >= 22), 'night blocks keep the other-rooms night temperature ' + JSON.stringify(er.eco.work));
   assert.ok(!(er.tips || []).some(t => t.code === 'noSetback'));
   const lg = await g('/api/log'); assert.ok(lg.rows.some(r => r.msg === 'Din Home: purificator'));
+  // away = the engine's Plec / Am venit; limits are kept by the engine (it writes the temperatures), Home shows them
+  assert.equal((await g('/api/state')).awayVia, true); assert.equal((await j('/api/away', { on: true, temp: 15 }, c4)).status, 200);
+  assert.deepEqual(posted.filter(x => x.url === '/away').pop().body, { on: true, who: 'Ana' }); let sa = await g('/api/state'); assert.equal(sa.away.via, true); assert.equal(sa.away.temp, 21);
+  assert.equal((await j('/api/away', { on: false }, c4)).status, 200); assert.equal((await g('/api/state')).away, null);
+  assert.equal((await j('/api/care', { frost: 8 }, c4)).status, 409, 'care rules stay refused');
+  const rid = z0.roomId || (await g('/api/state')).zones.find(z => z.aid === z0.aid).roomId;
+  assert.ok(rid, 'room id');
+  {
+    assert.equal((await j('/api/limits', { room: rid, min: 18, max: 22 }, c4)).status, 200); const lp = posted.filter(x => x.url === '/limits').pop().body; assert.equal(lp.min, 18); assert.equal(lp.max, 22); assert.equal(lp.who, 'Ana');
+    assert.equal((await j('/api/limits', { room: rid, min: 23, max: 20 }, c4)).status, 400);
+  }
   ch4.kill(); eng.close(); fs.rmSync(d4, { recursive: true, force: true });
   ok('house engine: rooms follow its plan, Program edits it, night temperatures, proposals keep the house rule, its journal in Log');
 }
