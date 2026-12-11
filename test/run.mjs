@@ -103,6 +103,20 @@ if (m > 60 && m < 1380) {
   app.setS('meter', null); app.setS('tariff', null); app.db.prepare("DELETE FROM samples WHERE aid='out'").run();
   ok('meter readings: real use, yearly figure by degree-days, costs use it when no bill figure');
 }
+{ // cheapest window: hourly prices, 3 h run within 12 h; plug timer switches on, then off
+  const h0 = Math.floor(Date.now() / 3600000) * 3600; const pr = [100, 90, 80, 60, 20, 25, 30, 70, 120, 130, 140, 150, 160, 10, 10, 10, 10];
+  app.setS('dynPrices', { at: Date.now(), s: pr.map((_, i) => h0 + i * 3600), p: pr });
+  const c = app.cheapest(3, 12); assert.equal(c.at, (h0 + 4 * 3600) * 1000, 'hours 4-6 are the cheapest 3 h within 12 h'); assert.equal(c.avg, 2.5); assert.equal(c.nowAvg, 9);
+  assert.equal(app.cheapest(3, 2).at > Date.now() + 3600000, true, 'within 2 h: starts at hour 2 at the latest');
+  app.setS('dynPrices', { at: Date.now(), s: pr.map((_, i) => h0 + i * 3600), p: [5, ...pr.slice(1)] }); assert.equal(app.cheapest(1, 12).delayMin, 0, 'now is cheapest');
+  app.setS('dynPrices', null); assert.equal(app.cheapest(3, 12), null);
+  const hk = app.DRV.mock.hk; hk.push({ key: 'hk-demo/20/9', kind: 'outlet', name: 'Spüler', values: { on: false }, writable: ['on'], range: {} });
+  const now = Date.now(); app.setS('thingAt', [{ id: 'h:hk-demo/20/9', at: now + 60000, offAt: now + 3 * 3600000, done: false }]);
+  await app.thingAtTick(now); assert.equal(hk.at(-1).values.on, false, 'not yet');
+  await app.thingAtTick(now + 61000); assert.equal(hk.at(-1).values.on, true, 'on at the time');
+  await app.thingAtTick(now + 3 * 3600000 + 1000); assert.equal(hk.at(-1).values.on, false, 'off again'); assert.equal((app.getS('thingAt', []) || []).length, 0);
+  hk.pop(); ok('cheapest start (exchange price) and plug switched on later, off again after the run');
+}
 // HTTP: auth required, register once, no path traversal
 await new Promise(r => app.server.listen(0, '127.0.0.1', r));
 const base = 'http://127.0.0.1:' + app.server.address().port;

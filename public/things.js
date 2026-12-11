@@ -162,14 +162,17 @@ function xSheet(x) {
       ${x.salt ? `<p class="warn">${t('xSalt')}</p>` : ''}${x.rinse ? `<p class="warn">${t('xRinse')}</p>` : ''}
       ${can ? `<label>${t('xProg')}<select id="xpg">${x.programs.map(k => `<option value="${esc(k)}" ${/Eco50/.test(k) ? 'selected' : ''}>${esc(progN(k))}</option>`).join('')}</select></label>
       ${(x.options || []).map(o => `<label class="sw"><input type="checkbox" data-opt="${esc(o)}"><span><b>${t('xo_' + o)}</b><small>${t('xo_' + o + 'P')}</small></span></label>`).join('')}
-      <label>${t('xDelay')}<select id="xdl"><option value="0">${t('xNow')}</option>${[1, 2, 3, 4, 5, 6, 8, 10, 12].map(h => `<option value="${h * 60}">${t('xIn', { h })}</option>`).join('')}</select></label>
-      ${!x.remoteStart ? `<p class="warn">${t('xNeedRemote')}</p>` : ''}<button class="btn primary" id="xgo">${t('xStart')}</button>` : ''}
+      <label>${t('xDelay')}<select id="xdl"><option value="0">${t('xNow')}</option><option value="cheap">${t('chOpt')}</option>${[1, 2, 3, 4, 5, 6, 8, 10, 12].map(h => `<option value="${h * 60}">${t('xIn', { h })}</option>`).join('')}</select></label>
+      <p class="muted small13" id="xch" hidden></p>${!x.remoteStart ? `<p class="warn">${t('xNeedRemote')}</p>` : ''}<button class="btn primary" id="xgo">${t('xStart')}</button>` : ''}
       ${run && x.connected ? `<button class="btn danger" id="xstop">${t('xStop')}</button>` : ''}<p id="xres" class="muted"></p>`);
     const bar = c.querySelector('.dwbar i'); if (bar) bar.style.width = bar.dataset.w + '%';
     const res = (ok, m) => { const r = c.querySelector('#xres'); r.className = ok ? 'ok' : 'err'; r.textContent = m; };
-    const g = c.querySelector('#xgo'); if (g) g.onclick = async () => { g.disabled = true;
+    let chDelay = null; const dl = c.querySelector('#xdl'), chP = c.querySelector('#xch');
+    if (dl) dl.onchange = async () => { chDelay = null; chP.hidden = dl.value !== 'cheap'; if (dl.value !== 'cheap') return; chP.textContent = '...';
+      const r = await cheapInfo(3, 12); chDelay = r ? r.delayMin : 0; chP.textContent = r ? r.text : t('chNone'); };
+    const g = c.querySelector('#xgo'); if (g) g.onclick = async () => { if (dl && dl.value === 'cheap' && chDelay == null) return; g.disabled = true;
       const opts = {}; c.querySelectorAll('[data-opt]').forEach(i => { if (i.checked) opts[i.dataset.opt] = true; });
-      try { await api('/api/things/act', { id: x.id, program: c.querySelector('#xpg').value, delayMin: Number(c.querySelector('#xdl').value), opts }); res(true, t('xStarted')); after(); } catch (e) { res(false, e.message); g.disabled = false; } };
+      try { await api('/api/things/act', { id: x.id, program: c.querySelector('#xpg').value, delayMin: dl.value === 'cheap' ? chDelay : Number(dl.value), opts }); res(true, t('xStarted')); after(); } catch (e) { res(false, e.message); g.disabled = false; } };
     const st = c.querySelector('#xstop'); if (st) st.onclick = async () => { if (!confirm(t('xStopQ'))) return; st.disabled = true; try { await api('/api/things/act', { id: x.id, stop: true }); res(true, t('xStopped')); after(); } catch (e) { res(false, e.message); st.disabled = false; } };
   }
 }
@@ -231,11 +234,19 @@ function hkSections(list) {
 }
 async function hkSet(x, prop, value, after) { try { await api('/api/things/act', { id: x.id, prop, value }); x.values[prop] = value; if (after) after(); } catch (e) { alert(e.message); } }
 function bindHk(el, list) {
-  el.querySelectorAll('[data-hk]').forEach(b => b.onclick = () => {
+  el.querySelectorAll('[data-hk]').forEach(b => {   // plugs: tap switches, holding opens the sheet (switch on later)
+    let tm = null; const x0 = list.find(y => y.id === b.dataset.hk);
+    if (x0 && (x0.kind === 'outlet' || x0.kind === 'switch')) {
+      b.onpointerdown = () => { tm = setTimeout(() => { tm = 'long'; hkSheet(x0); }, 600); };
+      b.onpointerup = b.onpointerleave = b.onpointercancel = () => { if (tm && tm !== 'long') clearTimeout(tm); };
+      b.oncontextmenu = e => e.preventDefault();
+    }
+    b.onclick = () => {
+    if (tm === 'long') { tm = null; return; }
     const x = list.find(y => y.id === b.dataset.hk); if (!x) return;
     if ((x.kind === 'outlet' || x.kind === 'switch') && x.writable.includes('on')) return hkSet(x, 'on', !x.values.on, () => { b.classList.toggle('on', x.values.on); b.querySelector('.xi').classList.toggle('on', x.values.on); b.querySelector('small').textContent = hkLine(x); });
     hkSheet(x);
-  });
+  }; });
 }
 function hkSheet(x) {
   const v = x.values, w = p => x.writable.includes(p); const re = () => setTimeout(() => { closeSheet(); thingsView(); }, 900);
@@ -249,7 +260,13 @@ function hkSheet(x) {
   if (w('lockTarget')) body += `<div class="row2"><button class="btn ${v.lock === 1 ? 'primary' : ''}" data-v="lockTarget:1">${t('vLock')}</button><button class="btn" data-v="lockTarget:0" data-q="vUnlockQ">${t('vUnlock')}</button></div>`;
   if (w('clean')) body += `<div class="row2"><button class="btn ${v.on ? '' : 'primary'}" data-v="clean:${v.on ? 0 : 1}">${t(v.on ? 'vacPause' : 'vacStart')}</button><button class="btn" data-v="dock:1">${t('vacDock')}</button></div>`;
   if (w('doorTarget')) body += `<div class="row2"><button class="btn" data-v="doorTarget:0" data-q="vGarageQ">${t('vGarageOpen')}</button><button class="btn" data-v="doorTarget:1" data-q="vGarageQ">${t('vGarageClose')}</button></div>`;
+  const plug = (x.kind === 'outlet' || x.kind === 'switch') && w('on') && !/^c:/.test(x.id);
+  if (plug) body += `<h3>${t('chLater')}</h3><div id="chat"></div>
+    <label>${t('chWhen')}<select id="chw"><option value="cheap">${t('chOpt')}</option>${[1, 2, 3, 4, 6, 8].map(h => `<option value="${h}">${t('xIn', { h })}</option>`).join('')}</select></label>
+    <label>${t('chDur')}<select id="chd"><option value="0">${t('chStay')}</option>${[1, 2, 3, 4].map(h => `<option value="${h}">${t('chOffAfter', { h })}</option>`).join('')}</select></label>
+    <p class="muted small13" id="chi"></p><button class="btn" id="chgo">${t('chPlan')}</button><p class="muted small13">${t('chP')}</p>`;
   const c = openSheet(`<h2>${esc(x.name)}</h2><p class="muted">${esc(hkLine(x))}</p>${body}`);
+  if (plug) plugLater(c, x);
   c.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { if (b.dataset.q && !confirm(t(b.dataset.q))) return; const [p, val] = b.dataset.v.split(':'); hkSet(x, p, p === 'on' ? val === '1' : Number(val), re); });
   c.querySelectorAll('[data-r]').forEach(r => { r.oninput = () => { r.previousElementSibling.textContent = r.value + '%'; }; r.onchange = () => hkSet(x, r.dataset.r, Number(r.value), re); });
 }
@@ -458,4 +475,28 @@ async function reportSheet(mac) {
 Object.assign(L.de, { repBtn: 'Nicht unterstützt? Melden', repT: 'Gerät melden', repP: 'Home schaut, was das Gerät im Netz zeigt, und schreibt daraus eine Meldung für die Entwickler. Ohne Adressen, ohne Namen: du siehst den Text, bevor er rausgeht.', repWait: 'Gerät wird angeschaut (bis 10 Sekunden) ...', repGh: 'Auf GitHub melden', repCopy: 'Text kopieren', repCopied: 'Kopiert', repNote: 'GitHub braucht ein kostenloses Konto. Ohne Konto: Text kopieren und im Support-Chat unter Optionen schicken. Marke und Modell bitte ergänzen.' });
 Object.assign(L.en, { repBtn: 'Not supported? Report it', repT: 'Report a device', repP: 'Home looks at what the device shows on the network and writes a report for the developers from it. No addresses, no names: you see the text before it goes out.', repWait: 'Looking at the device (up to 10 seconds) ...', repGh: 'Report on GitHub', repCopy: 'Copy text', repCopied: 'Copied', repNote: 'GitHub needs a free account. Without one: copy the text and send it in the support chat under Settings. Please add brand and model.' });
 Object.assign(L.ro, { repBtn: 'Nu e suportat? Raporteaza', repT: 'Raporteaza un aparat', repP: 'Home se uita ce arata aparatul in retea si scrie din asta un raport pentru dezvoltatori. Fara adrese, fara nume: vezi textul inainte sa plece.', repWait: 'Ma uit la aparat (pana la 10 secunde) ...', repGh: 'Raporteaza pe GitHub', repCopy: 'Copiaza textul', repCopied: 'Copiat', repNote: 'GitHub cere un cont gratuit. Fara cont: copiaza textul si trimite-l in chatul de suport de la Setari. Completeaza te rog marca si modelul.' });
+
+// cheapest hours (exchange price): text for the dishwasher and the plugs
+async function cheapInfo(h, within) {
+  let r; try { r = await api('/api/cheapest?h=' + h + '&within=' + within); } catch { return null; }
+  const hm = new Date(r.at).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' });
+  return { ...r, text: r.delayMin < 5 ? t('chNow') : t('chAt', { t: hm, p: r.pct, a: String(r.avg).replace('.', lang === 'en' ? '.' : ','), n: String(r.nowAvg).replace('.', lang === 'en' ? '.' : ',') }) };
+}
+async function plugLater(c, x) {
+  const w = c.querySelector('#chw'), d = c.querySelector('#chd'), inf = c.querySelector('#chi'), box = c.querySelector('#chat'); let ch = null;
+  const hm = ts => new Date(ts).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' });
+  const showPending = async () => { const l = ((await api('/api/things/at').catch(() => ({ list: [] }))).list || []).find(y => y.id === x.id && !y.done);
+    box.innerHTML = l ? `<p><b>${t('chPending', { t: hm(l.at) })}</b>${l.offAt ? ' · ' + t('chUntil', { t: hm(l.offAt) }) : ''} <button class="lnk" id="chx">${t('chCancel')}</button></p>` : '';
+    const cx = box.querySelector('#chx'); if (cx) cx.onclick = async () => { await api('/api/things/at', { id: x.id, cancel: true }); showPending(); }; };
+  const upd = async () => { ch = null; if (w.value !== 'cheap') { inf.textContent = ''; return; } inf.textContent = '...'; ch = await cheapInfo(Number(d.value) || 2, 12); inf.textContent = ch ? ch.text : t('chNone'); };
+  w.onchange = upd; d.onchange = upd; upd(); showPending();
+  c.querySelector('#chgo').onclick = async () => {
+    const at = w.value === 'cheap' ? (ch ? ch.at : null) : Date.now() + Number(w.value) * 3600000; if (!at) return;
+    const offAt = Number(d.value) ? at + Number(d.value) * 3600000 : null;
+    try { await api('/api/things/at', { id: x.id, at, offAt }); inf.textContent = t('chOk', { t: hm(at) }); showPending(); } catch (e) { inf.textContent = e.message; }
+  };
+}
+Object.assign(L.de, { chOpt: 'zur günstigsten Zeit (nächste 12 h)', chNone: 'Gerade keine Strompreise da, bitte später noch einmal.', chNow: 'Jetzt ist schon die günstigste Zeit.', chAt: 'Start um {t}: Strom an der Börse dann {p} % günstiger ({a} statt {n} ct/kWh).', chLater: 'Später einschalten', chWhen: 'Einschalten', chDur: 'Danach', chStay: 'anlassen', chOffAfter: 'nach {h} h wieder aus', chPlan: 'Planen', chP: 'Gut für Geschirrspüler und Waschmaschine: Programm wählen, Gerät läuft los, sobald Strom kommt (bei den meisten Geräten so). Günstige Stunden sind die mit viel Wind und Sonne; mit einem dynamischen Tarif sparst du auch Geld. Gedrückt halten auf der Steckdose öffnet diese Seite.', chPending: 'Geht an um {t}', chUntil: 'aus um {t}', chCancel: 'abbrechen', chOk: 'Geplant: an um {t}.' });
+Object.assign(L.en, { chOpt: 'at the cheapest time (next 12 h)', chNone: 'No power prices right now, please try again later.', chNow: 'Now is already the cheapest time.', chAt: 'Start at {t}: exchange power price then {p} % lower ({a} instead of {n} ct/kWh).', chLater: 'Switch on later', chWhen: 'Switch on', chDur: 'Afterwards', chStay: 'leave on', chOffAfter: 'off again after {h} h', chPlan: 'Schedule', chP: 'Good for dishwashers and washing machines: pick the programme, the machine starts as soon as power comes (most do). Cheap hours are the ones with much wind and sun; with a dynamic tariff you also save money. Holding the plug tile opens this page.', chPending: 'Switches on at {t}', chUntil: 'off at {t}', chCancel: 'cancel', chOk: 'Scheduled: on at {t}.' });
+Object.assign(L.ro, { chOpt: 'la ora cea mai ieftina (urmatoarele 12 h)', chNone: 'Acum nu sunt preturi la curent, incearca mai tarziu.', chNow: 'Acum e deja ora cea mai ieftina.', chAt: 'Pornire la {t}: curentul la bursa e atunci cu {p} % mai ieftin ({a} in loc de {n} ct/kWh).', chLater: 'Porneste mai tarziu', chWhen: 'Porneste', chDur: 'Dupa aceea', chStay: 'lasa pornit', chOffAfter: 'opreste dupa {h} h', chPlan: 'Programeaza', chP: 'Bun pentru masina de vase si de spalat: alegi programul, aparatul porneste cand vine curentul (asa fac cele mai multe). Orele ieftine sunt cele cu mult vant si soare; cu un tarif dinamic economisesti si bani. Tinand apasat pe priza se deschide pagina asta.', chPending: 'Porneste la {t}', chUntil: 'se opreste la {t}', chCancel: 'anuleaza', chOk: 'Programat: porneste la {t}.' });
 

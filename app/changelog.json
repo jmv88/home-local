@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.53.0",
+  "date": "2026-12-11",
+  "de": [
+   "Geschirrspüler: Startzeit \"zur günstigsten Zeit\" sucht die günstigsten 3 Stunden der nächsten 12 (Börsenstrompreis) und zeigt, um wie viel günstiger",
+   "Steckdosen: gedrückt halten, dann \"Später einschalten\" zur günstigsten Zeit oder in einigen Stunden, auf Wunsch danach wieder aus"
+  ],
+  "en": [
+   "Dishwasher: start time \"at the cheapest time\" finds the cheapest 3 hours of the next 12 (exchange power price) and shows how much cheaper",
+   "Plugs: hold the tile, then \"Switch on later\" at the cheapest time or in a few hours, optionally off again afterwards"
+  ],
+  "ro": [
+   "Masina de vase: ora de pornire \"la ora cea mai ieftina\" cauta cele mai ieftine 3 ore din urmatoarele 12 (pretul curentului la bursa) si arata cu cat e mai ieftin",
+   "Prize: tii apasat, apoi \"Porneste mai tarziu\" la ora cea mai ieftina sau peste cateva ore, optional se opreste dupa"
+  ]
+ },
+ {
   "v": "0.52.0",
   "date": "2026-12-11",
   "de": [

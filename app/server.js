@@ -475,8 +475,8 @@ function geoApply(name, sv) {
 }
 // dynamic electricity tariff (Tibber, aWATTar, Rabot...): day-ahead exchange price DE-LU from energy-charts.info (CC BY 4.0, Bundesnetzagentur | SMARD.de)
 let dynAt = 0;
-async function dynTick() {
-  if (!careCfg().dyn || process.env.DYN_URL === 'off' || Date.now() - dynAt < 3600000) return; dynAt = Date.now();
+async function dynTick(force) {
+  if ((!careCfg().dyn && !force) || process.env.DYN_URL === 'off' || Date.now() - dynAt < (force ? 600000 : 3600000)) return; dynAt = Date.now();
   const d0 = new Date(), d1 = new Date(Date.now() + 86400000); const f = d => d.toISOString().slice(0, 10);
   try {
     const r = await fetch((process.env.DYN_URL || 'https://api.energy-charts.info/price') + '?bzn=DE-LU&start=' + f(d0) + '&end=' + f(d1), { signal: AbortSignal.timeout(20000) });
@@ -493,6 +493,19 @@ function dynNow(now = Date.now()) {
   if (win.length < 16) return null;
   const sorted = [...win].sort((a, b) => a - b); const q1 = sorted[Math.floor(sorted.length * 0.25)], q3 = sorted[Math.floor(sorted.length * 0.75)];
   const p = d.p[i]; return { price: p, level: p <= q1 ? 'cheap' : p >= q3 ? 'dear' : 'mid', min: sorted[0], max: sorted[sorted.length - 1] };
+}
+// cheapest start for a run of durH hours that has to begin within withinH hours (exchange price, also useful with a
+// fixed tariff: cheap hours are the hours with much wind and sun). Window starts on the price slots (15 or 60 min).
+function cheapest(durH, withinH, now = Date.now()) {
+  const d = getS('dynPrices', null); if (!d || !d.s || !d.s.length) return null;
+  const t = now / 1000, step = d.s.length > 1 ? d.s[1] - d.s[0] : 3600, n = Math.max(1, Math.round(durH * 3600 / step));
+  const avgFrom = i => { let a = 0; for (let k = i; k < i + n; k++) { if (d.p[k] == null) return null; a += d.p[k]; } return a / n; };
+  let i0 = -1; for (let k = 0; k < d.s.length; k++) if (d.s[k] <= t) i0 = k; else break; if (i0 < 0 || t - d.s[i0] > step) return null;
+  const nowAvg = avgFrom(i0); if (nowAvg == null) return null;
+  let best = { i: i0, avg: nowAvg };
+  for (let i = i0 + 1; i + n <= d.s.length && d.s[i] <= t + withinH * 3600; i++) { const a = avgFrom(i); if (a != null && a < best.avg - 0.01) best = { i, avg: a }; }
+  const at = best.i === i0 ? now : d.s[best.i] * 1000;
+  return { at, delayMin: Math.max(0, Math.round((at - now) / 60000)), ends: at + durH * 3600000, avg: Math.round(best.avg) / 10, nowAvg: Math.round(nowAvg) / 10, pct: nowAvg > 0 ? Math.round((1 - best.avg / nowAvg) * 100) : 0 };
 }
 // ── care: frost floor, summer mode, valve exercise, per-room limits ──
 const careCfg = () => ({ frost: 7, summerOn: true, summerAbove: 17, exercise: true, hp: false, dyn: false, dynShift: 1, quietFrom: 22, quietTo: 6, boostMin: 30, exDay: 4, exHour: 11, weekDay: 1, weekHour: 9, humMin: 40, humMax: 60, humMould: 70, ...(getS('care', {}) || {}) });
@@ -917,6 +930,21 @@ async function api(req, res, url) {
     if (old) db.prepare('UPDATE things SET name=?, room_id=?, cfg=?, state=?, at=? WHERE id=?').run(name, rid, JSON.stringify(cfg), JSON.stringify(state), Date.now(), id);
     else id = Number(db.prepare('INSERT INTO things (kind, name, room_id, cfg, state, at, sort) VALUES (?,?,?,?,?,?,(SELECT COALESCE(MAX(sort),-1)+1 FROM things))').run(kind, name, rid, JSON.stringify(cfg), JSON.stringify(state), Date.now()).lastInsertRowid);
     return send(res, 200, { id, state });
+  }
+  if (p === '/api/cheapest' && m === 'GET') {   // ct/kWh = EUR/MWh / 10
+    const q = new URL(req.url, 'http://x').searchParams; const h = Math.min(8, Math.max(0.5, Number(q.get('h')) || 3)), w = Math.min(24, Math.max(1, Number(q.get('within')) || 12));
+    await Promise.race([dynTick(true), new Promise(r => setTimeout(r, 10000))]).catch(() => {});
+    const c = cheapest(h, w); return c ? send(res, 200, c) : send(res, 404, { error: 'noprices' });
+  }
+  if (p === '/api/things/at') {   // switch a plug on later (e.g. at the cheapest hour); one waiting switch per device
+    const list = (getS('thingAt', []) || []).filter(x => x.at > Date.now() - 3600000);
+    if (m === 'GET') return send(res, 200, { list });
+    const b = await readBody(req); const id = String(b.id || ''); if (!/^[dzmfh]:[\w:.-]{1,120}$/.test(id)) return send(res, 400, { error: 'thing' });
+    const rest = list.filter(x => x.id !== id);
+    if (b.cancel) { setS('thingAt', rest); return send(res, 200, { ok: true }); }
+    const at = Number(b.at); if (!(at > Date.now() - 60000 && at < Date.now() + 25 * 3600000)) return send(res, 400, { error: 'at' });
+    const offAt = Number(b.offAt) > at && Number(b.offAt) < at + 12 * 3600000 ? Number(b.offAt) : null;
+    rest.push({ id, at, offAt, by: user.name, done: false }); setS('thingAt', rest.slice(-50)); return send(res, 200, { ok: true });
   }
   if (p === '/api/things/act' && m === 'POST') {
     const b = await readBody(req); const id = String(b.id || '');
@@ -1703,6 +1731,23 @@ async function priceTick(force) {
   if (PRICES_URL === 'off') return;
   try { setS('priceFeed', { ...(await prices.fetchFeed(PRICES_URL)), at: Date.now() }); } catch (e) { console.error('prices', e.message); priceAt = Date.now() - 24 * 3600000 + 15 * 60000; }   // retry in 15 min
 }
+// waiting plug switches (see /api/things/at): on at 'at', off at 'offAt' if given
+async function thingAct(id, prop, v) {
+  if (id.startsWith('f:')) return DRV.fritz.thing(id.slice(2), prop, v);
+  if (id.startsWith('m:')) return DRV.matter.thing(id.slice(2), prop, v);
+  if (id.startsWith('z:')) return DRV.zigbee.thing(id.slice(2), prop, v);
+  if (id.startsWith('h:')) return hkMock && hkMock.thing ? hkMock.thing(id.slice(2), prop, v) : DRV.homekit.thing(id.slice(2), prop, v);
+  const mm = /^d:(\d+):([\w:.-]{1,80})$/.exec(id); const r = mm && db.prepare('SELECT * FROM things WHERE id=?').get(Number(mm[1])); const K = r && things.KINDS[r.kind];
+  if (!K || !K.act) throw new Error('thing'); return K.act(JSON.parse(r.cfg || '{}'), mm[2], prop, v);
+}
+async function thingAtTick(now = Date.now()) {
+  const list = getS('thingAt', []) || []; if (!list.length) return; let ch = false;
+  for (const x of list) {
+    if (!x.done && x.at <= now) { x.done = true; ch = true; try { await thingAct(x.id, 'on', true); } catch (e) { x.err = String(e.message || e).slice(0, 100); } }
+    if (x.done && x.offAt && x.offAt <= now && !x.offDone) { x.offDone = true; ch = true; try { await thingAct(x.id, 'on', false); } catch (e) { x.err = String(e.message || e).slice(0, 100); } }
+  }
+  if (ch) setS('thingAt', list.filter(x => !(x.done && (!x.offAt || x.offDone)) || x.at > now - 3600000));
+}
 const tariffNow = () => prices.effective(getS('tariff', null), getS('priceFeed', null));
 const meterCfg = () => ({ unit: 'm3', factor: 10.3, reads: [], ...(getS('meter', null) || {}) });
 const isTank = () => (getS('tariff', null) || {}).fuel === 'oil';
@@ -1771,7 +1816,7 @@ function autoBackup() {
     for (const f of listBackups().slice(4)) fs.rmSync(path.join(dir, f), { force: true });
   } catch (e) { console.error('auto backup', e.message); }
 }
-async function loop() { try { autoBackup(); autoUpdate(); } catch {} meterWx().catch(() => {}); try { haTick(); } catch (e) { console.error('ha', e.message); } dynTick().catch(() => {}); calTick().catch(e => console.error('cal', e)); icsTick().catch(() => {}); priceTick().catch(() => {}); latestTick().catch(() => {}); await poll(); sample(); alertsTick().catch(e => console.error('alerts', e)); await wxTick(); await presTick().catch(e => console.error('presence', e)); await scheduleTick().catch(e => console.error('tick', e)); }
+async function loop() { try { autoBackup(); autoUpdate(); } catch {} meterWx().catch(() => {}); thingAtTick().catch(e => console.error('thingAt', e.message)); try { haTick(); } catch (e) { console.error('ha', e.message); } dynTick().catch(() => {}); calTick().catch(e => console.error('cal', e)); icsTick().catch(() => {}); priceTick().catch(() => {}); latestTick().catch(() => {}); await poll(); sample(); alertsTick().catch(e => console.error('alerts', e)); await wxTick(); await presTick().catch(e => console.error('presence', e)); await scheduleTick().catch(e => console.error('tick', e)); }
 { const fz = getS('fritz', null); if (fz && fz.url && HK_URL !== 'mock') DRV.fritz = fritzDrv.create(fz); }   // FRITZ!Box set up in the app
 // self-check with repairs (app/doctor.js): stateless HTTP drivers are created again, the rest keeps its connection
 const doctor = doctorLib.create({ db, DRV, live, things, netlist, getS, setS, note, VERSION, dataDir: DATA,
@@ -1799,4 +1844,4 @@ if (require.main === module) {
   }
   loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
 }
-module.exports = { moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };
+module.exports = { cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };
