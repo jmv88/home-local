@@ -20,14 +20,15 @@
   "options": {
     "step": {
       "init": {
-        "title": "Setari camera",
-        "data": {
-          "room": "Camera"
+        "title": "Home Heizung",
+        "menu_options": {
+          "pick": "Setari camera",
+          "general": "Prezenta (nimeni acasa = economie)"
         }
       },
       "room": {
         "title": "{room}",
-        "description": "Ora de confort si ce are voie Home Heizung sa faca in aceasta camera. In afara orei de confort se aplica temperatura de economie.",
+        "description": "Ora de confort si ce are voie Home Heizung sa faca in aceasta camera. Cu un program (Schedule), orele lui pornite sunt confortul (cu pornire din timp si coborare mai devreme); altfel orele si zilele de mai jos. In afara confortului se aplica temperatura de economie.",
         "data": {
           "control": "Controleaza aceasta camera",
           "start": "Confort de la",
@@ -38,7 +39,23 @@
           "early_start": "Pornire din timp: cald la ora de start (invatat, dupa temperatura de afara)",
           "early_off": "Coborare mai devreme: opreste inainte de sfarsit cat timp camera ramane destul de calda",
           "dip": "Poate sa se raceasca cel mult cu (°C)",
-          "slow": "Incalzire lenta (pompa de caldura, incalzire in pardoseala): pana la 5 ore inainte"
+          "slow": "Incalzire lenta (pompa de caldura, incalzire in pardoseala): pana la 5 ore inainte",
+          "schedule": "Program (helper Schedule, optional, inlocuieste orele si zilele de mai jos)",
+          "windows": "Senzori de geam si usa",
+          "window_temp": "Temperatura cat timp un geam e deschis"
+        }
+      },
+      "pick": {
+        "title": "Setari camera",
+        "data": {
+          "room": "Camera"
+        }
+      },
+      "general": {
+        "title": "Prezenta (nimeni acasa = economie)",
+        "description": "Cand niciunul nu e acasa, camerele controlate raman la temperatura de economie (fara pornire din timp). Gol: nefolosit.",
+        "data": {
+          "presence": "Cine conteaza ca fiind acasa (persoane, telefoane, grupuri, senzori)"
         }
       }
     },
@@ -88,7 +105,9 @@
           "plan": "Program",
           "early": "Pornire din timp",
           "coast": "Coborat mai devreme",
-          "manual": "Schimbat de mana"
+          "manual": "Schimbat de mana",
+          "window": "Geam deschis",
+          "away": "Nimeni acasa"
         }
       }
     }

@@ -33,7 +33,7 @@ SENSORS = (
     HeizungSensor(key="wanted", translation_key="wanted", native_unit_of_measurement=UnitOfTemperature.CELSIUS,
                   device_class=SensorDeviceClass.TEMPERATURE, value=lambda d: d["wanted"] if d["control"] else None),
     HeizungSensor(key="why", translation_key="why", device_class=SensorDeviceClass.ENUM,
-                  options=["plan", "early", "coast", "manual"], value=lambda d: d["why"] if d["control"] else None),
+                  options=["plan", "early", "coast", "manual", "window", "away"], value=lambda d: d["why"] if d["control"] else None),
 )
 
 

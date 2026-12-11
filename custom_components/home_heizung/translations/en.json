@@ -20,14 +20,15 @@
   "options": {
     "step": {
       "init": {
-        "title": "Set up a room",
-        "data": {
-          "room": "Room"
+        "title": "Home Heizung",
+        "menu_options": {
+          "pick": "Set up a room",
+          "general": "Presence (nobody home = eco)"
         }
       },
       "room": {
         "title": "{room}",
-        "description": "Comfort time and what Home Heizung may do in this room. Outside the comfort time the eco temperature applies.",
+        "description": "Comfort time and what Home Heizung may do in this room. With a schedule helper its on-times are the comfort time (with preheating and lowering early); otherwise the times and days below. Outside the comfort time the eco temperature applies.",
         "data": {
           "control": "Control this room",
           "start": "Comfort from",
@@ -38,7 +39,23 @@
           "early_start": "Preheat: warm at the start time (learned, depends on outside)",
           "early_off": "Lower early: turn down before the end while the room stays warm enough",
           "dip": "May cool down by at most (°C)",
-          "slow": "Slow heating (heat pump, floor heating): preheat up to 5 hours"
+          "slow": "Slow heating (heat pump, floor heating): preheat up to 5 hours",
+          "schedule": "Schedule helper (optional, replaces the times and days below)",
+          "windows": "Window and door sensors",
+          "window_temp": "Temperature while a window is open"
+        }
+      },
+      "pick": {
+        "title": "Set up a room",
+        "data": {
+          "room": "Room"
+        }
+      },
+      "general": {
+        "title": "Presence (nobody home = eco)",
+        "description": "When none of these is at home, controlled rooms stay at their eco temperature (no preheating). Empty: not used.",
+        "data": {
+          "presence": "Who counts as at home (persons, phones, groups, sensors)"
         }
       }
     },
@@ -88,7 +105,9 @@
           "plan": "Schedule",
           "early": "Preheating",
           "coast": "Lowered early",
-          "manual": "Changed by hand"
+          "manual": "Changed by hand",
+          "window": "Window open",
+          "away": "Nobody home"
         }
       }
     }

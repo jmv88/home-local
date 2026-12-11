@@ -20,14 +20,15 @@
   "options": {
     "step": {
       "init": {
-        "title": "Raum einstellen",
-        "data": {
-          "room": "Raum"
+        "title": "Home Heizung",
+        "menu_options": {
+          "pick": "Raum einstellen",
+          "general": "Anwesenheit (niemand da = sparen)"
         }
       },
       "room": {
         "title": "{room}",
-        "description": "Komfortzeit und was Home Heizung in diesem Raum tun darf. Außerhalb der Komfortzeit gilt die Spartemperatur.",
+        "description": "Komfortzeit und was Home Heizung in diesem Raum tun darf. Mit einem Zeitplan-Helfer sind dessen An-Zeiten die Komfortzeit (mit Vorheizen und früher absenken), sonst die Zeiten und Tage unten. Außerhalb der Komfortzeit gilt die Spartemperatur.",
         "data": {
           "control": "Diesen Raum steuern",
           "start": "Komfort ab",
@@ -38,7 +39,23 @@
           "early_start": "Vorheizen: zur Startzeit schon warm (gelernt, abhängig von draußen)",
           "early_off": "Früher absenken: vor dem Ende schon abdrehen, solange der Raum warm genug bleibt",
           "dip": "Darf dabei höchstens abkühlen um (°C)",
-          "slow": "Träge Heizung (Wärmepumpe, Fußbodenheizung): bis 5 Stunden vorheizen"
+          "slow": "Träge Heizung (Wärmepumpe, Fußbodenheizung): bis 5 Stunden vorheizen",
+          "schedule": "Zeitplan-Helfer (optional, ersetzt die Zeiten und Tage unten)",
+          "windows": "Fenster- und Türsensoren",
+          "window_temp": "Temperatur, solange ein Fenster offen ist"
+        }
+      },
+      "pick": {
+        "title": "Raum einstellen",
+        "data": {
+          "room": "Raum"
+        }
+      },
+      "general": {
+        "title": "Anwesenheit (niemand da = sparen)",
+        "description": "Ist niemand davon zu Hause, bleiben gesteuerte Räume auf der Spartemperatur (kein Vorheizen). Leer: wird nicht genutzt.",
+        "data": {
+          "presence": "Wer als zu Hause zählt (Personen, Handys, Gruppen, Sensoren)"
         }
       }
     },
@@ -88,7 +105,9 @@
           "plan": "Zeitplan",
           "early": "Vorheizen",
           "coast": "Früher abgesenkt",
-          "manual": "Von Hand geändert"
+          "manual": "Von Hand geändert",
+          "window": "Fenster offen",
+          "away": "Niemand zu Hause"
         }
       }
     }

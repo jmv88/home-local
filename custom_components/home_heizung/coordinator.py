@@ -26,7 +26,9 @@ _LOGGER = logging.getLogger(__name__)
 ROOM_DEFAULTS: dict[str, Any] = {
     "control": False, "start": "06:30", "end": "22:00", "comfort": 21.0, "eco": 18.0,
     "days": ["0", "1", "2", "3", "4", "5", "6"], "early_start": True, "early_off": False, "dip": 0.5, "slow": False,
+    "schedule": None, "windows": [], "window_temp": 7.0,
 }
+HOME_STATES = ("home", "on")
 
 
 def hm_to_min(v: str) -> int:
@@ -115,16 +117,13 @@ class HeizungCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def compute(self) -> dict[str, Any]:
         o = self.outside()
-        minute = self._minute()
         data: dict[str, Any] = {}
         for eid in self.climates:
             cfg = room_cfg(self.entry, eid)
             model, k = self.model_of(eid)
             cur, heating, target, mode = self.read_room(eid)
-            plan = self.plan_of(cfg)
-            want, why = (None, None)
-            if plan:
-                want, why = M.wanted(plan, minute, cur, o, model, k, cfg["early_start"], cfg["early_off"], float(cfg["dip"]), cfg["slow"])
+            d = self.decide(eid, cfg, o, cur)
+            want, why = (d[0], d[1]) if d else (None, None)
             data[eid] = {
                 "rate": model.rate(o), "rate_median": model.median, "learned_outside": model.b is not None,
                 "k": k, "insulation": M.insulation(k),
@@ -139,6 +138,53 @@ class HeizungCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _minute() -> int:
         n = dt_util.now()
         return n.hour * 60 + n.minute
+
+    def plan_now(self, cfg: dict[str, Any]) -> tuple[M.Plan, int] | None:
+        """The plan and the minute to look at it: a Home Assistant schedule helper (relative to now) or the fixed period."""
+        sch = cfg.get("schedule")
+        if sch:
+            st = self.hass.states.get(sch)
+            if st is None or st.state not in ("on", "off"):
+                return None
+            nxt = st.attributes.get("next_event")
+            if isinstance(nxt, str):
+                nxt = dt_util.parse_datetime(nxt)
+            delta = int((nxt - dt_util.now()).total_seconds() // 60) if nxt else 100000
+            delta = max(1, delta)
+            comfort, eco = float(cfg["comfort"]), float(cfg["eco"])
+            if st.state == "on":
+                return M.Plan(start=-1, end=delta, comfort=comfort, eco=eco), 0
+            return M.Plan(start=delta, end=delta + 100000, comfort=comfort, eco=eco), 0
+        plan = self.plan_of(cfg)
+        return (plan, self._minute()) if plan else None
+
+    def nobody_home(self) -> bool:
+        ents = self.entry.options.get("presence") or []
+        if not ents:
+            return False
+        states = [self.hass.states.get(e) for e in ents]
+        known = [s for s in states if s is not None and s.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)]
+        return bool(known) and not any(s.state in HOME_STATES for s in known)
+
+    def window_open(self, cfg: dict[str, Any]) -> bool:
+        return any((st := self.hass.states.get(w)) is not None and st.state == "on" for w in cfg.get("windows") or [])
+
+    def decide(self, eid: str, cfg: dict[str, Any], o: float | None, cur: float | None) -> tuple[float, str, str] | None:
+        """(temperature, reason, phase); phase changes when the plan, a window or presence changes (ends a hand change)."""
+        pm = self.plan_now(cfg)
+        if not pm:
+            return None
+        plan, minute = pm
+        model, k = self.model_of(eid)
+        want, why = M.wanted(plan, minute, cur, o, model, k, cfg["early_start"], cfg["early_off"], float(cfg["dip"]), cfg["slow"])
+        phase = f"{plan.temp_at(minute)}"
+        if self.window_open(cfg):
+            return float(cfg.get("window_temp") or 7), "window", "window"
+        if self.nobody_home():
+            if want > plan.eco or why == "early":
+                want, why = plan.eco, "away"
+            phase += "|away"
+        return want, why, phase
 
     def plan_of(self, cfg: dict[str, Any]) -> M.Plan | None:
         start, end = hm_to_min(cfg["start"]), hm_to_min(cfg["end"])
@@ -155,20 +201,17 @@ class HeizungCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_control(self) -> None:
         o = self.outside()
-        minute = self._minute()
         for eid in self.climates:
             cfg = room_cfg(self.entry, eid)
-            plan = self.plan_of(cfg)
-            if not cfg["control"] or not plan:
+            cur, _, target, mode = self.read_room(eid)
+            d = self.decide(eid, cfg, o, cur) if cfg["control"] else None
+            if not d:
                 self.hist["hand"].pop(eid, None)
                 continue
-            cur, _, target, mode = self.read_room(eid)
             if mode in (None, "off") or target is None:
                 continue  # switched off in Home Assistant: leave it
-            model, k = self.model_of(eid)
-            want, why = M.wanted(plan, minute, cur, o, model, k, cfg["early_start"], cfg["early_off"], float(cfg["dip"]), cfg["slow"])
+            want, why, phase = d
             sent = self.hist["sent"].get(eid)
-            phase = f"{plan.temp_at(minute)}"
             hand = self.hist["hand"].get(eid)
             if hand is not None:
                 if hand == phase:

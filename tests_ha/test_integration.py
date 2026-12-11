@@ -106,11 +106,55 @@ async def test_thermostat_off_is_left_alone(hass: HomeAssistant):
 async def test_options_flow(hass: HomeAssistant):
     e, c = await setup(hass)
     r = await hass.config_entries.options.async_init(e.entry_id)
+    assert r["type"] is FlowResultType.MENU
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "pick"})
     r = await hass.config_entries.options.async_configure(r["flow_id"], {"room": ROOM})
     assert r["step_id"] == "room"
-    base = {"control": True, "start": "07:00:00", "end": "06:00:00", "comfort": 21, "eco": 17, "days": ["0", "1"], "early_start": True, "early_off": True, "dip": "0.5", "slow": False}
+    base = {"control": True, "start": "07:00:00", "end": "06:00:00", "comfort": 21, "eco": 17, "days": ["0", "1"], "early_start": True, "early_off": True, "dip": "0.5", "slow": False, "window_temp": 7}
     r = await hass.config_entries.options.async_configure(r["flow_id"], base)
     assert r["errors"] == {"end": "end_before_start"}
     r = await hass.config_entries.options.async_configure(r["flow_id"], {**base, "end": "22:00:00"})
     assert r["type"] is FlowResultType.CREATE_ENTRY
     assert e.options["rooms"][ROOM]["start"] == "07:00" and e.options["rooms"][ROOM]["dip"] == 0.5
+
+
+async def test_presence_options(hass: HomeAssistant):
+    e, c = await setup(hass)
+    r = await hass.config_entries.options.async_init(e.entry_id)
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "general"})
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {"presence": ["person.ana"]})
+    assert r["type"] is FlowResultType.CREATE_ENTRY and e.options["presence"] == ["person.ana"]
+
+
+FULL = {"control": True, "comfort": 22, "eco": 18, "days": [str(d) for d in range(7)], "early_start": True, "early_off": False, "dip": 0.5, "slow": False, "window_temp": 7}
+
+
+async def test_schedule_helper_window_and_presence(hass: HomeAssistant, freezer):
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0))
+    calls = async_mock_service(hass, "climate", "set_temperature")
+    nxt = dt_util.now() + timedelta(minutes=40)
+    hass.states.async_set("schedule.wohnzimmer", "off", {"next_event": nxt.isoformat()})
+    hass.states.async_set("binary_sensor.fenster", "off")
+    hass.states.async_set("person.ana", "home")
+    e, c = await setup(hass, {"presence": ["person.ana"], "rooms": {ROOM: {**FULL, "start": "00:00", "end": "23:59", "schedule": "schedule.wohnzimmer", "windows": ["binary_sensor.fenster"]}}})
+    await c.async_control()
+    assert calls[-1].data["temperature"] == 22   # schedule turns on in 40 min, the room needs 56: preheat now
+    room(hass, 20.6, 22)
+    hass.states.async_set("binary_sensor.fenster", "on")
+    await c.async_control()
+    assert calls[-1].data["temperature"] == 7    # window open
+    room(hass, 20.6, 7)
+    hass.states.async_set("binary_sensor.fenster", "off")
+    await c.async_control()
+    assert calls[-1].data["temperature"] == 22   # closed: back, no 'by hand' mix-up
+    room(hass, 20.6, 22)
+    hass.states.async_set("person.ana", "not_home")
+    await c.async_control()
+    assert calls[-1].data["temperature"] == 18   # nobody home: eco, no preheating
+    room(hass, 20.6, 18)
+    await c.async_refresh(); await hass.async_block_till_done()
+    assert hass.states.get("sensor.home_heizung_wohnzimmer_reason").state == "away"
+    hass.states.async_set("person.ana", "home")
+    hass.states.async_set("schedule.wohnzimmer", "on", {"next_event": (dt_util.now() + timedelta(hours=3)).isoformat()})
+    await c.async_control()
+    assert calls[-1].data["temperature"] == 22   # schedule on

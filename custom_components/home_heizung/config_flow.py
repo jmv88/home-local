@@ -46,11 +46,23 @@ class HeizungOptionsFlow(OptionsFlow):
         self._room: str | None = None
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="init", menu_options=["pick", "general"])
+
+    async def async_step_general(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Who counts as at home: persons, device trackers, groups or binary sensors; nobody home -> eco."""
+        if user_input is not None:
+            return self.async_create_entry(data={**self.config_entry.options, "presence": user_input.get("presence") or []})
+        return self.async_show_form(step_id="general", data_schema=vol.Schema({
+            vol.Optional("presence", description={"suggested_value": self.config_entry.options.get("presence") or []}): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain=["person", "device_tracker", "group", "binary_sensor", "input_boolean"], multiple=True)),
+        }))
+
+    async def async_step_pick(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         rooms = list(self.config_entry.data.get(CONF_CLIMATES, []))
         if user_input is not None:
             self._room = user_input["room"]
             return await self.async_step_room()
-        return self.async_show_form(step_id="init", data_schema=vol.Schema({
+        return self.async_show_form(step_id="pick", data_schema=vol.Schema({
             vol.Required("room"): selector.EntitySelector(selector.EntitySelectorConfig(domain="climate", include_entities=rooms)),
         }))
 
@@ -65,13 +77,14 @@ class HeizungOptionsFlow(OptionsFlow):
             elif float(user_input["eco"]) > float(user_input["comfort"]):
                 errors["eco"] = "eco_above_comfort"
             else:
-                v = dict(user_input)
+                v = {"schedule": None, "windows": [], **user_input}
                 v["start"], v["end"], v["dip"] = v["start"][:5], v["end"][:5], float(v["dip"])
                 all_rooms[self._room] = v
                 return self.async_create_entry(data={**self.config_entry.options, CONF_ROOMS: all_rooms})
         temp = selector.NumberSelector(selector.NumberSelectorConfig(min=5, max=25, step=0.5, unit_of_measurement="°C", mode=selector.NumberSelectorMode.BOX))
         schema = vol.Schema({
             vol.Required("control", default=cur["control"]): selector.BooleanSelector(),
+            vol.Optional("schedule", description={"suggested_value": cur.get("schedule")}): selector.EntitySelector(selector.EntitySelectorConfig(domain="schedule")),
             vol.Required("start", default=cur["start"]): selector.TimeSelector(),
             vol.Required("end", default=cur["end"]): selector.TimeSelector(),
             vol.Required("comfort", default=cur["comfort"]): temp,
@@ -83,6 +96,8 @@ class HeizungOptionsFlow(OptionsFlow):
             vol.Required("dip", default=str(cur["dip"])): selector.SelectSelector(selector.SelectSelectorConfig(
                 options=["0.3", "0.5", "0.8", "1.0"], mode=selector.SelectSelectorMode.DROPDOWN)),
             vol.Required("slow", default=cur["slow"]): selector.BooleanSelector(),
+            vol.Optional("windows", description={"suggested_value": cur.get("windows") or []}): selector.EntitySelector(selector.EntitySelectorConfig(domain="binary_sensor", multiple=True)),
+            vol.Required("window_temp", default=float(cur.get("window_temp") or 7)): selector.NumberSelector(selector.NumberSelectorConfig(min=5, max=16, step=0.5, unit_of_measurement="°C", mode=selector.NumberSelectorMode.BOX)),
         })
         return self.async_show_form(step_id="room", data_schema=schema, errors=errors,
                                     description_placeholders={"room": self._room})
