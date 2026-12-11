@@ -190,7 +190,7 @@ const MSG = {
 const deg = v => getS('lang', 'de') === 'en' ? String(v) : String(v).replace('.', ',');
 const T = (k, v = {}) => TL(getS('lang', 'de'), k, v);
 // texts in any language: numbers get the language's decimal sign
-const TL = (lg, k, v = {}) => { const M = MSG[lg] || MSG.de; const s = M[k] ?? MSG.de[k] ?? k; return s.replace(/\{(\w)\}/g, (_, x) => typeof v[x] === 'number' ? (lg === 'en' ? String(v[x]) : String(v[x]).replace('.', ',')) : (v[x] ?? '')); };
+const TL = (lg, k, v = {}) => { const M = MSG[lg] || MSG.de; const s = M[k] ?? MSG.de[k] ?? k; return s.replace(/\{(\w+)\}/g, (_, x) => typeof v[x] === 'number' ? (lg === 'en' ? String(v[x]) : String(v[x]).replace('.', ',')) : (v[x] ?? '')); };
 // stored/sent texts keep the key, so each reader sees them in their own language
 const TK = (k, v = {}) => '\u0001' + JSON.stringify([k, v]);
 function R(msg, lg) {
@@ -2306,4 +2306,4 @@ if (require.main === module) {
   }
   loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
 }
-module.exports = { summerNow, shadeTick, shadeCfg, mouldRisk, arriveLog, usualArrival, comingSoon, dayType, calHome, awayLimit, manualLog, learnSuggest, learnRows, learnApply, health, healthSlow, healthCache: () => healthCache, review, smartCount, rateCache, flowAdvice, sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };
+module.exports = { R, TK, summerNow, shadeTick, shadeCfg, mouldRisk, arriveLog, usualArrival, comingSoon, dayType, calHome, awayLimit, manualLog, learnSuggest, learnRows, learnApply, health, healthSlow, healthCache: () => healthCache, review, smartCount, rateCache, flowAdvice, sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };

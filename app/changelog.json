@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.73.1",
+  "date": "2026-12-11",
+  "de": [
+   "Schimmel-Hinweis an kalten Wänden zeigt jetzt die echten Werte (Luftfeuchte, Wandtemperatur) statt Platzhaltern, im Verlauf, in der Mitteilung und im Gerätecheck"
+  ],
+  "en": [
+   "The mould warning for cold walls now shows the real values (humidity, wall temperature) instead of placeholders, in the log, the notification and the device check"
+  ],
+  "ro": [
+   "Avertizarea de mucegai pe peretii reci arata acum valorile reale (umiditate, temperatura peretelui) in loc de semne goale, in jurnal, in notificare si in verificarea dispozitivelor"
+  ]
+ },
+ {
   "v": "0.73.0",
   "date": "2026-12-11",
   "de": [

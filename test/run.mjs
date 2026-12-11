@@ -2,6 +2,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { createRequire } from 'node:module';
+import cp from 'node:child_process';
+// every Home started by a test is stopped when the run ends, also after a failed assertion (no leftover servers)
+const KIDS = new Set(); process.on('exit', () => { for (const c of KIDS) try { c.kill(); } catch {} });
+const kid = (...a) => { const c = cp.spawn(...a); KIDS.add(c); return c; };
 const require = createRequire(import.meta.url);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-test-'));
 process.env.HK_URL = 'mock'; process.env.PRICES_URL = 'off'; process.env.UPDATE_URL = 'off'; process.env.DYN_URL = 'off'; process.env.DATA = tmp; process.env.LAN_LISTEN = '127.0.0.1:39998';   // the licence code is tested here; the free default in its own process below
@@ -199,6 +203,7 @@ if (m > 60 && m < 1380) {
   assert.equal(app.mouldRisk({ temp: 21, humidity: 45 }, w), null, '45 % is fine');
   const r = app.mouldRisk({ temp: 20, humidity: 65 }, w); assert.ok(r && r.rh >= 80 && r.wall === 14 && r.air === true, JSON.stringify(r));
   assert.equal(app.mouldRisk({ temp: 20, humidity: 65 }, { ...w, temp: 15 }), null, 'mild outside: walls warm enough');
+  { const m = app.R(app.TK('mouldWall', r), 'de'); assert.ok(!/\{\w+\}/.test(m) && m.includes('65 %') && m.includes('14°'), m); }   // multi-letter placeholders filled in (log + push)
   assert.equal(app.mouldRisk({ temp: 15, humidity: 85 }, { ...w, temp: 11.9, hum: 100 }).air, false, 'mild and humid outside: keep warm instead');
   ok('mould at cold walls: wall surface humidity, airing or keep-warm advice');
 }
@@ -827,7 +832,7 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   const ctl = http.createServer((q, s) => { let b = ''; q.on('data', c => b += c); q.on('end', () => { const jb = b ? JSON.parse(b) : {}; s.writeHead(200, { 'Content-Type': 'application/json' }); if (q.method === 'GET' && /^\/(house|events)$/.test(q.url)) return s.end('{}'); if (q.url === '/things') return s.end(JSON.stringify({ things: [{ id: 'purifier', kind: 'purifier', name: 'L', on: false }] })); if (q.url === '/things/act') { got.push({ act: jb }); return s.end('{"ok":true}'); } if (q.url === '/check') return s.end(JSON.stringify({ role: jb.pass === 'alteparola' ? 'owner' : jb.pass === 'familie99' ? 'family' : null })); got.push(jb); s.end('{"ok":true}'); }); });
   await new Promise(r => ctl.listen(0, '127.0.0.1', r));
   const d2 = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-via-'));
-  const ch = spawn(process.execPath, ['app/server.js'], { env: { ...process.env, DATA: d2, PORT: String(41000 + Math.floor(Math.random() * 2000)), HOST: '127.0.0.1', READONLY: '1', HEAT_VIA: 'http://127.0.0.1:' + ctl.address().port + '/internal/heat', LEGACY_LOGIN: 'http://127.0.0.1:' + ctl.address().port + '/check', CASA_URL: 'http://127.0.0.1:' + ctl.address().port + '/' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const ch = kid(process.execPath, ['app/server.js'], { env: { ...process.env, DATA: d2, PORT: String(41000 + Math.floor(Math.random() * 2000)), HOST: '127.0.0.1', READONLY: '1', HEAT_VIA: 'http://127.0.0.1:' + ctl.address().port + '/internal/heat', LEGACY_LOGIN: 'http://127.0.0.1:' + ctl.address().port + '/check', CASA_URL: 'http://127.0.0.1:' + ctl.address().port + '/' }, stdio: ['ignore', 'pipe', 'pipe'] });
   const port = await new Promise((ok2, bad) => { let o = ''; ch.stdout.on('data', c => { o += c; const m = o.match(/on 127\.0\.0\.1:(\d+)/); if (m) ok2(m[1]); }); setTimeout(() => bad(new Error('no start ' + o)), 15000); });
   const b2 = 'http://127.0.0.1:' + port; const j = (u, b, c) => fetch(b2 + u, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(c ? { cookie: c } : {}) }, body: JSON.stringify(b) });
   const rr = await j('/api/register', { name: 'Ana', pass: 'parola1234' }); const c2 = rr.headers.get('set-cookie').split(';')[0];
@@ -854,7 +859,7 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
 { // default since 0.33: free for everyone, every function, no licence banner
   const { spawn } = await import('node:child_process'); const d3 = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-free-')); const port = 43000 + Math.floor(Math.random() * 2000);
   const env = { ...process.env, DATA: d3, PORT: String(port), HOST: '127.0.0.1' }; delete env.LAN_LISTEN;
-  const ch3 = spawn(process.execPath, ['app/server.js'], { env, stdio: 'ignore' }); const b3 = 'http://127.0.0.1:' + port;
+  const ch3 = kid(process.execPath, ['app/server.js'], { env, stdio: 'ignore' }); const b3 = 'http://127.0.0.1:' + port;
   for (let i = 0; i < 50; i++) { try { await fetch(b3 + '/api/hello'); break; } catch { await new Promise(r => setTimeout(r, 100)); } }
   const rr = await fetch(b3 + '/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'f', pass: 'longenough1' }) }); const c3 = rr.headers.get('set-cookie').split(';')[0];
   const s3 = await (await fetch(b3 + '/api/state', { headers: { cookie: c3 } })).json(); assert.equal(s3.license.open, true); assert.equal(s3.license.licensed, true); assert.equal(s3.gifts, false);
@@ -921,7 +926,7 @@ app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
     posted.push({ url: q.url, body: b ? JSON.parse(b) : {} }); s.end('{"ok":true}'); }); });
   await new Promise(r => eng.listen(0, '127.0.0.1', r));
   const d4 = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-house-'));
-  const ch4 = spawn(process.execPath, ['app/server.js'], { env: { ...process.env, DATA: d4, PORT: String(43100 + Math.floor(Math.random() * 1500)), HOST: '127.0.0.1', READONLY: '1', HEAT_VIA: 'http://127.0.0.1:' + eng.address().port + '/heat', CASA_URL: 'http://127.0.0.1:' + eng.address().port }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const ch4 = kid(process.execPath, ['app/server.js'], { env: { ...process.env, DATA: d4, PORT: String(43100 + Math.floor(Math.random() * 1500)), HOST: '127.0.0.1', READONLY: '1', HEAT_VIA: 'http://127.0.0.1:' + eng.address().port + '/heat', CASA_URL: 'http://127.0.0.1:' + eng.address().port }, stdio: ['ignore', 'pipe', 'pipe'] });
   const port = await new Promise((ok2, bad) => { let o = ''; ch4.stdout.on('data', c => { o += c; const m = o.match(/on 127\.0\.0\.1:(\d+)/); if (m) ok2(m[1]); }); setTimeout(() => bad(new Error('no start ' + o)), 15000); });
   const b4 = 'http://127.0.0.1:' + port; const j = (u, b, c) => fetch(b4 + u, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(c ? { cookie: c } : {}) }, body: JSON.stringify(b) });
   const c4 = (await j('/api/register', { name: 'Ana', pass: 'parola1234' })).headers.get('set-cookie').split(';')[0];
@@ -959,7 +964,7 @@ app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
   const d5 = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-bk-')); const hk5 = path.join(d5, 'homekit'); fs.mkdirSync(hk5); fs.writeFileSync(path.join(hk5, 'pairing.json'), '{"tado":{"k":"one"}}');
   const port = 44700 + Math.floor(Math.random() * 1000); const env = { ...process.env, DATA: d5, HK_DATA: hk5, PORT: String(port), HOST: '127.0.0.1', HK_URL: 'mock' }; delete env.LAN_LISTEN;
   const b5 = 'http://127.0.0.1:' + port; let ch5;
-  const start = async () => { ch5 = spawn(process.execPath, ['app/server.js'], { env, stdio: 'ignore' }); for (let i = 0; i < 80; i++) { try { await fetch(b5 + '/api/hello'); return; } catch { await new Promise(r => setTimeout(r, 100)); } } throw new Error('no start'); };
+  const start = async () => { ch5 = kid(process.execPath, ['app/server.js'], { env, stdio: 'ignore' }); for (let i = 0; i < 80; i++) { try { await fetch(b5 + '/api/hello'); return; } catch { await new Promise(r => setTimeout(r, 100)); } } throw new Error('no start'); };
   await start();
   const rr = await fetch(b5 + '/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'bk', pass: 'longenough1' }) }); const c5 = rr.headers.get('set-cookie').split(';')[0];
   const post = (u, b) => fetch(b5 + u, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: c5 }, body: JSON.stringify(b) });

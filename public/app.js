@@ -65,7 +65,7 @@ const L = {
   },
 };
 let lang = 'de'; let me = null; let S = null; let view = 'home'; let planAid = null;
-const t = (k, v = {}) => { const s = (L[lang] || L.de)[k] ?? L.de[k] ?? k; return typeof s === 'string' ? s.replace(/\{(\w)\}/g, (_, x) => v[x]) : s; };
+const t = (k, v = {}) => { const s = (L[lang] || L.de)[k] ?? L.de[k] ?? k; return typeof s === 'string' ? s.replace(/\{(\w+)\}/g, (_, x) => v[x]) : s; };
 // next plan change on a tile: only a real change; another day gets its short weekday name ("So ab 07:30")
 const nextTxt = (n, cur) => { if (!n || n.temp === cur) return ''; const d = Math.floor(n.min / 1440); const pre = d >= 1 ? t('days')[(new Date().getDay() + d) % 7] + ' ' : ''; return pre + t('from', { t: hhmm(n.min), v: tmp(n.temp) }); };
 const hhmm = min => { min = ((min % 1440) + 1440) % 1440; return String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0'); };
