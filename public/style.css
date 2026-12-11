@@ -577,3 +577,7 @@ span.warn { color: #b45309; font-weight: 600; } span.ok { color: #15803d; font-w
 .mtrow { display: flex; align-items: baseline; gap: 12px; padding: 6px 0; border-bottom: 1px solid rgba(0,0,0,.06); }
 .mtrow span { flex: 1; color: #6b6f78; }
 .mtrow button { flex: none; }
+
+/* own line icons (icons.js): stroke in the text colour */
+.tabs svg { color: inherit; } .logo svg { color: #fff; } .scene .acc-ic svg { color: #3a3d45; } .scene.on .acc-ic svg { color: #fff; }
+.xi svg { color: #5a5e67; } .xi.on svg { color: #fff; } .cam-off svg { color: #8a8e96; } .hero-wall svg { color: var(--ink); } .badge svg { color: #ca8a04; }

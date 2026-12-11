@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.60.0",
+  "date": "2026-12-11",
+  "de": [
+   "Eigene Symbole: alle Symbole (Leiste unten, Geräte, Räume) neu gezeichnet, in einem einheitlichen Stil"
+  ],
+  "en": [
+   "Own icons: all icons (bottom bar, devices, rooms) newly drawn in one consistent style"
+  ],
+  "ro": [
+   "Iconite proprii: toate iconitele (bara de jos, aparate, camere) desenate din nou, in acelasi stil"
+  ]
+ },
+ {
   "v": "0.59.3",
   "date": "2026-12-11",
   "de": [

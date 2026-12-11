@@ -764,7 +764,7 @@ function heroCard(z, avg, heatingN, away, d) {
   const [st, kind] = statusLine(z, away);
   const mean = avg.length ? tmp(avg.reduce((a, x) => a + x.temp, 0) / avg.length) : '--';
   return `<header class="hero"><div class="hero-top"><div><p class="hero-hi">${hi}</p><h1>${t('home')}</h1><p class="hero-d">${date}</p></div>
-      <button class="hero-wall" id="towall" aria-label="${t('qWall')}" title="${t('qWall')}"><svg viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-6v2h3v2H7v-2h3v-2H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 2v8h14V7H5z"/></svg></button></div>
+      <button class="hero-wall" id="towall" aria-label="${t('qWall')}" title="${t('qWall')}">${I.wall || ''}</button></div>
     ${typeof skyCard === 'function' ? skyCard(z) : `<div class="hero-main"><div class="hero-t"><b>${mean}°</b><small>${t('qAvg')}</small></div></div>`}
     <p class="hero-st ${kind} hero-st2"><span class="dot"></span>${esc(st)}</p>
     <div class="hero-q"><span class="${heatingN ? 'hot' : ''}">${heatingN ? (heatingN === 1 ? t('qHeat1') : t('qHeat', { n: heatingN })) : t('qIdle')}</span></div></header>`;
