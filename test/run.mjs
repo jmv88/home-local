@@ -70,10 +70,22 @@ const base = 'http://127.0.0.1:' + app.server.address().port;
 assert.equal((await fetch(base + '/api/state')).status, 401); ok('state needs login');
 let r = await fetch(base + '/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'a', pass: 'short' }) });
 assert.equal(r.status, 400); ok('short password refused');
-r = await fetch(base + '/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'a', pass: 'longenough1' }) });
-assert.equal(r.status, 200); const cookie = r.headers.get('set-cookie').split(';')[0];
+r = await fetch(base + '/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '203.0.113.9' }, body: JSON.stringify({ name: 'x', pass: 'longenough1' }) });
+assert.equal(r.status, 403); assert.equal((await r.json()).error, 'lanfirst'); ok('fresh install: the first account cannot be created from the internet');
+r = await fetch(base + '/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-proto': 'https' }, body: JSON.stringify({ name: 'a', pass: 'longenough1' }) });
+assert.equal(r.status, 200); assert.match(r.headers.get('set-cookie'), /; Secure/); const cookie = r.headers.get('set-cookie').split(';')[0];
 r = await fetch(base + '/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'b', pass: 'longenough1' }) });
 assert.equal(r.status, 403); ok('second register refused');
+{ // password guessing: per address (10 in 15 min) and per name from rotating addresses (30 an hour)
+  const lg = ip => fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': ip }, body: JSON.stringify({ name: 'a', pass: 'wrongwrong' }) });
+  for (let i = 0; i < 10; i++) assert.equal((await lg('198.51.100.1')).status, 401);
+  assert.equal((await lg('198.51.100.1')).status, 429);
+  for (let i = 0; i < 20; i++) assert.equal((await lg('198.51.100.' + (10 + i))).status, 401);
+  assert.equal((await lg('198.51.100.99')).status, 429, 'name locked after 30 wrong passwords from many addresses');
+  r = await fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.98' }, body: JSON.stringify({ name: 'a', pass: 'longenough1' }) });
+  assert.equal(r.status, 429, 'even the right password waits while the name is locked');
+  app.fails.clear(); ok('password guessing limited per address and per name');
+}
 r = await fetch(base + '/api/state', { headers: { cookie } }); const st = await r.json();
 assert.equal(st.zones.length, 5); ok('state with session');
 { // home-network address: ticket from the online app logs in on the LAN listener only

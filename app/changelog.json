@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.48.1",
+  "date": "2026-12-11",
+  "de": [
+   "Sicherheit: Schutz gegen Passwort-Raten auch über viele Adressen, das erste Konto nur im Heimnetz, Anmelde-Cookie über HTTPS nur verschlüsselt"
+  ],
+  "en": [
+   "Security: protection against password guessing also from many addresses, the first account only on the home network, sign-in cookie only encrypted over HTTPS"
+  ],
+  "ro": [
+   "Securitate: protectie la ghicirea parolei si de pe multe adrese, primul cont doar din reteaua de acasa, cookie-ul de login doar criptat pe HTTPS"
+  ]
+ },
+ {
   "v": "0.48.0",
   "date": "2026-12-11",
   "de": [

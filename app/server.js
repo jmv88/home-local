@@ -629,7 +629,18 @@ function userOf(req) {
   return r && r.exp > Date.now() ? r : null;
 }
 const isLan = req => !!(req.socket && req.socket.isLan);   // came in on the home-network address
-const ipOf = req => (!isLan(req) && req.headers['cf-connecting-ip']) || req.socket.remoteAddress;
+// the client's address: proxy headers count only when the request comes from a proxy on this machine (Cloudflare tunnel,
+// nginx), otherwise anybody could send a made-up header and get around the password-guessing limit
+const LOOPBACK = a => /^(127\.|::1$|::ffff:127\.)/.test(String(a || ''));
+const ipOf = req => {
+  const a = req.socket.remoteAddress; if (isLan(req) || !LOOPBACK(a)) return a;
+  const h = req.headers, xf = String(h['x-forwarded-for'] || '').split(',').map(x => x.trim()).filter(Boolean);
+  return String(h['cf-connecting-ip'] || h['x-real-ip'] || xf[xf.length - 1] || a);
+};
+// home network, VPN or this machine: where the very first account may be created
+const PRIVATE_IP = a => /^(::ffff:)?(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(a) || /^(::1$|f[cd][0-9a-f]{2}:|fe80:)/i.test(a);
+// the session cookie gets "Secure" when the page came over HTTPS (through a proxy on this machine)
+const viaHttps = req => LOOPBACK(req.socket.remoteAddress) && (String(req.headers['x-forwarded-proto'] || '') === 'https' || /"scheme":"https"/.test(String(req.headers['cf-visitor'] || '')));
 const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 const hasUsers = () => !!db.prepare('SELECT 1 FROM users LIMIT 1').get();
 const fails = new Map();   // ip -> [times], slows down password guessing
@@ -723,22 +734,28 @@ async function api(req, res, url) {
   if (p === '/api/hello') { const u = userOf(req); return send(res, 200, { users: hasUsers(), hosted: HOSTED, cloud: !!(req.socket && req.socket.isRelay), padmin: !!(u && u.padmin), user: u ? u.name : null, version: VERSION, demo: !!hkMock, readonly: READONLY && !HEAT_VIA, via: !!HEAT_VIA, lang: (u && u.lang) || getS('lang', 'de'), lan: isLan(req), lanOn: !!LAN_URL }); }
   if (p === '/api/register' && m === 'POST') {
     if (hasUsers()) return send(res, 403, { error: 'exists' });
+    // a fresh install reachable from the internet: the first (admin) account only from the home network, so a stranger
+    // cannot claim it first; REGISTER_ANYWHERE=1 lifts this for setups that need it
+    if (!PRIVATE_IP(ipOf(req)) && process.env.REGISTER_ANYWHERE !== '1') return send(res, 403, { error: 'lanfirst' });
     const b = await readBody(req);
     if (!b.name || String(b.pass || '').length < 8) return send(res, 400, { error: 'pass8' });
     db.prepare('INSERT INTO users (name, pass) VALUES (?,?)').run(String(b.name).slice(0, 40), hash(String(b.pass)));
-    return login(res, String(b.name));
+    return login(res, String(b.name), req);
   }
   if (p === '/api/login' && m === 'POST') {
     const ip = ipOf(req); const f = (fails.get(ip) || []).filter(t => Date.now() - t < 15 * 60000);
     if (f.length >= 10) return send(res, 429, { error: 'wait' });
     const b = await readBody(req);
+    // per name too (guessing from many addresses): 30 wrong passwords in an hour lock that name for the rest of the hour
+    const nk = 'n:' + String(b.name || '').trim().toLowerCase().slice(0, 40); const fn = (fails.get(nk) || []).filter(t => Date.now() - t < 3600000);
+    if (fn.length >= 30) return send(res, 429, { error: 'wait' });
     // name without case and spaces (phones write "Anna" on their own)
     let u = db.prepare('SELECT * FROM users WHERE lower(name)=lower(?)').get(String(b.name || '').trim());
     if (!u || !check(String(b.pass || ''), u.pass)) {
       u = await legacyLogin(String(b.pass || ''));   // the passwords of a previous panel keep working (owner's house)
-      if (!u) { f.push(Date.now()); fails.set(ip, f); return send(res, 401, { error: 'wrong' }); }
+      if (!u) { f.push(Date.now()); fails.set(ip, f); fn.push(Date.now()); fails.set(nk, fn); return send(res, 401, { error: 'wrong' }); }
     }
-    return login(res, u.name);
+    return login(res, u.name, req);
   }
   // forgot password: a 6-digit code goes as push to the phones of that account (no e-mail needed) and into the server log
   // (docker logs / pm2 logs) for whoever runs the machine. 15 minutes, 5 tries, the answer never says whether the name exists.
@@ -765,7 +782,7 @@ async function api(req, res, url) {
     if (String(b.pass || '').length < 8) return send(res, 400, { error: 'pass8' });
     db.prepare('UPDATE users SET pass=? WHERE id=?').run(hash(String(b.pass)), u.id);
     db.prepare('DELETE FROM pw_resets WHERE user_id=?').run(u.id); db.prepare('DELETE FROM sessions WHERE user_id=?').run(u.id); db.prepare('DELETE FROM lan_tickets WHERE user_id=?').run(u.id);
-    return login(res, u.name);
+    return login(res, u.name, req);
   }
   const user = PUBLIC_DEMO ? { id: 0, name: 'Demo', role: 'demo' } : userOf(req);
   if (!user) return send(res, 401, { error: 'login' });
@@ -1353,12 +1370,12 @@ async function legacyLogin(pass) {
   } catch (e) { console.error('legacy login', e.message); }
   return null;
 }
-function login(res, name) {
+function login(res, name, req) {
   const u = db.prepare('SELECT id FROM users WHERE name=?').get(name);
   const t = crypto.randomBytes(32).toString('hex');
   db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(t, u.id, Date.now() + 180 * 86400000);
   db.prepare('DELETE FROM sessions WHERE exp < ?').run(Date.now());
-  return send(res, 200, { ok: true }, { 'Set-Cookie': `tl_s=${t}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${180 * 86400}` });
+  return send(res, 200, { ok: true }, { 'Set-Cookie': `tl_s=${t}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${180 * 86400}${req && viaHttps(req) ? '; Secure' : ''}` });
 }
 
 // ── sales page (only on the public demo / product website, never in a customer install) ──
@@ -1628,4 +1645,4 @@ if (require.main === module) {
   }
   loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
 }
-module.exports = { alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };
+module.exports = { fails, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };

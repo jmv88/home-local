@@ -56,6 +56,7 @@ Everything is set in the app. A few environment variables for special setups:
 | `LAN_LISTEN` | second address on the home network, e.g. `192.168.1.20:3098` |
 | `CLOUD=off` | hide the optional remote-access portal |
 | `UPDATE_URL=off`, `PRICES_URL=off` | no update check, no dynamic power prices |
+| `REGISTER_ANYWHERE=1` | allow creating the first account from outside the home network (default: only home network / VPN) |
 
 ## Tests
 
