@@ -20,6 +20,7 @@
     ['Keller', 'Basement', 'Subsol', 'Pivnita', 'Pivniță'],
     ['Dachboden', 'Attic', 'Mansarda', 'Mansardă'],
     ['Heizkörper', 'Radiator', 'Calorifer'],
+    ['Hof', 'Yard', 'Curte', 'Garten', 'Garden', 'Gradina', 'Grădină'],
   ];
   const IDX = { de: 0, en: 1, ro: 2 };
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

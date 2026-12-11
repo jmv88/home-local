@@ -1,5 +1,24 @@
 [
  {
+  "v": "0.59.3",
+  "date": "2026-12-11",
+  "de": [
+   "Verlauf: gleiche Meldungen hintereinander werden zu einer Zeile zusammengefasst (wie oft, seit wann)",
+   "Gerätenamen dürfen zwei Zeilen haben statt abgeschnitten zu werden; eigene Symbole für PC und Laptop",
+   "Räume ohne Heizzeit erscheinen nicht mehr in „Diese Woche“; Raum- und Kameranamen überall in der gewählten Sprache"
+  ],
+  "en": [
+   "History: the same message several times in a row becomes one line (how often, since when)",
+   "Device names may use two lines instead of being cut; own icons for PC and laptop",
+   "Rooms without heating time no longer show in \"This week\"; room and camera names in the chosen language everywhere"
+  ],
+  "ro": [
+   "Jurnal: acelasi mesaj de mai multe ori la rand devine un singur rand (de cate ori, de cand)",
+   "Numele aparatelor pot avea doua randuri in loc sa fie taiate; iconite proprii pentru PC si laptop",
+   "Camerele fara timp de incalzire nu mai apar in „Saptamana asta”; numele camerelor si al camerei video in limba aleasa peste tot"
+  ]
+ },
+ {
   "v": "0.59.2",
   "date": "2026-12-11",
   "de": [

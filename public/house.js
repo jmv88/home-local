@@ -8,7 +8,7 @@ for (const l of ['de', 'en', 'ro']) L[l].why = { ...L[l].why, homeday: { de: 'Zu
 
 const HS_KINDS = ['router', 'server', 'computer', 'tv', 'printer'];
 const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
-const HS_IC = { computer: svg('M4 5h16v10H4zM2 17h20v2H2z'), tv: svg('M3 5h18v12H3zM8 19h8v2H8z'), printer: svg('M7 3h10v4H7zM4 8h16v8h-3v5H7v-5H4zm5 6v5h6v-5z'), router: svg('M4 14h16v6H4zM7 16v2h2v-2zM11 4l1-1 1 1v9h-2z'), server: svg('M4 4h16v6H4zm0 8h16v8H4zm3-6v2h2V6zm0 9v2h2v-2z') };
+const HS_IC = { computer: svg('M3 4h18v12H3zm2 2v8h14V6zM9 18h6v2h3v1H6v-1h3z'), laptop: svg('M5 5h14v10H5zm2 2v6h10V7zM2 17h20l-1 2H3z'), tv: svg('M3 5h18v12H3zM8 19h8v2H8z'), printer: svg('M7 3h10v4H7zM4 8h16v8h-3v5H7v-5H4zm5 6v5h6v-5z'), router: svg('M4 14h16v6H4zM7 16v2h2v-2zM11 4l1-1 1 1v9h-2z'), server: svg('M4 4h16v6H4zm0 8h16v8H4zm3-6v2h2V6zm0 9v2h2v-2z') };
 let HS = null;
 const hsDays = s => (s || 0) >= 86400 ? Math.floor(s / 86400) : null;
 const hsGb = b => (b / 1073741824).toFixed(b > 107374182400 ? 0 : 1).replace('.', lang === 'en' ? '.' : ',') + ' GB';
@@ -33,7 +33,7 @@ function hsLine(d) {
 function hsTile(d) {
   const on = d.type === 'tv' && d.live && d.live.alexa ? d.live.power === 'on' : d.online;
   const warn = d.type === 'printer' && d.live && (d.live.reasons || []).some(x => /low/.test(x));
-  return `<button class="acc xt ${on ? 'on' : ''}" data-hs="${esc(d.mac)}"><span class="xi ${on ? 'on' : ''}">${HS_IC[d.type] || ''}</span><span class="acc-t"><b>${esc(hsN(d.name))}</b><small>${esc(hsLine(d))}</small>${warn ? `<small class="line">${t('hsInkLow')}</small>` : ''}</span></button>`;
+  return `<button class="acc xt ${on ? 'on' : ''}" data-hs="${esc(d.mac)}"><span class="xi ${on ? 'on' : ''}">${HS_IC[d.type === 'computer' && /laptop|notebook|thinkpad|macbook|book/i.test(d.name || '') ? 'laptop' : d.type] || ''}</span><span class="acc-t"><b>${esc(hsN(d.name))}</b><small>${esc(hsLine(d))}</small>${warn ? `<small class="line">${t('hsInkLow')}</small>` : ''}</span></button>`;
 }
 async function houseBox(el) {
   if (!el) return;

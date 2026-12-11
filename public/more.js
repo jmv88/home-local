@@ -317,6 +317,7 @@ async function weekCard(el) {
   try {
     const w = await api('/api/weekly');
     if (!w.hours && !w.prevHours) { el.remove(); return; }
+    w.rooms = w.rooms.filter(r => r.h >= 0.05 || r.prev >= 0.05);
     const max = Math.max(1, ...w.rooms.map(r => Math.max(r.h, r.prev)));
     el.innerHTML = `<div class="wkh"><b>${t('weekT')}</b><span>${t('weekP', { t: tmp(w.hours) })}${w.pct != null ? ` · <em class="${w.pct > 0 ? 'up' : 'down'}">${t('weekVs', { p: (w.pct > 0 ? '+' : '') + w.pct + '%' })}</em>` : ''}${w.eur ? ` · <b>${t('weekEur', { e: eur(w.eur.now) })}</b> ${w.prevHours > 0 ? `<small>(${t('weekEurVs', { e: eur(w.eur.prev) })})</small>` : ''}` : ''}</span></div>
       <svg viewBox="0 0 340 ${w.rooms.length * 24}" class="wkbars">${w.rooms.map((r, i) => `<text x="0" y="${i * 24 + 15}" class="wkn">${esc(r.name)}</text><rect x="120" y="${i * 24 + 4}" width="${(r.prev / max * 170).toFixed(1)}" height="14" rx="4" class="wkp"/><rect x="120" y="${i * 24 + 7}" width="${(r.h / max * 170).toFixed(1)}" height="8" rx="4" class="wkc"/><text x="340" y="${i * 24 + 15}" text-anchor="end" class="wkv">${tmp(r.h)} h</text>`).join('')}</svg>`;
