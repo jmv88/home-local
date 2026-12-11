@@ -22,7 +22,8 @@ function privateIp(ip) {
 async function assertPublic(url) {
   if (!HOSTED()) return;
   const u = new URL(url); const host = u.hostname.replace(/^\[|\]$/g, '');
-  if (/^localhost$|\.local$|\.internal$|\.lan$|\.home$|\.fritz\.box$/i.test(host)) throw new Error('address');
+  // home-network names: single labels and local suffixes (fritz.box even resolves to a public address on some DNS servers)
+  if (!net.isIP(host) && (!host.includes('.') || /(^|\.)(localhost|local|internal|lan|home|box|localdomain|home\.arpa|intranet|corp|private)$/i.test(host))) throw new Error('address');
   const addrs = net.isIP(host) ? [host] : (await dns.lookup(host, { all: true }).catch(() => { throw new Error('address'); })).map(a => a.address);
   if (!addrs.length || addrs.some(privateIp)) throw new Error('address');
 }
