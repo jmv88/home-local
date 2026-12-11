@@ -860,6 +860,13 @@ function haTick() {
   if (url !== haUrl) { if (HA) { HA.close(); HA = null; } haUrl = url || null; if (url) HA = require('./habridge').create(url, { rooms: () => roomsView(), setRoom: async (aid, v) => { if (READONLY) return; await manualSet(aid, clampRoom(aid, Math.round(Math.max(5, Math.min(25, v)) * 2) / 2), 'Home Assistant'); } }); }
   if (HA) { try { HA.sync(); } catch {} }
 }
+function widgetData(lg) {
+  const rooms = roomsView().map(r => ({ name: roomTr(r.name, lg), t: r.temp ?? null, s: r.target ?? null, h: !!r.heating, hum: r.humidity ?? null }));
+  const w = getS('weather', null), ps = presState(); const ts = rooms.map(r => r.t).filter(x => x != null);
+  let next = null; for (const r of roomsView()) { const n = r.plan && r.plan.next; if (!n) continue; const mid = new Date(); mid.setHours(0, 0, 0, 0); let at = mid.getTime() + n.min * 60000; if (at < Date.now()) at += 86400000; if (!next || at < next.at) next = { at, temp: n.temp, room: roomTr(r.name, lg) }; }
+  return { at: Date.now(), house: ts.length ? Math.round(ts.reduce((a, b) => a + b, 0) / ts.length * 10) / 10 : null, out: w && w.temp != null ? Math.round(w.temp * 10) / 10 : null,
+    who: ps ? ps.state : null, next: next ? { ...next, hm: new Date(next.at).toTimeString().slice(0, 5) } : null, rooms, label: { de: 'Zuhause', en: 'Home', ro: 'Acasa' }[lg] || 'Home', outL: { de: 'Draußen', en: 'Outside', ro: 'Afara' }[lg] || 'Outside' };
+}
 function roomsView() {
   ensureRooms();
   const all = db.prepare('SELECT * FROM zones ORDER BY sort, aid').all();
@@ -957,6 +964,12 @@ async function api(req, res, url) {
     db.prepare('UPDATE users SET pass=? WHERE id=?').run(hash(String(b.pass)), u.id);
     db.prepare('DELETE FROM pw_resets WHERE user_id=?').run(u.id); db.prepare('DELETE FROM sessions WHERE user_id=?').run(u.id); db.prepare('DELETE FROM lan_tickets WHERE user_id=?').run(u.id);
     return login(res, u.name, req);
+  }
+  // iPhone widget (owner 2026-12-11): read-only house summary with a secret key (no login), for Scriptable or Shortcuts
+  if (p === '/api/widget' && m === 'GET') {
+    const W = getS('widget', null), k = Buffer.from(String(url.searchParams.get('k') || '')), want = Buffer.from(String((W && W.key) || ''));
+    if (!W || !W.key || k.length !== want.length || !crypto.timingSafeEqual(k, want)) return send(res, 404, { error: 'nf' });
+    return send(res, 200, widgetData(W.lang || getS('lang', 'de')), { 'Cache-Control': 'no-store' });
   }
   const user = PUBLIC_DEMO ? { id: 0, name: 'Demo', role: 'demo' } : userOf(req);
   if (!user) return send(res, 401, { error: 'login' });
@@ -1112,6 +1125,12 @@ async function api(req, res, url) {
   }
   if (p === '/api/weekly') return send(res, 200, weekly());
   if (p === '/api/review') return send(res, 200, review());
+  if (p === '/api/widget-key' && m === 'GET') { const W = getS('widget', null), c = getS('cloud', null); return send(res, 200, { key: W && W.key || null, cloud: c && c.house ? { url: c.url, house: c.house } : null }); }
+  if (p === '/api/widget-key' && m === 'POST') {
+    if (PUBLIC_DEMO || /^family$/.test(user.role || '')) return send(res, 403, { error: 'role' });
+    const b = await readBody(req); if (b.op === 'off') setS('widget', null); else setS('widget', { key: crypto.randomBytes(16).toString('hex'), lang: user.lang || getS('lang', 'de'), at: Date.now() });
+    return send(res, 200, { ok: true });
+  }
   if (p === '/api/dyn' && m === 'GET') {   // next 24 h of exchange prices, hourly, with Home's level (cheap / mid / dear)
     const d = getS('dynPrices', null); if (!d || !careCfg().dyn) return send(res, 200, { on: !!careCfg().dyn, hours: [] });
     const t0 = Math.floor(Date.now() / 3600000) * 3600, hrs = [];

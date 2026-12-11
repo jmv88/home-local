@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.71.0",
+  "date": "2026-12-11",
+  "de": [
+   "Widget für das iPhone: geheimer Link, der nur lesen kann, und ein fertiges Skript für die kostenlose App Scriptable (echtes Widget mit Temperaturen und nächster Änderung), oder ein Kurzbefehl. Optionen > Widget für das iPhone"
+  ],
+  "en": [
+   "Widget for the iPhone: a secret read-only link and a ready script for the free app Scriptable (a real widget with temperatures and the next change), or a shortcut. Settings > Widget for the iPhone"
+  ],
+  "ro": [
+   "Widget pentru iPhone: link secret doar de citit si un script gata facut pentru aplicatia gratuita Scriptable (widget adevarat cu temperaturile si urmatoarea schimbare), sau o scurtatura. Optionen > Widget pentru iPhone"
+  ]
+ },
+ {
   "v": "0.70.0",
   "date": "2026-12-11",
   "de": [

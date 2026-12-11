@@ -513,6 +513,13 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
     assert.equal((await post('/api/day-home', { on: true })).status, 200); assert.equal(app.dayType(today), 'weekend');
     await post('/api/day-home', { on: false }); assert.equal(app.dayType(today) === 'weekend', wasWe);
     ok('at home today: one tap, heated like a weekend day'); }
+  { const post = (u, b) => fetch(base + u, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(b) });
+    assert.equal((await fetch(base + '/api/widget?k=x')).status, 404, 'no key yet');
+    await post('/api/widget-key', { op: 'new' }); const K = await (await fetch(base + '/api/widget-key', { headers: { cookie } })).json(); assert.match(K.key, /^[0-9a-f]{32}$/);
+    const w = await (await fetch(base + '/api/widget?k=' + K.key)).json(); assert.ok(Array.isArray(w.rooms) && w.rooms.length && 'house' in w, JSON.stringify(w).slice(0, 200));
+    assert.equal((await fetch(base + '/api/widget?k=' + K.key.replace(/.$/, c => c === '0' ? '1' : '0'))).status, 404, 'wrong key');
+    await post('/api/widget-key', { op: 'off' }); assert.equal((await fetch(base + '/api/widget?k=' + K.key)).status, 404, 'off');
+    ok('iPhone widget: secret read-only link, wrong or old key refused'); }
   { const c0 = app.getS('care', {}), p0 = app.getS('dynPrices', null); const t0 = Math.floor(Date.now() / 3600000) * 3600;
     app.setS('care', { ...c0, dyn: true }); app.setS('dynPrices', { at: Date.now(), s: Array.from({ length: 96 }, (_, i) => t0 + i * 900), p: Array.from({ length: 96 }, (_, i) => 50 + 40 * Math.sin(i / 96 * 2 * Math.PI)) });
     const d = await (await fetch(base + '/api/dyn', { headers: { cookie } })).json();

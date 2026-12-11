@@ -597,3 +597,4 @@ span.warn { color: #b45309; font-weight: 600; } span.ok { color: #15803d; font-w
 .pd-ht { fill: #1f2328; font-weight: 600; }
 .scene.wide { grid-column: 1 / -1; }
 .dy-cheap { fill: #22a06b; background: #22a06b; } .dy-mid { fill: #c9ccd1; } .dy-dear { fill: #e5484d; background: #e5484d; } .dy-k { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; }
+#wgscript { width: 100%; font: 11px ui-monospace, Menlo, monospace; } .wg-steps { margin: 4px 0 8px 18px; padding: 0; } .wg-steps li { margin: 3px 0; }
