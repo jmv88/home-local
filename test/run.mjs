@@ -578,7 +578,11 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   const aid = st2.zones[0].zones ? st2.zones[0].zones[0].aid : st2.zones[0].aid;
   assert.equal((await j('/api/set', { aid, target: 21.5 }, c2)).status, 200); assert.equal(got[0].action, 'set'); assert.equal(got[0].temp, 21.5); assert.equal(got[0].who, 'Ana'); assert.ok(got[0].room);
   assert.equal((await j('/api/resume', { aid }, c2)).status, 200); assert.equal(got[1].action, 'auto');
-  assert.equal((await j('/api/setup/unpair', {}, c2)).status, 409); ok('read-only with HEAT_VIA: manual changes go to the owning controller, nothing else writes');
+  assert.equal((await j('/api/boost', { aid, minutes: 5 }, c2)).status, 200); assert.equal(got[2].action, 'set'); assert.equal(got[2].temp, 25);
+  assert.equal((await j('/api/boost', { aid, stop: true }, c2)).status, 200); await new Promise(r => setTimeout(r, 800)); assert.equal(got[3].action, 'auto');
+  assert.equal((await j('/api/vent', { aid, minutes: 5 }, c2)).status, 200); assert.equal(got[4].action, 'off');
+  assert.equal((await j('/api/vent', { aid, stop: true }, c2)).status, 200); await new Promise(r => setTimeout(r, 800)); assert.equal(got[5].action, 'auto'); assert.equal(got.length, 6);
+  assert.equal((await j('/api/setup/unpair', {}, c2)).status, 409); ok('read-only with HEAT_VIA: manual changes, boost and airing go to the owning controller, nothing else writes');
   { const tl = await (await fetch(b2 + '/api/things', { headers: { cookie: c2 } })).json(); assert.equal(tl.ext[0].id, 'c:purifier');
     assert.equal((await j('/api/things/act', { id: 'c:purifier', on: true, evil: 'x' }, c2)).status, 200); assert.deepEqual(got.at(-1).act, { id: 'purifier', on: true });
     assert.equal((await j('/api/things/act', { id: 'purifier', on: true }, c2)).status, 400); ok('house engine devices listed and switched through the app'); }

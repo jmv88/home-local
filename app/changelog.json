@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.47.3",
+  "date": "2026-12-11",
+  "de": [
+   "Mit Haus-Steuerung: Boost und Lüften funktionieren wieder, danach folgt der Raum wieder dem Plan"
+  ],
+  "en": [
+   "With the house engine: boost and airing work again, then the room goes back to the plan"
+  ],
+  "ro": [
+   "Cu motorul casei: Boost si Aerisire merg din nou, apoi camera revine la program"
+  ]
+ },
+ {
   "v": "0.47.2",
   "date": "2026-12-11",
   "de": [

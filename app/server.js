@@ -540,6 +540,14 @@ async function holdAway() {
   }
   setS('awayHeld', held); return changed;
 }
+// HEAT_VIA (owner's house): boost and airing are sent to the house engine as a manual setting, and at the end the
+// room goes back to the engine's plan ('auto'); one call per room, even when it has two radiators
+const viaRoomOf = aid => (db.prepare('SELECT room_id FROM zones WHERE aid=?').get(String(aid)) || {}).room_id;
+async function viaBack(aid) {
+  const rid = viaRoomOf(aid);
+  if (rid != null && members(aid).some(a => a !== aid && (st.boost[a] || st.vent[a]))) return;   // the other radiator of the room ends it
+  try { await heatVia(aid, 'auto', null, 'Home'); } catch (e) { console.error('via back', aid, e.message); }
+}
 async function scheduleTick() {
   if (!live.ok) return;
   let changed = false;
@@ -548,6 +556,7 @@ async function scheduleTick() {
     const z = live.zones.find(x => x.aid === aid); if (!z) continue;
     if (Date.now() < v.until) { if (z.mode !== 0 && !READONLY) { try { await setZone(aid, z.target ?? 18, 0); changed = true; } catch {} } continue; }
     delete st.vent[aid]; delete st.sent[aid]; st.ring[aid] = [];
+    if (HEAT_VIA && v.via) await viaBack(aid);
     const zr = db.prepare('SELECT sched_on FROM zones WHERE aid=?').get(aid);
     if (!READONLY && !(zr && zr.sched_on)) { try { await setZone(aid, v.prev.target ?? 20, v.prev.mode || 1); changed = true; } catch {} }
     note(aid, TK('ventEnd'));
@@ -556,6 +565,7 @@ async function scheduleTick() {
   for (const [aid, v] of Object.entries(st.boost)) {
     if (Date.now() < v.until) continue;
     delete st.boost[aid]; delete st.sent[aid];
+    if (HEAT_VIA && !v.silent) await viaBack(aid);
     const zr = db.prepare('SELECT sched_on FROM zones WHERE aid=?').get(aid);
     if (!READONLY && !(zr && zr.sched_on)) { try { await setZone(aid, v.prev.target ?? 20, v.prev.mode || 1); changed = true; } catch {} }
     if (!v.silent) note(aid, TK('boostEnd'));
@@ -776,7 +786,7 @@ async function api(req, res, url) {
   // full family access: everything except inviting people and pairing/unpairing the thermostats (main user only)
   if (user.role === 'family_full' && (p === '/api/users' || (m === 'POST' && ['/api/setup/pair', '/api/setup/unpair', '/api/register'].includes(p)))) return send(res, 403, { error: 'family' });
   // with HEAT_VIA the other controller runs airing, boost, away and the care rules: refuse instead of pretending
-  if (HEAT_VIA && m === 'POST' && ['/api/vent', '/api/boost', '/api/away', '/api/care', '/api/limits', '/api/zone'].concat(houseOn() ? [] : ['/api/plan', '/api/copy-plan', '/api/energy/apply']).includes(p)) return send(res, 409, { error: 'via' });   // with the house engine the plan is edited there
+  if (HEAT_VIA && m === 'POST' && ['/api/away', '/api/care', '/api/limits', '/api/zone'].concat(houseOn() ? [] : ['/api/plan', '/api/copy-plan', '/api/energy/apply']).includes(p)) return send(res, 409, { error: 'via' });   // with the house engine the plan is edited there
   if (p === '/api/lang' && m === 'POST') {   // the person's own language, kept on the account so every phone shows the same
     const b = await readBody(req); if (!['de', 'en', 'ro'].includes(b.lang)) return send(res, 400, { error: 'lang' });
     db.prepare('UPDATE users SET lang=? WHERE id=?').run(b.lang, user.id); return send(res, 200, { ok: true });
@@ -1174,8 +1184,13 @@ ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}<p><small>${e(X('balNot
     const b = await readBody(req); const aid = String(b.aid);
     if (b.stop) { for (const a of members(aid)) if (st.boost[a]) st.boost[a].until = 0; setTimeout(scheduleTick, 50); return send(res, 200, { ok: true }); }
     if (!live.zones.find(x => x.aid === aid)) return send(res, 404, { error: 'room' });
-    if (READONLY) return send(res, 409, { error: 'readonly' });
+    if (READONLY && !HEAT_VIA) return send(res, 409, { error: 'readonly' });
     const minutes = Math.max(5, Math.min(120, Number(b.minutes) || careCfg().boostMin || 30)); const L = limitsOf(aid); const temp = Math.min(L.max || 25, 25);
+    if (HEAT_VIA) {
+      try { await heatVia(aid, 'set', temp, user.name); } catch (e) { return send(res, 502, { error: 'via', detail: e.message }); }
+      for (const a of members(aid)) { const z = live.zones.find(x => x.aid === a); if (!z) continue; st.boost[a] = { until: Date.now() + minutes * 60000, temp, prev: { target: z.target, mode: z.mode } }; delete st.vent[a]; }
+      note(aid, TK('boostStart', { t: minutes })); return send(res, 200, { ok: true, minutes });
+    }
     for (const a of members(aid)) { const z = live.zones.find(x => x.aid === a); if (!z) continue; st.boost[a] = { until: Date.now() + minutes * 60000, temp, prev: { target: z.target, mode: z.mode } }; delete st.vent[a]; try { await setZone(a, temp, 1); } catch {} }
     note(aid, TK('boostStart', { t: minutes })); setTimeout(poll, 1500);
     return send(res, 200, { ok: true, minutes });
@@ -1243,7 +1258,8 @@ ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}<p><small>${e(X('balNot
     if (b.stop) { for (const a of members(aid)) if (st.vent[a]) st.vent[a].until = 0; setTimeout(scheduleTick, 50); return send(res, 200, { ok: true }); }
     if (!live.zones.find(x => x.aid === aid)) return send(res, 404, { error: 'room' });
     const minutes = Math.max(2, Math.min(60, Number(b.minutes) || insights.ventMinutes(outdoor() && outdoor().temp)));
-    for (const a of members(aid)) { const z = live.zones.find(x => x.aid === a); if (z) st.vent[a] = { until: Date.now() + minutes * 60000, prev: { target: z.target, mode: z.mode } }; }
+    if (HEAT_VIA) { try { await heatVia(aid, 'off', null, user.name); } catch (e) { return send(res, 502, { error: 'via', detail: e.message }); } }
+    for (const a of members(aid)) { const z = live.zones.find(x => x.aid === a); if (z) st.vent[a] = { until: Date.now() + minutes * 60000, prev: { target: z.target, mode: z.mode }, via: !!HEAT_VIA }; }
     note(aid, TK('ventStart', { t: minutes }));
     setTimeout(scheduleTick, 50);
     return send(res, 200, { ok: true, minutes });
