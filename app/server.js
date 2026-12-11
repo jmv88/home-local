@@ -320,7 +320,8 @@ let wxAt = 0;
 async function wxTick() {
   const loc = getS('location', null); if (!loc || loc.demo || Date.now() - wxAt < 30 * 60000) return;
   wxAt = Date.now();
-  try { const w = await weather.current(loc.lat, loc.lon); setS('weather', w); db.prepare('INSERT INTO samples VALUES (?,?,?,?,?,?)').run(w.at, 'out', w.temp, w.hum, null, 0); } catch (e) { console.error('weather', e.message); }
+  try { const w = await weather.current(loc.lat, loc.lon); setS('weather', w); db.prepare('INSERT INTO samples VALUES (?,?,?,?,?,?)').run(w.at, 'out', w.temp, w.hum, null, 0);
+    const sh = (w.hours || []).filter(x => x[2] != null).sort((a, b) => Math.abs(a[0] - w.at) - Math.abs(b[0] - w.at))[0]; if (sh && Math.abs(sh[0] - w.at) < 3600000) db.prepare('INSERT INTO samples VALUES (?,?,?,?,?,?)').run(w.at, 'sun', sh[2], null, null, 0); } catch (e) { console.error('weather', e.message); }
 }
 // outside temperature to expect between two times: mean of the forecast hours (weather fetch), else the current
 function outdoorMean(from, to) {
@@ -533,6 +534,46 @@ function summerNow() {
   const o = db.prepare("SELECT AVG(temp) t, COUNT(*) n FROM samples WHERE aid='out' AND at > ?").get(Date.now() - 24 * 3600000);
   return !!(o && o.n >= 6 && o.t != null && o.t >= c.summerAbove);
 }
+// free heat from the sun (owner 2026-12-11): how much faster a room warms in sunshine without heating, in degrees per hour
+// per 1000 W/m2 of sunlight on the ground. From 30 days of daytime hours without heating: drift + learned cooling
+// (k from the room's night cool-downs) = gain, as a line over the measured sunlight. Needs 8 hours with >= 250 W/m2
+// and a clear slope; else null. Used only with the setting sunAware: preheating counts the sun in and starts later.
+const sunCache = new Map();
+function sunGainCalc(aid) {
+  const c = sunCache.get(aid); if (c && Date.now() - c.at < 6 * 3600000) return c.v;
+  const since = Date.now() - 30 * 86400000;
+  const rows = db.prepare('SELECT at, temp, heating FROM samples WHERE aid=? AND at > ? AND temp IS NOT NULL ORDER BY at').all(aid, since);
+  const out = db.prepare("SELECT at, temp FROM samples WHERE aid='out' AND at > ? ORDER BY at").all(since - 86400000);
+  const sun = db.prepare("SELECT at, temp FROM samples WHERE aid='sun' AND at > ? ORDER BY at").all(since - 86400000);
+  const hr = at => new Date(at).getHours();
+  const k = energy.lossK(rows.filter(r => hr(r.at) >= 20 || hr(r.at) < 6), out);
+  const near = (l, at, w) => { let lo = 0, hi = l.length - 1; if (hi < 0) return null; while (lo < hi) { const md = (lo + hi) >> 1; if (l[md].at < at) lo = md + 1; else hi = md; } const c2 = [l[lo], l[lo - 1]].filter(Boolean).sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0]; return Math.abs(c2.at - at) <= w ? c2.temp : null; };
+  let v = null;
+  if (k) {
+    const pairs = [];
+    for (let i = 0; i < rows.length; i++) {
+      const a = rows[i]; if (a.heating || hr(a.at) < 9 || hr(a.at) >= 16) continue;
+      for (let j = i + 1; j < rows.length; j++) {
+        const b = rows[j], dt = (b.at - a.at) / 3600000; if (b.heating || dt > 1.6) break;
+        if (dt >= 0.9) { const o = near(out, a.at, 3 * 3600000), sv = near(sun, (a.at + b.at) / 2, 3600000); if (o != null && sv != null) pairs.push([sv, (b.temp - a.temp) / dt + k * (a.temp - o)]); i = j - 1; break; }
+      }
+    }
+    const xs = pairs.map(p => p[0]);
+    if (pairs.length >= 8 && xs.filter(x => x >= 250).length >= 8) {
+      const n = pairs.length, mx = xs.reduce((q, x) => q + x, 0) / n, my = pairs.reduce((q, p) => q + p[1], 0) / n;
+      const sxx = pairs.reduce((q, p) => q + (p[0] - mx) ** 2, 0), sxy = pairs.reduce((q, p) => q + (p[0] - mx) * (p[1] - my), 0);
+      const g = sxx > 0 ? sxy / sxx * 1000 : 0; if (g >= 0.2) v = Math.round(Math.min(3, g) * 100) / 100;
+    }
+  }
+  sunCache.set(aid, { at: Date.now(), v }); return v;
+}
+// extra degrees per hour from the sun expected between two times (forecast sunlight), only with the setting
+function sunExtra(aid, from, to) {
+  if (!getS('sunAware', false)) return 0; const g = sunGainCalc(aid); if (!g) return 0;
+  const w = getS('weather', null); const h = ((w && w.hours) || []).filter(x => x[2] != null && x[0] >= from - 1800000 && x[0] <= to + 1800000);
+  if (!h.length || Date.now() - w.at > 6 * 3600000) return 0;
+  return g * h.reduce((q, x) => q + x[2], 0) / h.length / 1000;
+}
 function wanted(aid, now = new Date()) {
   const m = now.getHours() * 60 + now.getMinutes();
   const today = planFor(aid, dayType(now));
@@ -545,7 +586,7 @@ function wanted(aid, now = new Date()) {
   const z = live.zones.find(x => x.aid === aid);
   if (nx && nx.temp > temp && getS('earlyStart', true)) {
     const cur = z && z.temp != null ? z.temp : temp;
-    const atNx = new Date(now).setHours(0, 0, 0, 0) + nx.min * 60000; const lead = Math.min(careCfg().hp ? 300 : 150, Math.max(0, (nx.temp - cur) / warmRate(aid, outdoorMean(Math.min(Date.now(), atNx), atNx)) * 60));
+    const atNx = new Date(now).setHours(0, 0, 0, 0) + nx.min * 60000; const from = Math.min(Date.now(), atNx); const lead = Math.min(careCfg().hp ? 300 : 150, Math.max(0, (nx.temp - cur) / (warmRate(aid, outdoorMean(from, atNx)) + sunExtra(aid, from, atNx)) * 60));
     if (nx.min - m <= lead) { temp = nx.temp; why = 'early'; }
   }
   // early switch-off (setting, default off): before a lower block, lower already while the room stays within the allowed dip;
@@ -1437,7 +1478,7 @@ ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}<p><small>${e(X('balNot
     if (CASA_URL && HEAT_VIA) { try { const r = await fetch(CASA_URL + '/events', { signal: AbortSignal.timeout(4000) }); if (r.ok) rows = rows.concat(((await r.json()).events || []).map(e => ({ at: e.at, msg: String(e.text).replace(/^Comanda din Heizlokal: (\w+).*$/, (x, id) => 'Din Home: ' + ({ purifier: 'purificator', dishwasher: 'masina de spalat vase', lights: 'toate becurile' }[id] || id)), name: null, kind: e.kind }))).sort((a, b) => b.at - a.at).slice(0, 120); } catch {} }
     return send(res, 200, { rows });
   }
-  if (p === '/api/settings' && m === 'GET') return send(res, 200, { location: getS('location', null), lang: getS('lang', 'de'), weekend: getS('weekend', [0, 6]), holidays: getS('holidays', []), earlyStart: getS('earlyStart', true), earlyOff: getS('earlyOff', false), earlyOffDip: getS('earlyOffDip', 0.5), window: winCfg() });
+  if (p === '/api/settings' && m === 'GET') return send(res, 200, { location: getS('location', null), lang: getS('lang', 'de'), weekend: getS('weekend', [0, 6]), holidays: getS('holidays', []), earlyStart: getS('earlyStart', true), earlyOff: getS('earlyOff', false), sunAware: getS('sunAware', false), sunRooms: live.zones.map(z => ({ name: z.name, g: sunGainCalc(z.aid) })).filter(x => x.g), earlyOffDip: getS('earlyOffDip', 0.5), window: winCfg() });
   if (p === '/api/settings' && m === 'POST') {
     const b = await readBody(req);
     if (['de', 'en', 'ro'].includes(b.lang)) { setS('lang', b.lang); db.prepare('UPDATE users SET lang=? WHERE id=?').run(b.lang, user.id); }
@@ -1445,6 +1486,7 @@ ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}<p><small>${e(X('balNot
     if (Array.isArray(b.holidays)) setS('holidays', b.holidays.filter(d => /^\d{4}-\d\d-\d\d$/.test(d)).slice(0, 200));
     if (b.earlyStart != null) setS('earlyStart', !!b.earlyStart);
     if (b.earlyOff != null) setS('earlyOff', !!b.earlyOff);
+    if (b.sunAware != null && !!b.sunAware !== !!getS('sunAware', false)) { setS('sunAware', !!b.sunAware); if (CASA_URL) houseCall('/sun', { on: !!b.sunAware, who: user && user.name }).catch(e => console.error('sun via', e.message)); }
     if (b.earlyOffDip != null && [0.3, 0.5, 0.8, 1].includes(Number(b.earlyOffDip))) setS('earlyOffDip', Number(b.earlyOffDip));
     if (b.window && typeof b.window === 'object') setS('window', { on: !!b.window.on, sens: ['low', 'mid', 'high'].includes(b.window.sens) ? b.window.sens : 'mid', remind: Math.max(5, Math.min(120, Number(b.window.remind) || 15)), max: Math.max(10, Math.min(180, Number(b.window.max) || 45)), cool: [0, 0.5, 0.8, 1].includes(Number(b.window.cool)) ? Number(b.window.cool) : winCfg().cool });
     if (b.window && typeof b.window === 'object' && CASA_URL) fetch(CASA_URL + '/window-cool', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cool: winCfg().cool }), signal: AbortSignal.timeout(5000) }).catch(e => console.error('casa window-cool', e.message));   // the house engine does it there
@@ -1896,4 +1938,4 @@ if (require.main === module) {
   }
   loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
 }
-module.exports = { tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };
+module.exports = { sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };

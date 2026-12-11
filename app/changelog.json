@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.57.0",
+  "date": "2026-12-11",
+  "de": [
+   "Sonne einrechnen (Einstellung, aus): Home lernt, wie stark die Sonne jeden Raum ohne Heizung erwärmt, und heizt bei vorhergesagter Sonne später vor"
+  ],
+  "en": [
+   "Count the sun in (setting, off): Home learns how much the sun warms each room without heating and preheats later when sun is forecast"
+  ],
+  "ro": [
+   "Tine cont de soare (optiune, oprita): Home invata cat incalzeste soarele fiecare camera fara caldura si porneste mai tarziu cand prognoza anunta soare"
+  ]
+ },
+ {
   "v": "0.56.1",
   "date": "2026-12-11",
   "de": [

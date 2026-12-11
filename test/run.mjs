@@ -131,6 +131,21 @@ if (m > 60 && m < 1380) {
   app.setS('meter', null); app.setS('tariff', null); app.setS('wxOutlook', null); app.db.prepare("DELETE FROM samples WHERE aid='out'").run();
   ok('oil tank: litres now and the day it runs low, reminder 4 weeks before, once');
 }
+{ // sun: a room without heating by day warms 1 deg/h per 1000 W/m2; nights cool with k 0.05 at 0 deg outside
+  const ins = app.db.prepare('INSERT INTO samples (at, aid, temp, heating) VALUES (?,?,?,?)'); const d0 = new Date(); d0.setHours(0, 0, 0, 0); const t0 = d0.getTime() - 20 * 86400000;
+  let T = 20; for (let at = t0; at < d0.getTime(); at += 600000) {
+    const h = new Date(at).getHours() + new Date(at).getMinutes() / 60, day = Math.floor((at - t0) / 86400000), heat = h >= 7 && h < 9 && T < 20;
+    const sun = h >= 8 && h < 16 ? (150 + 40 * (day % 15)) * Math.sin((h - 8) / 8 * Math.PI) : 0;
+    T += ((heat ? 2 : 0) - 0.05 * T + sun / 1000) / 6;
+    ins.run(at, 'sunroom', Math.round(T * 100) / 100, heat ? 1 : 0); if (at % 1800000 === 0) { ins.run(at, 'out', 0, 0); ins.run(at, 'sun', Math.round(sun), 0); }
+  }
+  app.sunCache.clear(); const g = app.sunGainCalc('sunroom'); assert.ok(g && Math.abs(g - 1) < 0.3, 'sun gain ' + g);
+  assert.equal(app.sunExtra('sunroom', Date.now(), Date.now() + 3600000), 0, 'off by default');
+  const w0 = app.getS('weather'); app.setS('sunAware', true); app.setS('weather', { at: Date.now(), temp: 0, hours: [[Date.now(), 0, 600], [Date.now() + 3600000, 0, 600]] });
+  assert.ok(Math.abs(app.sunExtra('sunroom', Date.now(), Date.now() + 3600000) - 0.6 * g) < 0.01, 'sun extra from forecast');
+  app.setS('sunAware', false); app.setS('weather', w0); app.db.prepare("DELETE FROM samples WHERE aid IN ('sunroom','sun','out')").run(); app.sunCache.clear();
+  ok('sun: learned free warming per room, used for preheating only with the setting');
+}
 // HTTP: auth required, register once, no path traversal
 await new Promise(r => app.server.listen(0, '127.0.0.1', r));
 const base = 'http://127.0.0.1:' + app.server.address().port;
