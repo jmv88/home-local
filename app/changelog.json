@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.51.0",
+  "date": "2026-12-11",
+  "de": [
+   "Neu: \"Früher absenken\" unter Optionen > Allgemein. Vor einer kühleren Zeit dreht Home schon ab, solange der Raum höchstens 0,5° (einstellbar) verliert; berechnet aus der gemessenen Auskühlung jedes Raums und der Außentemperatur"
+  ],
+  "en": [
+   "New: \"Lower early\" under Settings > General. Before a cooler period Home turns down already, as long as the room loses at most 0.5° (adjustable); worked out from each room's measured cool-down and the outside temperature"
+  ],
+  "ro": [
+   "Nou: \"Coborare mai devreme\" la Setari > General. Inainte de o perioada mai rece, Home opreste caldura cat timp camera pierde cel mult 0,5° (reglabil); calculat din racirea masurata a fiecarei camere si din temperatura de afara"
+  ]
+ },
+ {
   "v": "0.50.1",
   "date": "2026-12-11",
   "de": [

@@ -427,6 +427,14 @@ const houseFloor = aid => { if (!houseOn()) return null; const n = house.night |
 function dayType(d) { const holidays = getS('holidays', []); const ymd = sched.ymd(d); return (getS('weekend', [0, 6]).includes(d.getDay()) || holidays.includes(ymd)) ? 'weekend' : 'work'; }
 const rateCache = new Map();
 const learnedRate = aid => { const v = warmRateCalc(aid); const n = db.prepare('SELECT COUNT(*) n FROM samples WHERE aid=? AND heating=1 AND at > ?').get(aid, Date.now() - 30 * 86400000).n; return n >= 12 ? v : null; };
+// the room's cooling constant (per hour and degree of inside-outside difference), from the last 30 days, cached 6 h
+const kCache = new Map();
+function lossKOf(aid) {
+  const c = kCache.get(aid); if (c && Date.now() - c.at < 6 * 3600000) return c.v;
+  const out = db.prepare("SELECT at, temp FROM samples WHERE aid='out' AND at > ? ORDER BY at").all(Date.now() - 31 * 86400000);
+  const v = energy.lossK(db.prepare('SELECT at, temp, heating FROM samples WHERE aid=? AND at > ? ORDER BY at').all(aid, Date.now() - 30 * 86400000), out);
+  kCache.set(aid, { at: Date.now(), v }); return v;
+}
 function warmRate(aid) {
   const c = rateCache.get(aid); if (c && Date.now() - c.at < 10 * 60000) return c.v;
   const v = warmRateCalc(aid); rateCache.set(aid, { at: Date.now(), v }); return v;
@@ -500,6 +508,15 @@ function wanted(aid, now = new Date()) {
     const cur = z && z.temp != null ? z.temp : temp;
     const lead = Math.min(careCfg().hp ? 300 : 150, Math.max(0, (nx.temp - cur) / warmRate(aid) * 60));
     if (nx.min - m <= lead) { temp = nx.temp; why = 'early'; }
+  }
+  // early switch-off (setting, default off): before a lower block, lower already while the room stays within the allowed dip;
+  // minutes = dip / cooling speed, cooling speed = k (learned from the room's own cool-downs) x (inside - outside), at most 60
+  if (why === 'plan' && nx && nx.temp < temp && nx.min > m && getS('earlyOff', false)) {
+    const k = lossKOf(aid), o = outdoor(), cur = z && z.temp != null ? z.temp : temp;
+    if (k && o && o.temp != null && cur - o.temp > 3) {
+      const lead = Math.min(60, (Number(getS('earlyOffDip', 0.5)) || 0.5) / (k * (cur - o.temp)) * 60);
+      if (nx.min - m <= lead) { temp = nx.temp; why = 'coast'; }
+    }
   }
   // heat pump / floor heating: slow systems, deep setbacks cost more than they save -> at most 2 K below the day's comfort
   if (careCfg().hp && why === 'plan') { const top = Math.max(...plan.today.map(b => b.temp)); if (temp < top - 2) { temp = top - 2; why = 'hp'; } }
@@ -1341,13 +1358,15 @@ ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}<p><small>${e(X('balNot
     if (CASA_URL && HEAT_VIA) { try { const r = await fetch(CASA_URL + '/events', { signal: AbortSignal.timeout(4000) }); if (r.ok) rows = rows.concat(((await r.json()).events || []).map(e => ({ at: e.at, msg: String(e.text).replace(/^Comanda din Heizlokal: (\w+).*$/, (x, id) => 'Din Home: ' + ({ purifier: 'purificator', dishwasher: 'masina de spalat vase', lights: 'toate becurile' }[id] || id)), name: null, kind: e.kind }))).sort((a, b) => b.at - a.at).slice(0, 120); } catch {} }
     return send(res, 200, { rows });
   }
-  if (p === '/api/settings' && m === 'GET') return send(res, 200, { location: getS('location', null), lang: getS('lang', 'de'), weekend: getS('weekend', [0, 6]), holidays: getS('holidays', []), earlyStart: getS('earlyStart', true), window: winCfg() });
+  if (p === '/api/settings' && m === 'GET') return send(res, 200, { location: getS('location', null), lang: getS('lang', 'de'), weekend: getS('weekend', [0, 6]), holidays: getS('holidays', []), earlyStart: getS('earlyStart', true), earlyOff: getS('earlyOff', false), earlyOffDip: getS('earlyOffDip', 0.5), window: winCfg() });
   if (p === '/api/settings' && m === 'POST') {
     const b = await readBody(req);
     if (['de', 'en', 'ro'].includes(b.lang)) { setS('lang', b.lang); db.prepare('UPDATE users SET lang=? WHERE id=?').run(b.lang, user.id); }
     if (Array.isArray(b.weekend)) setS('weekend', b.weekend.map(Number).filter(d => d >= 0 && d <= 6));
     if (Array.isArray(b.holidays)) setS('holidays', b.holidays.filter(d => /^\d{4}-\d\d-\d\d$/.test(d)).slice(0, 200));
     if (b.earlyStart != null) setS('earlyStart', !!b.earlyStart);
+    if (b.earlyOff != null) setS('earlyOff', !!b.earlyOff);
+    if (b.earlyOffDip != null && [0.3, 0.5, 0.8, 1].includes(Number(b.earlyOffDip))) setS('earlyOffDip', Number(b.earlyOffDip));
     if (b.window && typeof b.window === 'object') setS('window', { on: !!b.window.on, sens: ['low', 'mid', 'high'].includes(b.window.sens) ? b.window.sens : 'mid', remind: Math.max(5, Math.min(120, Number(b.window.remind) || 15)), max: Math.max(10, Math.min(180, Number(b.window.max) || 45)), cool: [0, 0.5, 0.8, 1].includes(Number(b.window.cool)) ? Number(b.window.cool) : winCfg().cool });
     if (b.window && typeof b.window === 'object' && CASA_URL) fetch(CASA_URL + '/window-cool', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cool: winCfg().cool }), signal: AbortSignal.timeout(5000) }).catch(e => console.error('casa window-cool', e.message));   // the house engine does it there
     if (b.location === null) { setS('location', null); setS('weather', null); }
@@ -1735,4 +1754,4 @@ if (require.main === module) {
   }
   loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
 }
-module.exports = { fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };
+module.exports = { lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };

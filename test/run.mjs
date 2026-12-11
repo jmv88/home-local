@@ -64,6 +64,19 @@ if (m < 1380) {
   const w = app.wanted(id);
   assert.equal(w.temp, 22); assert.equal(w.why, 'early'); ok('preheat before the next block');
 }
+// early switch-off: k = 0.05/h, inside ~20.6, outside 0.6 -> 1 K/h -> a 0.5 K dip allows 30 min
+if (m > 60 && m < 1380) {
+  app.db.prepare('DELETE FROM blocks WHERE aid=?').run(id);
+  for (const d of ['work', 'weekend']) { ins.run(id, d, 0, 21); ins.run(id, d, m + 20, 17); }
+  app.kCache.set(id, { at: Date.now(), v: 0.05 }); const zz = app.live.zones.find(z => z.aid === id); const t0 = zz.temp; zz.temp = 20.6;
+  app.setS('weather', { at: Date.now(), temp: 0.6 });
+  assert.equal(app.wanted(id).why, 'plan', 'off by default');
+  app.setS('earlyOff', true); let w2 = app.wanted(id); assert.equal(w2.temp, 17); assert.equal(w2.why, 'coast');
+  app.setS('earlyOffDip', 0.3); assert.equal(app.wanted(id).why, 'plan', '0.3 K allows only 18 min, the change is 20 min away');
+  app.setS('weather', { at: Date.now(), temp: 19 }); app.setS('earlyOffDip', 0.5); assert.equal(app.wanted(id).why, 'plan', 'warm outside: no early switch-off');
+  app.setS('earlyOff', false); app.setS('earlyOffDip', 0.5); app.setS('weather', null); app.kCache.clear(); zz.temp = t0;
+  ok('early switch-off: lowers before a cooler block while the room stays within the allowed dip (setting)');
+}
 // HTTP: auth required, register once, no path traversal
 await new Promise(r => app.server.listen(0, '127.0.0.1', r));
 const base = 'http://127.0.0.1:' + app.server.address().port;
