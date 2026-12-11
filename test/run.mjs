@@ -915,12 +915,14 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
 app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
 { // house engine (CASA_URL + HEAT_VIA): its plan drives the rooms and is edited through Home; proposals keep the house rule
   const http = await import('node:http'); const { spawn } = await import('node:child_process'); const posted = [];
-  let plan = { Wohnzimmer: { work: [['00:00', 22], ['07:30', 21], ['14:45', 22]], weekend: [['00:00', 22]], custom: false } }; let presence = { mode: 'home', since: Date.now() }; const limits = {};
+  let plan = { Wohnzimmer: { work: [['00:00', 22], ['07:30', 21], ['14:45', 22]], weekend: [['00:00', 22]], custom: false } }; let presence = { mode: 'home', since: Date.now() }; const limits = {}; let wants = null, engine = { source: 'casa', homeOk: false }, rwhy = 'program';
   const eng = http.createServer((q, s) => { let b = ''; q.on('data', c => b += c); q.on('end', () => {
     s.writeHead(200, { 'Content-Type': 'application/json' });
     if (q.method === 'POST' && q.url === '/away') { posted.push({ url: q.url, body: JSON.parse(b) }); presence = { mode: JSON.parse(b).on ? 'away' : 'home', since: Date.now() }; return s.end('{"ok":true}'); }
     if (q.method === 'POST' && q.url === '/limits') { const x = JSON.parse(b); posted.push({ url: q.url, body: x }); if (x.min || x.max) limits[x.room] = { min: x.min, max: x.max }; else delete limits[x.room]; return s.end('{"ok":true}'); }
-    if (q.method === 'GET' && q.url === '/house') return s.end(JSON.stringify({ presence, limits, plan, local: true, night: { temp: 21, rest: 22, bedroom: 'Schlafzimmer' }, minTemp: 21, rooms: plan ? Object.fromEntries(Object.keys(plan).map(k => [k, { want: 22, why: 'program', next: { at: Date.now() + 3600000, target: 21 }, override: null }])) : {} }));
+    if (q.method === 'GET' && q.url === '/house') return s.end(JSON.stringify({ presence, limits, plan, engine, local: true, night: { temp: 21, rest: 22, bedroom: 'Schlafzimmer' }, minTemp: 21, rooms: plan ? Object.fromEntries(Object.keys(plan).map(k => [k, { want: 22, why: rwhy, next: { at: Date.now() + 3600000, target: 21 }, override: null }])) : {} }));
+    if (q.method === 'POST' && q.url === '/wants') { wants = JSON.parse(b).rooms; return s.end('{"ok":true}'); }
+    if (q.method === 'POST' && q.url === '/source') { const x = JSON.parse(b); if (!wants) { s.writeHead(409); return s.end('{"error":"nohome"}'); } engine = { source: x.source, homeOk: true, homeAt: Date.now() }; posted.push({ url: q.url, body: x }); return s.end('{"ok":true}'); }
     if (q.method === 'GET' && q.url === '/events') return s.end(JSON.stringify({ events: [{ at: Date.now(), kind: 'auto', text: 'Comanda din Heizlokal: purifier {"on":true}' }] }));
     if (q.url === '/things') return s.end('{"things":[]}');
     posted.push({ url: q.url, body: b ? JSON.parse(b) : {} }); s.end('{"ok":true}'); }); });
@@ -956,6 +958,13 @@ app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
     assert.equal((await j('/api/limits', { room: rid, min: 18, max: 22 }, c4)).status, 200); const lp = posted.filter(x => x.url === '/limits').pop().body; assert.equal(lp.min, 18); assert.equal(lp.max, 22); assert.equal(lp.who, 'Ana');
     assert.equal((await j('/api/limits', { room: rid, min: 23, max: 20 }, c4)).status, 400);
   }
+  // engine switch (plan B): Home sends its temperatures every minute; Program switches who leads; the engine's 'home:<why>' shows Home's reason
+  assert.ok(wants && wants.Wohnzimmer && wants.Wohnzimmer.temp >= 21 && wants.Wohnzimmer.why, 'wants sent ' + JSON.stringify(wants));
+  let ev = await g('/api/engine'); assert.equal(ev.source, 'casa'); assert.ok(ev.wantsAt > 0);
+  assert.equal((await j('/api/engine', { source: 'x' }, c4)).status, 400);
+  const ej = await j('/api/engine', { source: 'home' }, c4); assert.equal(ej.status, 200); assert.equal((await ej.json()).source, 'home'); assert.equal(posted.filter(x => x.url === '/source').pop().body.who, 'Ana');
+  rwhy = 'home:early'; await j('/api/engine', { source: 'home' }, c4); assert.equal((await g('/api/state')).zones.find(z => z.aid === z0.aid).plan.why, 'early');
+  ok('engine switch: Home sends its temperatures, Program switches who leads, Home\'s reason shown');
   ch4.kill(); eng.close(); fs.rmSync(d4, { recursive: true, force: true });
   ok('house engine: rooms follow its plan, Program edits it, night temperatures, proposals keep the house rule, its journal in Log');
 }

@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.74.0",
+  "date": "2026-12-11",
+  "de": [
+   "Häuser mit Hausautomatik: unter Zeitplan „Wer steuert die Heizung“. Mit „Home“ bestimmt die App die Temperatur jedes Raums, die Hausautomatik schreibt sie und bleibt Reserve (übernimmt nach 10 Minuten ohne Home von selbst)",
+   "Der Probelauf vergleicht weiter mit dem eigenen Plan der Hausautomatik"
+  ],
+  "en": [
+   "Houses with house automation: \"Who runs the heating\" under Schedule. With \"Home\" the app decides the temperature of every room, the house automation writes it and stays the backup (takes over by itself after 10 minutes without Home)",
+   "The trial run keeps comparing with the house automation's own plan"
+  ],
+  "ro": [
+   "Casele cu automatizare: in Program „Cine conduce incalzirea”. Cu „Home” aplicatia hotaraste temperatura fiecarei camere, automatizarea casei o scrie si ramane rezerva (preia singura dupa 10 minute fara Home)",
+   "Proba compara mai departe cu programul propriu al automatizarii casei"
+  ]
+ },
+ {
   "v": "0.73.1",
   "date": "2026-12-11",
   "de": [

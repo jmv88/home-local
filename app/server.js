@@ -49,7 +49,7 @@ async function heatVia(aid, action, temp, who) {
 let house = null, houseAt = 0;
 async function houseTick() {
   if (!(HEAT_VIA && CASA_URL)) return;
-  try { const r = await fetch(CASA_URL + '/house', { signal: AbortSignal.timeout(5000) }); if (r.ok) { const j = await r.json(); if (j && j.plan && typeof j.plan === 'object') { house = j; houseAt = Date.now(); limitsFromHouse(j.limits); houseManual(); shadowTick(); daysPush(); } } } catch {}
+  try { const r = await fetch(CASA_URL + '/house', { signal: AbortSignal.timeout(5000) }); if (r.ok) { const j = await r.json(); if (j && j.plan && typeof j.plan === 'object') { house = j; houseAt = Date.now(); limitsFromHouse(j.limits); houseManual(); shadowTick(); daysPush(); wantsPush(); } } } catch {}
 }
 // Feiertage, Wochenend-Tage, Freie Tage, 'Heute zu Hause' and calendar 'home' events also count in the owner's house:
 // the engine gets the weekend weekdays and the other weekend-like dates of the next 120 days (when they change, else every 6 h)
@@ -70,7 +70,8 @@ function shadowTick() {
   if (!house || !house.rooms || Date.now() - shadowAt < 5 * 60000) return; shadowAt = Date.now();
   const S = getS('shadow', null) || { since: Date.now(), rooms: {}, eps: [] }; const now = Date.now();
   for (const r of db.prepare('SELECT r.name, MIN(z.aid) aid FROM rooms r JOIN zones z ON z.room_id = r.id GROUP BY r.id').all()) {
-    const lv = house.rooms[r.name]; if (!lv || lv.want == null) continue;
+    const lv0 = house.rooms[r.name]; if (!lv0 || lv0.want == null) continue;
+    const lv = { ...lv0, want: lv0.own != null ? lv0.own : lv0.want, why: lv0.own != null ? lv0.ownWhy : lv0.why };   // compare with the engine's OWN plan, also after the switch
     let w = null; try { w = wanted(r.aid); } catch {} if (!w) continue;
     const hand = !!(lv.override && lv.override.until > now);
     const R = S.rooms[r.name] || (S.rooms[r.name] = { same: 0, diff: 0, hand: 0 });
@@ -85,6 +86,21 @@ function shadowTick() {
   }
   S.eps = S.eps.slice(-200); setS('shadow', S);
 }
+// engine switch (owner 2026-12-11, plan B): every minute Home sends what it wants in each room to the house engine
+// (/internal/wants). The engine's setting heat_source decides who leads: 'home' -> it writes these (floor, hand changes,
+// open windows and raises stay its own), 'casa' -> its own plan. Home silent 10 min -> the engine's own plan by itself.
+let wantsAt = 0;
+async function wantsPush() {
+  if (!(HEAT_VIA && CASA_URL) || !houseOn() || !house.rooms) return;
+  const rooms = {};
+  for (const r of db.prepare('SELECT r.name, MIN(z.aid) aid FROM rooms r JOIN zones z ON z.room_id = r.id GROUP BY r.id').all()) {
+    if (!house.rooms[r.name]) continue;
+    let w = null; try { w = wanted(r.aid); } catch {} if (w && Number.isFinite(w.temp)) rooms[r.name] = { temp: w.temp, why: w.why };
+  }
+  if (!Object.keys(rooms).length) return;
+  try { const res = await fetch(CASA_URL + '/wants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rooms }), signal: AbortSignal.timeout(5000) }); if (res.ok) wantsAt = Date.now(); } catch {}
+}
+const shadowSum = () => { const S = getS('shadow', null); if (!S) return null; let same = 0, diff = 0; for (const r of Object.values(S.rooms || {})) { same += r.same || 0; diff += r.diff || 0; } return { since: S.since, same, diff, eps: (S.eps || []).length, open: (S.eps || []).filter(e => !e.to).length }; };
 // a change by hand noticed by the house engine (thermostat wheel, Apple Home): learn it, unless it came from this app
 function houseManual() {
   for (const [k, lv] of Object.entries(house.rooms || {})) {
@@ -105,15 +121,16 @@ function limitsFromHouse(L) {
 const houseOn = () => !!(house && house.plan && typeof house.plan === 'object' && Date.now() - houseAt < 5 * 60000);
 const roomOfAid = aid => (db.prepare('SELECT COALESCE(r.name, z.name) n FROM zones z LEFT JOIN rooms r ON r.id = z.room_id WHERE z.aid=?').get(String(aid)) || {}).n || '';
 const hm2min = x => { const [h, mm] = String(x).split(':').map(Number); return h * 60 + mm; };
-const HOUSE_WHY = { program: 'plan', 'pornire din timp': 'early', 'calculatorul e pornit': 'device', 'minim cat lipsiti': 'away', 'acasa in zi de lucru': 'homeday' };
+const HOUSE_WHY = { program: 'plan', 'pornire din timp': 'early', 'calculatorul e pornit': 'device', 'minim cat lipsiti': 'away', 'acasa in zi de lucru': 'homeday', 'venim acasa': 'coming' };
+const houseWhy = w => /^home:\w+$/.test(String(w || '')) ? String(w).slice(5) : HOUSE_WHY[w] || 'plan';   // 'home:<why>': the engine wrote Home's own temperature
 function houseZone(room, v) {
   if (!v || !houseOn() || !house.plan[room.name]) return v;
   const lv = house.rooms && house.rooms[room.name];
   const out = { ...v, sched: true, house: true };
   if (lv) {
     const mid = new Date(); mid.setHours(0, 0, 0, 0);
-    { const wy = HOUSE_WHY[lv.why] || 'plan'; if (houseWhyLast[room.name] !== undefined && houseWhyLast[room.name] !== wy) smartCount(wy); houseWhyLast[room.name] = wy; }
-    out.plan = { temp: lv.want, why: HOUSE_WHY[lv.why] || 'plan', next: lv.next && lv.next.at && Math.abs(lv.next.target - lv.want) >= 0.1 ? { min: Math.round((lv.next.at - mid.getTime()) / 60000), temp: lv.next.target } : null };
+    { const wy = houseWhy(lv.why); if (houseWhyLast[room.name] !== undefined && houseWhyLast[room.name] !== wy) smartCount(wy); houseWhyLast[room.name] = wy; }
+    out.plan = { temp: lv.want, why: houseWhy(lv.why), next: lv.next && lv.next.at && Math.abs(lv.next.target - lv.want) >= 0.1 ? { min: Math.round((lv.next.at - mid.getTime()) / 60000), temp: lv.next.target } : null };
     out.override = lv.override ? { until: lv.override.until, temp: null } : null;
   }
   return out;
@@ -1160,6 +1177,17 @@ async function api(req, res, url) {
   if (p === '/api/weekly') return send(res, 200, weekly());
   if (p === '/api/review') return send(res, 200, review());
   if (p === '/api/shadow' && m === 'GET') return send(res, 200, getS('shadow', null) || { since: null, rooms: {}, eps: [] });
+  if (p === '/api/engine') {   // who runs the heating in the owner's house: Home or the house engine (plan B switch)
+    if (!(HEAT_VIA && CASA_URL) || !houseOn()) return send(res, 404, { error: 'house' });
+    const view = () => ({ source: 'casa', homeOk: false, ...(house.engine || {}), wantsAt, shadow: shadowSum() });
+    if (m === 'GET') return send(res, 200, view());
+    if (m === 'POST') {
+      if (user.role !== 'admin' && user.role != null) return send(res, 403, { error: 'family' });
+      const b = await readBody(req); if (!['home', 'casa'].includes(b.source)) return send(res, 400, { error: 'source' });
+      if (b.source === 'home') await wantsPush();
+      try { await houseCall('/source', { source: b.source, who: user.name }); return send(res, 200, view()); } catch (e) { return send(res, e.message === 'nohome' ? 409 : 502, { error: e.message }); }
+    }
+  }
   if (p === '/api/shadow' && m === 'DELETE') { if (user.role !== 'admin' && user.role != null) return send(res, 403, { error: 'family' }); setS('shadow', null); return send(res, 200, { ok: true }); }
   if (p === '/api/widget-key' && m === 'GET') { const W = getS('widget', null), c = getS('cloud', null); return send(res, 200, { key: W && W.key || null, cloud: c && c.house ? { url: c.url, house: c.house } : null }); }
   if (p === '/api/widget-key' && m === 'POST') {
