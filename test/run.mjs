@@ -452,6 +452,22 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
     const r = await (await fetch(base + '/api/review', { headers: { cookie } })).json();
     assert.equal(r.acts.early, 2); assert.equal(r.acts.away, 1); assert.ok(!('plan' in r.acts)); assert.ok(typeof r.hours === 'number');
     ok('weekly review: counts what Home did by itself'); }
+  { // learning from hand changes: 3 workdays around 18:00 at 22.5 -> proposal; apply changes the plan; no -> gone
+    const post = (u, b) => fetch(base + u, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(b) });
+    const aid = 'mock:2'; const before = await (await fetch(base + '/api/plan?aid=' + aid, { headers: { cookie } })).json();
+    const hm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+    await post('/api/plan', { aid, work: [{ time: '06:00', temp: 21 }, { time: '22:00', temp: 18 }], weekend: before.weekend.map(r => ({ time: hm(r.min), temp: r.temp })) });
+    app.setS('manualLog', []); const days = []; for (let d = 1; days.length < 3 && d < 20; d++) { const x = new Date(Date.now() - d * 86400000); if (x.getDay() >= 1 && x.getDay() <= 5) days.push(x); }
+    days.forEach((x, i) => { x.setHours(18, i * 10, 0, 0); app.manualLog(aid, 22.5, x); });
+    const L = await (await fetch(base + '/api/learn', { headers: { cookie } })).json();
+    assert.equal(L.list.length, 1, JSON.stringify(L)); assert.equal(L.list[0].temp, 22.5); assert.equal(L.list[0].min, 18 * 60 + 15); assert.equal(L.list[0].day, 'work');
+    assert.equal((await post('/api/learn', { op: 'yes', id: L.list[0].id })).status, 200);
+    const after = await (await fetch(base + '/api/plan?aid=' + aid, { headers: { cookie } })).json();
+    assert.deepEqual(after.work.filter(r => r.min > 0).map(r => [r.min, r.temp]), [[360, 21], [1095, 22.5], [1320, 18]], JSON.stringify(after.work));
+    assert.equal((await (await fetch(base + '/api/learn', { headers: { cookie } })).json()).list.length, 0, 'plan already says so');
+    assert.deepEqual(app.learnRows([{ min: 1080, temp: 21 }], 1095, 22), [{ min: 1080, temp: 22 }]);
+    await post('/api/plan', { aid, work: before.work.map(r => ({ time: hm(r.min), temp: r.temp })), weekend: before.weekend.map(r => ({ time: hm(r.min), temp: r.temp })) }); app.setS('manualLog', []);
+    ok('learning from hand changes: proposal after 3 days, applied to the plan on yes'); }
   { const h = await (await fetch(base + '/api/check', { headers: { cookie } })).json(); assert.ok(Array.isArray(h.list) && h.push === true); ok('device check API'); }
 }
 { // family account: may set temperatures, may not change schedules or settings

@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.63.0",
+  "date": "2026-12-11",
+  "de": [
+   "Home lernt aus deinen Änderungen: stellst du an 3 Tagen zur gleichen Zeit dieselbe Temperatur von Hand ein (App, Thermostat, Apple Home), schlägt Home vor, den Zeitplan anzupassen. Ein Tipp auf „Übernehmen“ genügt; abschaltbar unter Optionen"
+  ],
+  "en": [
+   "Home learns from your changes: if you set the same temperature by hand at the same time on 3 days (app, thermostat, Apple Home), Home suggests changing the schedule. One tap on 'Apply'; can be switched off in Options"
+  ],
+  "ro": [
+   "Home invata din schimbarile tale: daca in 3 zile pui de mana aceeasi temperatura la aceeasi ora (aplicatie, termostat, Apple Home), Home propune sa schimbe programul. Un tap pe „Preia”; se poate opri din Optionen"
+  ]
+ },
+ {
   "v": "0.62.0",
   "date": "2026-12-11",
   "de": [

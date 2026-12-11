@@ -586,3 +586,4 @@ span.warn { color: #b45309; font-weight: 600; } span.ok { color: #15803d; font-w
 .rv-list { margin: 4px 0 8px 18px; padding: 0; } .rv-list li { margin: 4px 0; }
 .hc { border-left: 4px solid #f59e0b; } .hc-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; } .hc-i { margin: 4px 0; color: #4b5563; } .hc-i b { color: var(--ink); }
 .hc-row { padding: 10px 0; border-bottom: 1px solid #eee; } .hc-row small { color: #6b7280; } .hc-row p { margin: 4px 0 0; }
+.lc { border-left: 4px solid #ff8a3d; } .lc p { margin: 6px 0 10px; } .lc-b { display: flex; gap: 8px; flex-wrap: wrap; }

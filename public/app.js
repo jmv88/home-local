@@ -232,6 +232,7 @@ function home() {
     ${z.filter(x => x.window).map(x => `<div class="alert win ${x.window.forgotten ? 'big' : ''}"><b>${esc(x.window.forgotten ? t('winAlert', { n: x.name, m: x.window.minutes }) : t('winAlertNew', { n: x.name }))}</b><button class="btn small" data-winok="${esc(x.aid)}">${t('winClosedBtn')}</button></div>`).join('')}
     ${batt.map(x => `<div class="alert soft"><b>${t('battery')}: ${esc(x.name)}</b></div>`).join('')}
     <section class="card hc" id="hc" hidden></section>
+    <section class="card lc" id="lc" hidden></section>
     <div class="hrow"><h2 class="h">${t('rooms')}</h2><span class="hacts">${!me.publicDemo && S.role !== 'family' ? `<button class="lnk" id="radd">+ ${t('radShort')}</button>` : ''}<button class="lnk" id="redit">${t('edit')}</button></span></div><div class="accs">${z.map(zoneTile).join('')}</div>
     ${z.map(x => adviceBox(x, true)).join('') ? `<div class="advs">${z.map(x => adviceBox(x, true)).join('')}</div>` : ''}
     <div class="scenes"><button class="scene ${away || (S.presence && S.presence.state !== 'home') ? '' : 'on'}" data-away="0"><span class="acc-ic">${I.home}</span><b>${S.presence && S.presence.state !== 'home' ? (S.presence.state === 'vacation' ? t('vacMode') : t('nobody')) : t('home2')}</b>${S.presence ? `<small>${S.presence.state === 'home' ? esc(t('homeWho', { u: (S.presence.who || []).join(', ') || '-' })) : t('since', { t: new Date(S.presence.since).toTimeString().slice(0, 5) })}</small>` : ''}</button>
@@ -246,7 +247,7 @@ function home() {
   bindWin($('#app'), refresh);
   $('#app').querySelectorAll('[data-sim]').forEach(b => b.onclick = () => { b.disabled = true; api('/api/demo-presence', { gone: b.dataset.sim === '1' }).then(() => setTimeout(refresh, 1800)); });
   const ho = $('#hopen'); if (ho) { ho.onclick = () => openHelp('home'); $('#hhide').onclick = () => { localStorage.setItem('tl_helpseen', '1'); home(); }; }
-  weekCard($('#wk')); healthCard($('#hc'));
+  weekCard($('#wk')); healthCard($('#hc')); learnCard($('#lc'));
   $('#redit').onclick = () => { view = 'rooms'; render(); scrollTo(0, 0); };
   const ra = $('#radd'); if (ra) ra.onclick = () => { addState = { step: 1, kind: null, known: (S.devices || []).map(d => d.aid) }; view = 'add'; render(); scrollTo(0, 0); };
   $('#towall').onclick = () => { location.hash = 'wand'; view = 'wall'; render(); };
@@ -524,6 +525,7 @@ async function settings() {
       <label class="sw"><input type="checkbox" name="early" ${s.earlyStart ? 'checked' : ''}><span><b>${t('early')}</b></span></label>
       <label class="sw"><input type="checkbox" name="eoff" ${s.earlyOff ? 'checked' : ''}><span><b>${t('eoff')}</b></span></label>
       <label>${t('eoffDip')}<select name="eoffdip">${[0.3, 0.5, 0.8, 1].map(v => `<option value="${v}" ${Number(s.earlyOffDip ?? 0.5) === v ? 'selected' : ''}>${tmp(v)}°</option>`).join('')}</select></label><p class="muted">${t('eoffP')}</p>
+      <label class="sw"><input type="checkbox" name="learn" ${s.learnOn ? 'checked' : ''}><span><b>${t('lnA')}</b></span></label><p class="muted">${t('lnP')}</p>
       <label class="sw"><input type="checkbox" name="sun" ${s.sunAware ? 'checked' : ''}><span><b>${t('sunA')}</b></span></label><p class="muted">${t('sunP')} ${(s.sunRooms || []).length ? t('sunL', { r: s.sunRooms.map(x => `${esc(x.name)} +${tmp(Math.round(x.g * 10) / 10)}°`).join(', ') }) : t('sunN')}</p>
       <p class="err" id="serr2"></p><button class="btn primary">${t('save')}</button></form>`, 'gen')}
     ${F(t('careT'), '<div id="carec"></div>', 'care')}
@@ -543,7 +545,7 @@ async function settings() {
   bindTabs();
   $('#sf').onsubmit = async e => {
     e.preventDefault(); const f = new FormData(e.target);
-    await api('/api/settings', { weekend: f.getAll('wd').map(Number), holidays: String(f.get('hol')).split(/\s+/).filter(Boolean), earlyStart: !!f.get('early'), earlyOff: !!f.get('eoff'), sunAware: !!f.get('sun'), earlyOffDip: Number(f.get('eoffdip')), window: { on: !!f.get('won'), sens: f.get('wsens'), remind: Number(f.get('wrem')), max: Number(f.get('wmax')), cool: Number(f.get('wcool')) } });
+    await api('/api/settings', { weekend: f.getAll('wd').map(Number), holidays: String(f.get('hol')).split(/\s+/).filter(Boolean), earlyStart: !!f.get('early'), learnOn: !!f.get('learn'), earlyOff: !!f.get('eoff'), sunAware: !!f.get('sun'), earlyOffDip: Number(f.get('eoffdip')), window: { on: !!f.get('won'), sens: f.get('wsens'), remind: Number(f.get('wrem')), max: Number(f.get('wmax')), cool: Number(f.get('wcool')) } });
     settings();
   };
   $('#langsel').onchange = async e => { lang = e.target.value; localStorage.setItem('tl_lang', lang); sessionStorage.setItem('tl_dlang', lang); await api('/api/settings', { lang }); pushLang(); S = await api('/api/state'); me.lang = lang; settings(); };
