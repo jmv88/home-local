@@ -1,0 +1,58 @@
+services:
+  home:
+    image: home-local:latest
+    build: .
+    container_name: home
+    network_mode: host          # needed to find HomeKit devices and phones on the home network
+    restart: unless-stopped
+    environment:
+      - PORT=3099
+      - TZ=Europe/Berlin
+      # Zigbee: uncomment together with the "zigbee" profile below
+      # - MQTT_URL=mqtt://127.0.0.1:1883
+      # Matter (any brand with the Matter logo): uncomment together with the "matter" profile below
+      # - MATTER_URL=ws://127.0.0.1:5580/ws
+    volumes:
+      - ./data:/data
+
+  # ── optional: Matter devices of every brand (open-source controller, Apache 2.0) ──
+  # start with:  docker compose --profile matter up -d
+  # Bluetooth (only for brand-new Wi-Fi devices): add  --bluetooth-adapter 0  and  /run/dbus:/run/dbus:ro
+  matter:
+    profiles: [matter]
+    image: ghcr.io/home-assistant-libs/python-matter-server:stable
+    container_name: home-matter
+    restart: unless-stopped
+    network_mode: host          # Matter finds devices with mDNS/IPv6 on the home network
+    command: ["--storage-path", "/data", "--listen-address", "127.0.0.1", "--port", "5580"]
+    volumes:
+      - ./matter-data:/data
+
+  # ── optional: Zigbee radiator thermostats without a vendor bridge ──
+  # start with:  docker compose --profile zigbee up -d
+  mosquitto:
+    profiles: [zigbee]
+    image: eclipse-mosquitto:2
+    container_name: home-mosquitto
+    restart: unless-stopped
+    network_mode: host
+    command: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]   # listens on all interfaces; keep port 1883 closed in your router
+  zigbee2mqtt:
+    profiles: [zigbee]
+    image: koenkk/zigbee2mqtt:2
+    container_name: home-zigbee2mqtt
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - TZ=Europe/Berlin
+      - ZIGBEE2MQTT_CONFIG_MQTT_SERVER=mqtt://127.0.0.1:1883
+      - ZIGBEE2MQTT_CONFIG_FRONTEND_ENABLED=false
+      - ZIGBEE2MQTT_CONFIG_HOMEASSISTANT_ENABLED=false
+      - ZIGBEE2MQTT_CONFIG_ADVANCED_LAST_SEEN=ISO_8601
+      # Sonoff ZBDongle-E: adapter ember / ZBDongle-P and most others: zstack (check the stick's label)
+      - ZIGBEE2MQTT_CONFIG_SERIAL_ADAPTER=ember
+      - ZIGBEE2MQTT_CONFIG_SERIAL_PORT=/dev/ttyUSB0
+    volumes:
+      - ./zigbee-data:/app/data
+    devices:
+      - /dev/ttyUSB0:/dev/ttyUSB0     # ls -l /dev/serial/by-id/  shows the real path of the stick

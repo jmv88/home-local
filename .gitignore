@@ -1,0 +1,7 @@
+node_modules/
+data/
+matter-data/
+zigbee-data/
+__pycache__/
+*.db
+*.db-*

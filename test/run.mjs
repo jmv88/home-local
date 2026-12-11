@@ -1,0 +1,679 @@
+// Home tests: schedule maths, scheduler with the simulated house, API auth. Run: npm test
+import assert from 'node:assert/strict';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-test-'));
+process.env.HK_URL = 'mock'; process.env.PRICES_URL = 'off'; process.env.UPDATE_URL = 'off'; process.env.DYN_URL = 'off'; process.env.DATA = tmp; process.env.LAN_LISTEN = '127.0.0.1:39998';   // the licence code is tested here; the free default in its own process below
+const sched = require('../app/schedule.js');
+let n = 0; const ok = (name) => { n++; console.log('ok', n, name); };
+
+// schedule maths
+const day = [{ min: 0, temp: 18 }, { min: 360, temp: 21 }, { min: 1320, temp: 18 }];
+assert.equal(sched.tempAt(day, 0), 18); assert.equal(sched.tempAt(day, 359), 18); assert.equal(sched.tempAt(day, 360), 21); assert.equal(sched.tempAt(day, 1439), 18); ok('tempAt');
+assert.deepEqual(sched.nextChange(day, day, 100), { min: 360, temp: 21 });
+assert.deepEqual(sched.nextChange(day, day, 1330), { min: 1440 + 360, temp: 21 }); ok('nextChange today/tomorrow');
+assert.deepEqual(sched.clean([{ time: '06:00', temp: 21 }, { time: '22:00', temp: 18 }]), [{ min: 0, temp: 18 }, { min: 360, temp: 21 }, { min: 1320, temp: 18 }]); ok('clean adds midnight block');
+assert.equal(sched.clean([{ time: '25:00', temp: 20 }]).error, 'time'); assert.equal(sched.clean([{ time: '06:00', temp: 40 }]).error, 'temp'); ok('clean rejects bad input');
+
+// insights
+const ins2 = require('../app/insights.js');
+assert.ok(Math.abs(ins2.absHum(20, 50) - 8.6) < 0.2); assert.ok(Math.abs(ins2.dewPoint(20, 50) - 9.3) < 0.2); ok('absolute humidity and dew point');
+assert.equal(ins2.ventMinutes(-3), 5); assert.equal(ins2.ventMinutes(12), 15); assert.equal(ins2.ventMinutes(null), 10); ok('airing minutes by outside temperature');
+assert.equal(ins2.advise({ temp: 21, humidity: 72 }, [], { temp: 3, hum: 80 })[0].code, 'mould');
+assert.equal(ins2.advise({ temp: 21, humidity: 63 }, [], { temp: 24, hum: 85 })[0].code, 'noVent');
+assert.equal(ins2.advise({ temp: 22, humidity: 75 }, [{ at: Date.now() - 20 * 60000, hum: 55 }], { temp: 3, hum: 80 })[0].code, 'shower');
+assert.equal(ins2.advise({ temp: 22, humidity: 30 }, [], null)[0].code, 'dry');
+assert.equal(ins2.advise({ temp: 21, humidity: 48 }, [], null)[0].code, 'ok'); ok('airing advice rules');
+{ const t0 = Date.now() - 3 * 3600000; const rows = []; for (let i = 0; i < 36; i++) rows.push({ at: t0 + i * 300000, temp: 20, hum: 50, heating: i < 12 ? 1 : 0 });
+  const r = ins2.stats(rows, 'day'); assert.equal(r.buckets.length >= 24, true); assert.equal(r.sum.heatH, 1); ok('stats: heating hours from samples'); }
+
+// energy: a room that loses 5% of the difference to outside per hour
+const en = require('../app/energy.js');
+{ const out = [], smp = []; const t0 = Date.now() - 5 * 86400000; let T = 21;
+  for (let at = t0; at < Date.now(); at += 1800000) { out.push({ at, temp: 2 }); const heat = new Date(at).getHours() < 8; smp.push({ at, temp: Math.round(T * 100) / 100, heating: heat ? 1 : 0 }); T = heat ? Math.min(21, T + 1) : T - (T - 2) * 0.05 * 0.5; }
+  const k = en.lossK(smp, out); assert.ok(k > 0.04 && k < 0.06, 'k=' + k); assert.equal(en.insulation(k), 'mid'); ok('heat loss measured from cooling');
+  const work = [{ min: 0, temp: 21 }, { min: 360, temp: 22 }, { min: 1320, temp: 21 }];
+  const eco = en.ecoDay(work, 'mid', 'Wohnzimmer'); assert.ok(eco.find(b => b.min === 0).temp <= 19.5 && eco.find(b => b.min === 360).temp === 21.5); ok('eco plan: setback at night, a little less by day');
+  const r = en.roomPlan({ name: 'Wohnzimmer', samples: smp, out, work, weekend: work, dayType: () => 'work' }); assert.ok(r.savingPct >= 3 && r.savingPct < 40, 'saving ' + r.savingPct); ok('saving estimate ' + r.savingPct + '%'); }
+
+// scheduler against the simulated house
+const app = require('../app/server.js');
+await app.poll();
+assert.ok(app.live.ok && app.live.zones.length === 5); ok('mock house polled');
+const id = 'mock:2';
+const all = [{ min: 0, temp: 19.5 }];
+const ins = app.db.prepare('INSERT INTO blocks VALUES (?,?,?,?)');
+for (const d of ['work', 'weekend']) for (const r of all) ins.run(id, d, r.min, r.temp);
+app.db.prepare('UPDATE zones SET sched_on=1 WHERE aid=?').run(id);
+await app.scheduleTick(); await app.poll();
+assert.equal(app.live.zones.find(z => z.aid === id).target, 19.5); ok('scheduler sets the planned temperature');
+// someone turns the wheel: kept, not overwritten
+app.st.sent[id].at = Date.now() - 120000;
+await (async () => { const r = app.live.zones.find(z => z.aid === id); r.target = 23; })();
+await app.scheduleTick();
+assert.ok(app.st.override[id] && app.st.override[id].temp === 23); ok('manual change detected and kept');
+delete app.st.override[id]; delete app.st.sent[id];
+await app.poll(); await app.scheduleTick(); await app.poll();
+assert.equal(app.live.zones.find(z => z.aid === id).target, 19.5); ok('back to plan after override ends');
+// early start: plan jumps from 18 to 22 in 30 min, room at ~20.6 with 1.5°/h -> lead ~56 min -> preheat now
+const now = new Date(); const m = now.getHours() * 60 + now.getMinutes();
+if (m < 1380) {
+  app.db.prepare('DELETE FROM blocks WHERE aid=?').run(id);
+  for (const d of ['work', 'weekend']) { ins.run(id, d, 0, 18); ins.run(id, d, m + 30, 22); }
+  const w = app.wanted(id);
+  assert.equal(w.temp, 22); assert.equal(w.why, 'early'); ok('preheat before the next block');
+}
+// HTTP: auth required, register once, no path traversal
+await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+const base = 'http://127.0.0.1:' + app.server.address().port;
+assert.equal((await fetch(base + '/api/state')).status, 401); ok('state needs login');
+let r = await fetch(base + '/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'a', pass: 'short' }) });
+assert.equal(r.status, 400); ok('short password refused');
+r = await fetch(base + '/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'a', pass: 'longenough1' }) });
+assert.equal(r.status, 200); const cookie = r.headers.get('set-cookie').split(';')[0];
+r = await fetch(base + '/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'b', pass: 'longenough1' }) });
+assert.equal(r.status, 403); ok('second register refused');
+r = await fetch(base + '/api/state', { headers: { cookie } }); const st = await r.json();
+assert.equal(st.zones.length, 5); ok('state with session');
+{ // home-network address: ticket from the online app logs in on the LAN listener only
+  const http = await import('node:http');
+  const ls = http.createServer((q, s2) => app.server.emit('request', q, s2)); ls.on('connection', so => { so.isLan = true; });
+  await new Promise(res => ls.listen(0, '127.0.0.1', res)); const lb = 'http://127.0.0.1:' + ls.address().port;
+  const h1 = await (await fetch(base + '/api/hello', { headers: { cookie } })).json(); assert.equal(h1.lanOn, true); assert.equal(h1.lan, false);
+  const tk = await (await fetch(base + '/api/lan', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: '{}' })).json();
+  assert.ok(tk.url.startsWith('http://127.0.0.1:39998/lan?t=')); const t1 = new URL(tk.url).searchParams.get('t');
+  let rr = await fetch(base + '/lan?t=' + t1, { redirect: 'manual' }); assert.equal(rr.headers.get('set-cookie'), null);   // not over the internet address
+  rr = await fetch(lb + '/lan?t=bad' + t1, { redirect: 'manual' }); assert.equal(rr.headers.get('set-cookie'), null);
+  rr = await fetch(lb + '/lan?t=' + t1, { redirect: 'manual' }); assert.equal(rr.status, 302); const lc = rr.headers.get('set-cookie').split(';')[0];
+  const h2 = await (await fetch(lb + '/api/hello', { headers: { cookie: lc } })).json(); assert.equal(h2.user, 'a'); assert.equal(h2.lan, true);
+  assert.equal((await fetch(lb + '/api/state', { headers: { cookie: lc } })).status, 200);
+  const tk2 = await (await fetch(base + '/api/lan', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ old: t1 }) })).json();
+  rr = await fetch(lb + '/lan?t=' + t1, { redirect: 'manual' }); assert.equal(rr.headers.get('set-cookie'), null);   // renewed: the old one is gone
+  assert.ok(tk2.url !== tk.url); assert.equal((await (await fetch(lb + '/api/lan', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: lc }, body: '{}' })).json()).url, null);
+  ls.close(); ok('home-network address: ticket login only on the LAN listener, renewed ticket replaces the old');
+}
+{ // slow cooling (door open after the shower): a message only, the radiator is not switched; once per hour; off with cool 0
+  const zid = 'mock:4'; await app.poll(); const z = app.live.zones.find(x => x.aid === zid); const mode0 = z.mode;
+  app.st.ring[zid] = [{ at: Date.now() - 14 * 60000, temp: z.temp + 0.6 }];
+  await app.windowTick(); assert.ok(app.st.cool[zid] > 0 && !app.st.win[zid]); await app.poll(); assert.equal(app.live.zones.find(x => x.aid === zid).mode, mode0);
+  const lg = app.db.prepare("SELECT msg FROM log WHERE aid=? ORDER BY at DESC LIMIT 1").get(zid); assert.ok(lg.msg.includes('coolLog'));
+  const t0 = app.st.cool[zid]; app.st.ring[zid] = [{ at: Date.now() - 10 * 60000, temp: z.temp + 0.7 }]; await app.windowTick(); assert.equal(app.st.cool[zid], t0);
+  let rs = await fetch(base + '/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ window: { on: true, sens: 'mid', remind: 15, max: 45, cool: 0 } }) }); assert.equal(rs.status, 200);
+  assert.equal((await (await fetch(base + '/api/settings', { headers: { cookie } })).json()).window.cool, 0);
+  delete app.st.cool[zid]; app.st.ring[zid] = [{ at: Date.now() - 10 * 60000, temp: z.temp + 0.7 }]; await app.windowTick(); assert.ok(!app.st.cool[zid]);
+  await fetch(base + '/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ window: { on: true, sens: 'mid', remind: 15, max: 45, cool: 0.5 } }) });
+  ok('fast cooling: message only, once per hour, can be switched off');
+}
+r = await fetch(base + '/api/internal-nothing/../../package.json'); assert.notEqual((await r.text()).includes('"name": "home-local"'), true);
+r = await fetch(base + '/..%2fpackage.json'); assert.ok(!(await r.text()).includes('"engines"')); ok('no file outside public');
+r = await fetch(base + '/api/set', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ aid: 'mock:3', target: 22.5 }) });
+assert.equal(r.status, 200); await app.poll(); assert.equal(app.live.zones.find(z => z.aid === 'mock:3').target, 22.5); ok('set from the UI');
+r = await fetch(base + '/api/vent', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ aid: 'mock:5', minutes: 5 }) });
+assert.equal(r.status, 200); await app.scheduleTick(); await app.poll(); assert.equal(app.live.zones.find(z => z.aid === 'mock:5').mode, 0);
+app.st.vent['mock:5'].until = 0; await app.scheduleTick(); await app.poll(); assert.notEqual(app.live.zones.find(z => z.aid === 'mock:5').mode, 0); ok('airing turns the radiator off and back on');
+{ // open window: temperature 1.2° higher 5 minutes ago -> radiator off; rises again -> back on
+  const zid = 'mock:3'; delete app.st.sent[zid];
+  await app.poll(); const z = app.live.zones.find(x => x.aid === zid);
+  app.st.ring[zid] = [{ at: Date.now() - 5 * 60000, temp: z.temp + 1.2 }];
+  await app.windowTick(); await app.poll();
+  assert.ok(app.st.win[zid]); assert.equal(app.live.zones.find(x => x.aid === zid).mode, 0); ok('open window detected, radiator off');
+  r = await fetch(base + '/api/state', { headers: { cookie } }); assert.ok((await r.json()).zones.find(x => x.aid === zid).window); ok('window shown in state');
+  app.st.win[zid].since -= 5 * 60000; app.st.win[zid].minT -= 0.5;
+  await app.windowTick(); await app.poll();
+  assert.ok(!app.st.win[zid]); assert.notEqual(app.live.zones.find(x => x.aid === zid).mode, 0); ok('window closed, radiator back on');
+}
+{ // rooms: two radiators in one room act together
+  const post = (u, b) => fetch(base + u, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(b) });
+  let S1 = await (await fetch(base + '/api/state', { headers: { cookie } })).json();
+  const wz = S1.devices.find(d => d.aid === 'mock:2').room_id;
+  r = await post('/api/rooms', { op: 'assign', aid: 'mock:6', room: wz }); assert.equal(r.status, 200);
+  S1 = await (await fetch(base + '/api/state', { headers: { cookie } })).json();
+  assert.equal(S1.zones.length, 4); const room = S1.zones.find(z => z.roomId === wz); assert.equal(room.members.length, 2); ok('radiator joins a room: 4 rooms, 2 radiators in one');
+  await post('/api/set', { aid: room.aid, target: 23 }); await app.poll();
+  assert.equal(app.live.zones.find(z => z.aid === 'mock:2').target, 23); assert.equal(app.live.zones.find(z => z.aid === 'mock:6').target, 23); ok('room temperature goes to every radiator');
+  await post('/api/plan', { aid: 'mock:2', work: [{ time: '00:00', temp: 19 }, { time: '07:00', temp: 21.5 }] });
+  assert.equal(app.db.prepare("SELECT COUNT(*) n FROM blocks WHERE aid='mock:6' AND day='work'").get().n, 2); ok('one schedule for the room');
+  for (const a of ['mock:2', 'mock:6']) { delete app.st.sent[a]; delete app.st.override[a]; }
+  await app.poll(); const z2 = app.live.zones.find(x => x.aid === 'mock:2');
+  app.st.ring['mock:2'] = [{ at: Date.now() - 5 * 60000, temp: z2.temp + 1.5 }]; app.st.ring['mock:6'] = [];
+  await app.windowTick(); await app.poll();
+  assert.equal(app.live.zones.find(x => x.aid === 'mock:6').mode, 0); assert.ok(app.st.win['mock:6'] && app.st.win['mock:6'].linked); ok('window seen by one radiator: whole room off');
+  await post('/api/window', { aid: 'mock:2' }); await app.scheduleTick(); await app.poll();
+  assert.ok(!app.st.win['mock:2'] && !app.st.win['mock:6']); assert.notEqual(app.live.zones.find(x => x.aid === 'mock:6').mode, 0); ok('marked closed: whole room back on');
+  await post('/api/rooms', { op: 'rename', id: wz, name: 'Wohnküche' }); await post('/api/rooms', { op: 'move', id: wz, dir: 1 });
+  S1 = await (await fetch(base + '/api/state', { headers: { cookie } })).json(); assert.equal(S1.zones[1].name, 'Wohnküche'); ok('rename and reorder rooms');
+  await post('/api/rooms', { op: 'assign', aid: 'mock:6', room: 'new', name: 'Esszimmer' });
+  S1 = await (await fetch(base + '/api/state', { headers: { cookie } })).json(); assert.equal(S1.zones.length, 5); assert.ok(S1.zones.some(z => z.name === 'Esszimmer'));
+  await post('/api/rooms', { op: 'delete', id: S1.zones.find(z => z.name === 'Esszimmer').roomId });
+  S1 = await (await fetch(base + '/api/state', { headers: { cookie } })).json(); assert.equal(S1.zones.length, 5); ok('new room, delete room (radiator keeps its own room)');
+}
+{ // room follows a device on the network
+  const S2 = await (await fetch(base + '/api/state', { headers: { cookie } })).json(); const rid = S2.devices.find(d => d.aid === 'mock:3').room_id;
+  r = await fetch(base + '/api/devrule', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ room: rid, mac: 'b8:27:eb:44:19:02', temp: 24, from: '00:00', to: '24:00' }) }); assert.equal(r.status, 200);
+  await new Promise(res => setTimeout(res, 300));
+  app.db.prepare("UPDATE zones SET sched_on=1 WHERE aid='mock:3'").run(); app.db.prepare("DELETE FROM blocks WHERE aid='mock:3'").run(); app.db.prepare("INSERT INTO blocks VALUES ('mock:3','work',0,19),('mock:3','weekend',0,19)").run();
+  let w = app.wanted('mock:3'); assert.equal(w.temp, 24); assert.equal(w.why, 'device'); ok('device on -> room warm');
+  app.db.prepare("UPDATE netdev SET last_seen=? WHERE mac='b8:27:eb:44:19:02'").run(Date.now() - 20 * 60000);
+  w = app.wanted('mock:3'); assert.equal(w.temp, 19); ok('device off -> back to schedule');
+  await fetch(base + '/api/devrule', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ room: rid, mac: null }) });
+}
+{ // presence: phones gone -> away temperature; back -> plan
+  r = await fetch(base + '/api/presence/phone', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ mac: 'a6:31:8e:20:11:7c', name: 'Anna', on: true }) }); assert.equal(r.status, 200);
+  await fetch(base + '/api/presence/scan', { method: 'POST', headers: { cookie } });
+  let ps = await (await fetch(base + '/api/state', { headers: { cookie } })).json(); assert.equal(ps.presence.state, 'home'); ok('phone at home');
+  app.db.prepare("UPDATE zones SET sched_on=1").run(); app.db.prepare("DELETE FROM blocks").run();
+  for (const z of ['mock:2', 'mock:3', 'mock:4', 'mock:5', 'mock:6']) for (const d of ['work', 'weekend']) app.db.prepare('INSERT INTO blocks VALUES (?,?,?,?)').run(z, d, 0, 21);
+  await fetch(base + '/api/demo-presence', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ gone: true }) });
+  ps = await (await fetch(base + '/api/state', { headers: { cookie } })).json(); assert.equal(ps.presence.state, 'away');
+  for (const k of Object.keys(app.st.override)) delete app.st.override[k];
+  await app.poll(); await app.scheduleTick(); await app.poll(); assert.equal(app.live.zones.find(z => z.aid === 'mock:2').target, 17); ok('nobody home -> 17 degrees');
+  await fetch(base + '/api/demo-presence', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ gone: false }) });
+  await app.poll(); await app.scheduleTick(); await app.poll(); assert.equal(app.live.zones.find(z => z.aid === 'mock:2').target, 21); ok('back home -> plan');
+  { // rooms on the manufacturer's plan (the default for new customers): away must still lower them, to the client's choice
+    const pc = b => fetch(base + '/api/presence/cfg', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(b) });
+    await pc({ on: true, awayAfter: 20, awayTemp: 16, vacAfter: 24, vacTemp: 12 });
+    app.db.prepare("UPDATE zones SET sched_on=0").run(); const mk = app.DRV.mock.rooms;
+    mk.find(x => x.aid === 2).target = 21; mk.find(x => x.aid === 2).mode = 3;   // follows tado's own plan
+    mk.find(x => x.aid === 3).target = 22.5; mk.find(x => x.aid === 3).mode = 1; // set by hand
+    mk.find(x => x.aid === 5).target = 15; mk.find(x => x.aid === 5).mode = 3;   // already below: leave it
+    await app.poll();
+    await fetch(base + '/api/demo-presence', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ gone: true }) });
+    await app.poll(); await app.scheduleTick(); await app.poll();
+    const zz = a => app.live.zones.find(z => z.aid === a);
+    assert.equal(zz('mock:2').target, 16); assert.equal(zz('mock:3').target, 16); assert.equal(zz('mock:5').target, 15); assert.equal(zz('mock:2').mode, 1);
+    assert.equal(app.getS('awayHeld')['mock:2'].mode, 3, 'remembered for after a restart');
+    await app.scheduleTick(); await app.poll(); assert.equal(zz('mock:2').target, 16); ok('nobody home: manufacturer-plan rooms lowered to the client\'s 16 degrees, colder rooms left alone');
+    const P = app.getS('presence'); P.since = Date.now() - 25 * 3600000; app.setS('presence', P); await app.presTick(true);
+    assert.equal(app.getS('presence').state, 'vacation'); await app.scheduleTick(); await app.poll(); assert.equal(zz('mock:2').target, 12); ok('after 24 h away: vacation temperature 12 degrees');
+    await fetch(base + '/api/demo-presence', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ gone: false }) });
+    await app.poll(); await app.scheduleTick(); await app.poll();
+    assert.equal(zz('mock:2').mode, 3, 'back to its own plan'); assert.equal(zz('mock:3').target, 22.5); assert.equal(zz('mock:3').mode, 1, 'hand-set value back');
+    assert.deepEqual(app.getS('awayHeld'), {}); ok('someone home: back to the manufacturer plan / the hand-set temperature');
+    await pc({ on: true, awayAfter: 20, awayTemp: 17, vacAfter: 24, vacTemp: 15 });
+  }
+  r = await fetch(base + '/api/energy', { headers: { cookie } }); assert.equal((await r.json()).rooms.length, 5); ok('energy endpoint');
+}
+r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie } }); assert.equal((await r.json()).buckets.length >= 7, true); ok('stats endpoint');
+{ // free and open source: every function, no trial, no licence key
+  const st = await (await fetch(base + '/api/state', { headers: { cookie } })).json(); assert.equal(st.license.open, true); assert.equal(st.gifts, false);
+  assert.equal((await fetch(base + '/api/energy', { headers: { cookie } })).status, 200);
+  assert.equal((await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie } })).status, 200);
+  assert.equal((await fetch(base + '/api/license', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: '{"key":"HL1.x.y"}' })).status, 404); ok('free: all functions, no licence endpoint');
+}
+{ // zigbee driver against an in-process MQTT broker speaking real MQTT 3.1.1 packets
+  const net = await import('node:net'); const mq = require('../app/mqtt.js');
+  const clients = new Set(), retained = new Map(); const sent = [];
+  const deliver = (topic, payload) => { for (const c of clients) if ([...c.subs].some(f => mq.matches(f, topic))) c.sock.write(mq.publishPacket(topic, payload)); };
+  const broker = net.createServer(sock => { const c = { sock, subs: new Set(), rest: Buffer.alloc(0) }; clients.add(c);
+    sock.on('data', d => { const [pk, r] = mq.parse(Buffer.concat([c.rest, d])); c.rest = r;
+      for (const p of pk) {
+        if (p.type === 1) sock.write(Buffer.from([0x20, 2, 0, 0]));
+        else if (p.type === 8) { let i = 2; const pid = p.body.subarray(0, 2); while (i < p.body.length) { const l = p.body.readUInt16BE(i); const tp = p.body.subarray(i + 2, i + 2 + l).toString(); i += 3 + l; c.subs.add(tp); for (const [rt, rp] of retained) if (mq.matches(tp, rt)) sock.write(mq.publishPacket(rt, rp)); } sock.write(Buffer.concat([Buffer.from([0x90, 3]), pid, Buffer.from([0])])); }
+        else if (p.type === 3) { sent.push([p.topic, JSON.parse(p.payload)]); deliver(p.topic, p.payload); }
+      } });
+    sock.on('close', () => clients.delete(c)); sock.on('error', () => {}); });
+  await new Promise(r => broker.listen(0, '127.0.0.1', r));
+  const port = broker.address().port;
+  const climate = (sp, modes) => ({ type: 'climate', features: [{ name: 'local_temperature', property: 'local_temperature' }, { name: sp, property: sp, value_min: 5, value_max: 30, value_step: 0.5 }, { name: 'system_mode', property: 'system_mode', values: modes }] });
+  retained.set('zigbee2mqtt/bridge/info', JSON.stringify({ version: '2.1.0', permit_join: false }));
+  retained.set('zigbee2mqtt/bridge/devices', JSON.stringify([{ type: 'Coordinator', ieee_address: '0x00', friendly_name: 'Coordinator' },
+    { type: 'EndDevice', ieee_address: '0xa1', friendly_name: 'Küche', definition: { vendor: 'SONOFF', model: 'TRVZB', exposes: [climate('occupied_heating_setpoint', ['off', 'auto', 'heat']), { type: 'numeric', name: 'battery', property: 'battery' }] } },
+    { type: 'EndDevice', ieee_address: '0xb2', friendly_name: 'Flur', definition: { vendor: 'Moes', model: 'BRT-100', exposes: [climate('current_heating_setpoint', []), { type: 'enum', name: 'preset', property: 'preset', values: ['programming', 'manual'] }] } },
+    { type: 'EndDevice', ieee_address: '0xd4', friendly_name: 'Thermo', definition: { vendor: 'Aqara', model: 'WSDCGQ11LM', exposes: [{ type: 'numeric', name: 'temperature', property: 'temperature' }, { type: 'numeric', name: 'humidity', property: 'humidity' }] } },
+    { type: 'EndDevice', ieee_address: '0xe5', friendly_name: 'Fenster', definition: { vendor: 'Aqara', model: 'MCCGQ11LM', exposes: [{ type: 'binary', name: 'contact', property: 'contact', value_on: false, value_off: true }] } },
+    { type: 'EndDevice', ieee_address: '0xf6', friendly_name: 'Bosch', definition: { vendor: 'Bosch', model: 'BTH-RA', exposes: [climate('occupied_heating_setpoint', ['heat']), { type: 'binary', name: 'child_lock', property: 'child_lock', value_on: 'LOCK', value_off: 'UNLOCK' }, { type: 'numeric', name: 'remote_temperature', property: 'remote_temperature' }] } },
+    { type: 'EndDevice', ieee_address: '0xc3', friendly_name: 'Lampe', definition: { vendor: 'IKEA', model: 'LED', exposes: [{ type: 'light' }] } },
+    { type: 'Router', ieee_address: '0xc4', friendly_name: 'Stehlampe', definition: { vendor: 'IKEA', model: 'LED2', exposes: [{ type: 'light', features: [{ name: 'state', property: 'state', value_on: 'ON', value_off: 'OFF' }, { name: 'brightness', property: 'brightness', value_max: 254 }] }] } },
+    { type: 'Router', ieee_address: '0xc5', friendly_name: 'Steckdose', definition: { vendor: 'Nous', model: 'A1Z', exposes: [{ type: 'switch', features: [{ name: 'state', property: 'state', value_on: 'ON', value_off: 'OFF' }] }, { type: 'numeric', name: 'power', property: 'power' }] } },
+    { type: 'EndDevice', ieee_address: '0xc6', friendly_name: 'Rauchmelder', definition: { vendor: 'Heiman', model: 'HS1SA', exposes: [{ type: 'binary', name: 'smoke', property: 'smoke' }, { type: 'numeric', name: 'battery', property: 'battery' }] } }]));
+  const zb = require('../app/drivers/zigbee.js').create('mqtt://127.0.0.1:' + port);
+  for (let i = 0; i < 50 && !zb.info().connected; i++) await new Promise(r => setTimeout(r, 20));
+  await new Promise(r => setTimeout(r, 100));
+  deliver('zigbee2mqtt/Küche', JSON.stringify({ local_temperature: 19.5, occupied_heating_setpoint: 21, system_mode: 'heat', running_state: 'heat', battery: 12 }));
+  deliver('zigbee2mqtt/Flur', JSON.stringify({ local_temperature: 18, current_heating_setpoint: 17, preset: 'programming' }));
+  deliver('zigbee2mqtt/Thermo', JSON.stringify({ temperature: 20.4, humidity: 51 })); deliver('zigbee2mqtt/Fenster', JSON.stringify({ contact: false, battery: 90 }));
+  deliver('zigbee2mqtt/Bosch', JSON.stringify({ local_temperature: 22, occupied_heating_setpoint: 20, system_mode: 'heat' }));
+  await new Promise(r => setTimeout(r, 100));
+  const sn = await zb.sensors(); assert.equal(sn.length, 2); assert.equal(sn.find(x => x.id === '0xd4').temp, 20.4); assert.equal(sn.find(x => x.id === '0xe5').contact, false); ok('zigbee: room thermometer and window contact read');
+  await zb.lock('0xf6', true); await zb.extTemp('0xf6', 20.44); assert.deepEqual(zb.caps('0xf6'), { lock: true, ext: true }); assert.deepEqual(zb.caps('0xa1'), { lock: false, ext: false });
+  await new Promise(r => setTimeout(r, 100));
+  assert.ok(sent.some(x => x[0] === 'zigbee2mqtt/Bosch/set' && x[1].child_lock === 'LOCK')); assert.ok(sent.some(x => x[0] === 'zigbee2mqtt/Bosch/set' && x[1].remote_temperature === 20.4)); ok('zigbee: child lock and external room temperature sent');
+  let st = await zb.status(); assert.equal(st.zones.length, 3, JSON.stringify(st));
+  const k = st.zones.find(z => z.aid === '0xa1'); assert.equal(k.temp, 19.5); assert.equal(k.target, 21); assert.equal(k.heating, 1); assert.equal(k.batteryLow, true); assert.equal(k.mode, 1); ok('zigbee: thermostats found from exposes, light ignored');
+  await zb.set('0xa1', 22.3, 1); await zb.set('0xb2', 20, 0); await zb.pair(); await new Promise(r => setTimeout(r, 100));
+  const find = t => sent.filter(x => x[0] === t).pop()[1];
+  assert.deepEqual(find('zigbee2mqtt/Küche/set'), { occupied_heating_setpoint: 22.5, system_mode: 'heat' });
+  assert.deepEqual(find('zigbee2mqtt/Flur/set'), { current_heating_setpoint: 5, preset: 'manual' });
+  assert.deepEqual(find('zigbee2mqtt/bridge/request/permit_join'), { time: 240 }); ok('zigbee: set temperature, off without off-mode, manual preset, permit join (z2m 2.x)');
+  deliver('zigbee2mqtt/Stehlampe', JSON.stringify({ state: 'ON', brightness: 127 })); deliver('zigbee2mqtt/Steckdose', JSON.stringify({ state: 'OFF', power: 0 })); deliver('zigbee2mqtt/Rauchmelder', JSON.stringify({ smoke: true, battery: 15 }));
+  await new Promise(r => setTimeout(r, 100));
+  const th = await zb.things(); const byK = k => th.find(x => x.kind === k);
+  assert.equal(byK('light').values.brightness, 50); assert.deepEqual(byK('light').writable, ['on', 'brightness']); assert.equal(byK('outlet').values.on, false); assert.equal(byK('smoke').values.smoke, true); assert.equal(byK('smoke').values.battery, 15);
+  assert.equal(byK('contact').values.contact, 1, 'window contact open (z2m contact:false)'); assert.ok(!th.some(x => x.name === 'Lampe'), 'light without state feature skipped');
+  await zb.thing('0xc5:sw', 'on', true); await zb.thing('0xc4:sw', 'brightness', 100); await new Promise(r => setTimeout(r, 100));
+  assert.deepEqual(find('zigbee2mqtt/Steckdose/set'), { state: 'ON' }); assert.deepEqual(find('zigbee2mqtt/Stehlampe/set'), { state: 'ON', brightness: 254 });
+  await assert.rejects(zb.thing('0xc6:smoke', 'on', true)); ok('zigbee: lights, plugs, smoke detector and door contact on the devices page, switched via MQTT');
+  { // Home Assistant bridge: discovery config + state, a setpoint from HA comes back
+    const got = []; const rooms = [{ aid: 'mock:2', name: 'Wohnzimmer', temp: 20.5, target: 21, off: false, heating: true, humidity: 45 }];
+    const ha = require('../app/habridge.js').create('mqtt://127.0.0.1:' + port, { rooms: () => rooms, setRoom: async (aid, v) => got.push([aid, v]) });
+    for (let i = 0; i < 50 && !ha.info().connected; i++) await new Promise(r => setTimeout(r, 20));
+    await new Promise(r => setTimeout(r, 50)); ha.sync(); await new Promise(r => setTimeout(r, 100));
+    const cfg = sent.find(x => x[0] === 'homeassistant/climate/heizlokal_mock_2/config'); assert.ok(cfg); assert.equal(cfg[1].temperature_command_topic, 'heizlokal/mock_2/set');
+    assert.deepEqual(sent.find(x => x[0] === 'heizlokal/mock_2/state')[1], { temp: 20.5, target: 21, hum: 45, mode: 'heat', action: 'heating' });
+    deliver('heizlokal/mock_2/set', '22.5'); await new Promise(r => setTimeout(r, 100)); assert.deepEqual(got, [['mock:2', 22.5]]);
+    ha.close(); ok('Home Assistant bridge: discovery, state, setpoint from HA');
+  }
+  zb.close(); broker.close(); for (const c of clients) c.sock.destroy();
+}
+{ // web push: encryption round trip as the browser would decrypt it, VAPID signature, subscription stored
+  const pl = require('../app/push.js'); const crypto = await import('node:crypto');
+  const ua = crypto.createECDH('prime256v1'); ua.generateKeys(); const auth = crypto.randomBytes(16).toString('base64url');
+  const sub = { endpoint: 'https://push.example.com/abc', keys: { p256dh: ua.getPublicKey().toString('base64url'), auth } };
+  const body = pl.encrypt(sub, JSON.stringify({ title: 'Bad', body: 'Fenster offen' }));
+  assert.equal(JSON.parse(pl.decrypt(body, ua, auth)).body, 'Fenster offen'); ok('push message encrypted for the browser (RFC 8291)');
+  const keys = pl.vapidKeys(); const h = pl.vapidHeader(sub.endpoint, keys, 'https://heizlokal.de');
+  const [, jwt, k] = /^vapid t=([^,]+), k=(.+)$/.exec(h); const [hd, pd, sg] = jwt.split('.');
+  const pub = Buffer.from(k, 'base64url'); const key = crypto.createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: pub.subarray(1, 33).toString('base64url'), y: pub.subarray(33).toString('base64url') }, format: 'jwk' });
+  assert.ok(crypto.verify('sha256', Buffer.from(hd + '.' + pd), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(sg, 'base64url')));
+  assert.equal(JSON.parse(Buffer.from(pd, 'base64url')).aud, 'https://push.example.com'); ok('VAPID token signed (RFC 8292)');
+  const post = b => fetch(base + '/api/push', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(b) });
+  assert.equal((await post({ sub, topics: ['window', 'nonsense'] })).status, 200);
+  const g = await (await fetch(base + '/api/push?endpoint=' + encodeURIComponent(sub.endpoint), { headers: { cookie } })).json();
+  assert.equal(g.subscribed, true); assert.deepEqual(g.mine, ['window']); assert.equal(g.key.length, 87); ok('subscription with topics stored');
+  assert.equal((await post({ sub: { endpoint: 'http://evil/x', keys: sub.keys } })).status, 400); ok('non-https endpoint refused');
+  await post({ op: 'off', sub }); assert.equal(app.db.prepare('SELECT COUNT(*) n FROM push_subs').get().n, 0);
+  const w = await (await fetch(base + '/api/weekly', { headers: { cookie } })).json(); assert.ok(Array.isArray(w.rooms) && typeof w.hours === 'number'); ok('weekly report');
+}
+{ // family account: may set temperatures, may not change schedules or settings
+  const post = (u, b, c = cookie) => fetch(base + u, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: c }, body: JSON.stringify(b) });
+  assert.equal((await post('/api/users', { op: 'add', name: 'Kind', pass: 'kurz' })).status, 400);
+  assert.equal((await post('/api/users', { op: 'add', name: 'Kind', pass: 'familie123' })).status, 200);
+  r = await post('/api/login', { name: 'Kind', pass: 'familie123' }, ''); assert.equal(r.status, 200); const fc = r.headers.get('set-cookie').split(';')[0];
+  const fs2 = await (await fetch(base + '/api/state', { headers: { cookie: fc } })).json(); assert.equal(fs2.role, 'family');
+  assert.equal((await post('/api/set', { aid: 'mock:3', target: 20 }, fc)).status, 200);
+  assert.equal((await post('/api/plan', { aid: 'mock:3', work: [{ time: '00:00', temp: 18 }] }, fc)).status, 403);
+  assert.equal((await post('/api/settings', { lang: 'en' }, fc)).status, 403);
+  assert.equal((await post('/api/users', { op: 'add', name: 'X', pass: 'xxxxxxxx1' }, fc)).status, 403);
+  assert.equal((await fetch(base + '/api/users', { headers: { cookie: fc } })).status, 403); ok('family: temperatures yes, schedules/settings/users no');
+  assert.equal((await post('/api/things', { kind: 'camera', cfg: { mode: 'snapshot', url: 'http://127.0.0.1:9/x' } }, fc)).status, 403);
+  { const tj = await (await fetch(base + '/api/things', { headers: { cookie: fc } })).json(); assert.equal(tj.admin, false); assert.ok(tj.things.every(x => x.cfg === undefined)); ok('family: sees cameras, cannot add or read their settings'); }
+  const id = (await (await fetch(base + '/api/users', { headers: { cookie } })).json()).users.find(u => u.name === 'Kind').id;
+  assert.equal((await post('/api/users', { op: 'add', name: 'Voll', pass: 'familie123', full: true })).status, 200);
+  r = await post('/api/login', { name: 'Voll', pass: 'familie123' }, ''); const vc = r.headers.get('set-cookie').split(';')[0];
+  assert.equal((await post('/api/settings', { earlyStart: true }, vc)).status, 200);
+  assert.equal((await post('/api/plan', { aid: 'mock:3', work: [{ time: '00:00', temp: 18 }] }, vc)).status !== 403, true);
+  assert.equal((await post('/api/users', { op: 'add', name: 'X2', pass: 'xxxxxxxx1' }, vc)).status, 403);
+  assert.equal((await fetch(base + '/api/users', { headers: { cookie: vc } })).status, 403); ok('full family access: settings and plans yes, invitations no');
+  const vid = (await (await fetch(base + '/api/users', { headers: { cookie } })).json()).users.find(u => u.name === 'Voll').id;
+  await post('/api/users', { op: 'role', id: vid, full: false }); assert.equal((await post('/api/settings', { earlyStart: true }, vc)).status, 403); ok('switch to temperatures only');
+  await post('/api/users', { op: 'del', id: vid });
+  for (let i = 1; i <= 9; i++) assert.equal((await post('/api/users', { op: 'add', name: 'A' + i, pass: 'familie123' })).status, 200);
+  assert.equal((await post('/api/users', { op: 'add', name: 'A10', pass: 'familie123' })).status, 409); ok('max 10 family logins');
+  { await post('/api/care', { humMin: 45, humMax: 55, humMould: 50 }); const hs = await (await fetch(base + '/api/state', { headers: { cookie } })).json(); assert.deepEqual(hs.hum, { min: 45, max: 55, mould: 60 }); await post('/api/care', { humMin: 40, humMax: 60, humMould: 70 }); ok('humidity range setting'); }
+  { const dr = await (await post('/api/doctor', {})).json(); assert.ok(dr.at > 0 && Array.isArray(dr.checks) && dr.checks.some(c => c.code === 'db' && c.ok)); ok('self-check runs'); }
+  { const nr = await (await fetch(base + '/api/network', { headers: { cookie } })).json(); assert.ok(Array.isArray(nr.devices) && Array.isArray(nr.homekit)); ok('network list'); }
+  { // forgot password: code only works once, 5 tries, family password by the main user
+    const logs = []; const ol = console.log; console.log = (...a) => { logs.push(a.join(' ')); };
+    assert.equal((await post('/api/forgot', { name: 'A1' })).status, 200); console.log = ol;
+    const code = (logs.join('\n').match(/code for "A1": (\d{6})/) || [])[1]; assert.ok(code);
+    assert.equal((await post('/api/forgot/reset', { name: 'A1', code: code === '000000' ? '000001' : '000000', pass: 'neuespasswort' })).status, 400);
+    const rr = await post('/api/forgot/reset', { name: 'A1', code, pass: 'neuespasswort' }); assert.equal(rr.status, 200);
+    assert.equal((await post('/api/forgot/reset', { name: 'A1', code, pass: 'anderes12345' })).status, 400);
+    assert.equal((await post('/api/forgot', { name: 'gibtsnicht' })).status, 200);
+    const a2 = (await (await fetch(base + '/api/users', { headers: { cookie } })).json()).users.find(u => u.name === 'A2').id;
+    assert.equal((await post('/api/users', { op: 'pass', id: a2, pass: 'kurz' })).status, 400);
+    assert.equal((await post('/api/users', { op: 'pass', id: a2, pass: 'neuesfam123' })).status, 200);
+    assert.equal((await post('/api/login', { name: 'A2', pass: 'neuesfam123' }, '')).status, 200); ok('forgot password code + family password by main user');
+  }
+  await post('/api/users', { op: 'del', id }); assert.equal((await fetch(base + '/api/state', { headers: { cookie: fc } })).status, 401); ok('family member removed, session gone');
+}
+{ const ic = require('../app/ics.js');
+  const txt = 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20261224\r\nDTEND;VALUE=DATE:20261228\r\nSUMMARY:Urlaub Rumä\r\n nien\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART:20261210T090000Z\r\nDTEND:20261210T100000Z\r\nSUMMARY:Zahnarzt\r\nEND:VEVENT\r\nEND:VCALENDAR';
+  const ev = ic.parse(txt); assert.equal(ev.length, 1); assert.equal(ev[0].title, 'Urlaub Rumänien'); assert.equal(new Date(ev[0].from).getDate(), 24); ok('calendar holidays (ICS, folded lines, all-day)'); }
+{ const en = require('../app/energy.js');
+  const m = en.money({ price: 0.12, kwhYear: 10000 }, [{ aid: 'a', heatH: 30, dd: 300, savingPct: 10 }, { aid: 'b', heatH: 10, dd: 300, savingPct: 0 }]);
+  assert.equal(m.costYear, 1200); assert.equal(m.rooms[0].costYear, 900); assert.equal(m.saveYear, 90);
+  assert.ok(Math.abs(m.kwhPerHour - 10000 / (40 * 3600 / 300)) < 1e-9);
+  assert.equal(en.money({ price: 0.1, area: 100 }, [{ aid: 'a', heatH: 0, dd: 0 }]).costYear, 1300);
+  const ma = en.money({ price: 0.12, kwhYear: 7000, area: 70 }, [{ aid: 'a', heatH: 10, dd: 300, insulation: 'mid' }]); assert.equal(ma.perM2, 100); assert.equal(ma.cls, 'D'); assert.equal(ma.eurM2Month, 1);
+  assert.equal(en.money({ price: 0.1, area: 100 }, [{ aid: 'a', heatH: 0, dd: 0, insulation: 'good' }]).kwhYear, 7000);
+  assert.equal(en.money({ price: 0.3, area: 90, fuel: 'heatpump' }, [{ aid: 'a', heatH: 0, dd: 0, insulation: 'mid' }]).kwhYear, 3600);
+  assert.equal(en.energyClass(29), 'A+'); assert.equal(en.energyClass(260), 'H');
+  assert.equal(en.money(null, []), null);
+  const pr = require('../app/prices.js');
+  let ef = pr.effective({ fuel: 'oil', auto: true, kwhYear: 1000 }, null); assert.equal(ef.kwhYear, 10000); assert.ok(Math.abs(ef.price - pr.builtin().prices.oil / 10) < 1e-9); assert.equal(ef.unit, 'l');
+  ef = pr.effective({ fuel: 'gas', price: 0.2 }, { year: 2099, prices: { gas: 0.5 } }); assert.equal(ef.price, 0.2);
+  ef = pr.effective({ fuel: 'gas', auto: true }, { year: 2099, updated: '2099-01-02', prices: { gas: 0.33 } }); assert.equal(ef.price, 0.33); assert.equal(ef.std.source, 'live');
+  assert.equal(pr.clean({ prices: { gas: 99, oil: 1.1 } }).prices.gas, undefined); assert.equal(pr.clean({ prices: { gas: 'x' } }), null);
+  ok('standard prices: oil in litres, own price wins, live list, bad values rejected'); ok('money: yearly cost, saving per room, area estimate');
+  r = await fetch(base + '/api/tariff', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ fuel: 'gas', price: '0,12', kwhYear: '12000' }) }); assert.equal(r.status, 200);
+  const E = await (await fetch(base + '/api/energy', { headers: { cookie } })).json(); assert.ok(E.money && E.money.costYear > 0); assert.equal(E.tariff.price, 0.12);
+  r = await fetch(base + '/api/tariff', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ fuel: 'oil', auto: true, kwhYear: '1200', area: '80' }) }); assert.equal(r.status, 200);
+  const E2 = await (await fetch(base + '/api/energy', { headers: { cookie } })).json(); assert.equal(E2.eff.unit, 'l'); assert.equal(E2.money.kwhYear, 12000); assert.equal(E2.money.perM2, 150);
+  r = await fetch(base + '/api/tariff', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ fuel: 'gas', auto: false, price: '' }) }); assert.equal(r.status, 400);
+  const W = await (await fetch(base + '/api/weekly', { headers: { cookie } })).json(); assert.ok(W.eur && W.eur.now >= 0); ok('tariff saved, energy + weekly in euros'); }
+{ const c = await (await fetch(base + '/api/changelog')).json(); assert.equal(c.version, require('../package.json').version); assert.equal(c.entries[0].v, c.version, 'changelog has an entry for this version');
+  for (const e of c.entries) for (const l of ['de', 'en', 'ro']) assert.ok(e[l] && e[l].length, e.v + ' ' + l); ok('changelog: current version first, all 3 languages'); }
+{ const L1 = await (await fetch(base + '/api/log?lang=ro', { headers: { cookie } })).json(); const L2 = await (await fetch(base + '/api/log?lang=de', { headers: { cookie } })).json();
+  assert.ok(L1.rows.length && !L1.rows.some(r => String(r.msg).includes('\u0001'))); assert.notEqual(JSON.stringify(L1.rows.map(r => r.msg)), JSON.stringify(L2.rows.map(r => r.msg))); ok('log in the reader\'s language'); }
+{ const { roomTr } = require('../public/rooms-i18n.js');
+  assert.equal(roomTr('Sufragerie', 'de'), 'Wohnzimmer'); assert.equal(roomTr('tado Birou', 'en'), 'tado Office'); assert.equal(roomTr('Heizkörper Wand', 'ro'), 'Calorifer perete');
+  assert.equal(roomTr('Melindas Zimmer', 'ro'), 'Melindas Zimmer'); assert.equal(roomTr('Birourile', 'de'), 'Birourile'); assert.equal(roomTr('Küche', 'ro'), 'Bucatarie'); ok('room names in the reader\'s language, own names unchanged'); }
+{ // care: limits, frost floor, boost, summer, heating failure
+  const post = (u, b) => fetch(base + u, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(b) });
+  const S3 = await (await fetch(base + '/api/state', { headers: { cookie } })).json(); const rid = S3.devices.find(d => d.aid === 'mock:3').room_id;
+  assert.equal((await post('/api/limits', { room: rid, min: 18, max: 21, lock: true })).status, 200);
+  await post('/api/set', { aid: 'mock:3', target: 25 }); await app.poll(); assert.equal(app.live.zones.find(z => z.aid === 'mock:3').target, 21);
+  await post('/api/set', { aid: 'mock:3', target: 10 }); await app.poll(); assert.equal(app.live.zones.find(z => z.aid === 'mock:3').target, 18); ok('room min/max clamp manual changes');
+  app.db.prepare("UPDATE zones SET sched_on=1 WHERE aid='mock:3'").run(); app.db.prepare("DELETE FROM blocks WHERE aid='mock:3'").run(); app.db.prepare("INSERT INTO blocks VALUES ('mock:3','work',0,24),('mock:3','weekend',0,24)").run();
+  assert.equal(app.wanted('mock:3').temp, 21); ok('schedule capped by the room maximum');
+  assert.equal((await post('/api/limits', { room: rid, min: null, max: null, lock: false })).status, 200);
+  app.db.prepare("DELETE FROM blocks WHERE aid='mock:3'").run(); app.db.prepare("INSERT INTO blocks VALUES ('mock:3','work',0,5),('mock:3','weekend',0,5)").run();
+  assert.equal(app.wanted('mock:3').temp, 7); assert.equal(app.wanted('mock:3').why, 'frost'); ok('frost floor 7°');
+  const now = Date.now(); const ins = app.db.prepare("INSERT INTO samples (aid, at, temp) VALUES ('out', ?, ?)");
+  for (let i = 0; i < 12; i++) ins.run(now - i * 3600000, 20);
+  app.db.prepare("DELETE FROM blocks WHERE aid='mock:3'").run(); app.db.prepare("INSERT INTO blocks VALUES ('mock:3','work',0,21),('mock:3','weekend',0,21)").run();
+  assert.equal(app.wanted('mock:3').why, 'summer'); assert.equal(app.wanted('mock:3').temp, 7); ok('summer mode when it is warm outside');
+  app.db.prepare("DELETE FROM samples WHERE aid='out' AND at > ?").run(now - 13 * 3600000);
+  app.db.prepare("UPDATE zones SET sched_on=0 WHERE aid='mock:3'").run();
+  assert.equal((await post('/api/boost', { aid: 'mock:3', minutes: 5 })).status, 200); await app.poll();
+  assert.equal(app.live.zones.find(z => z.aid === 'mock:3').target, 25); assert.ok(app.st.boost['mock:3']);
+  app.st.boost['mock:3'].until = 0; await app.scheduleTick(); await app.poll(); assert.ok(!app.st.boost['mock:3']); assert.notEqual(app.live.zones.find(z => z.aid === 'mock:3').target, 25); ok('boost and back');
+  { const c0 = await (await fetch(base + '/api/care', { headers: { cookie } })).json(); assert.equal(c0.quietFrom, 22); assert.equal(c0.boostMin, 30);
+    assert.equal((await post('/api/care', { quietFrom: 23, quietTo: 5, boostMin: 60 })).status, 200);
+    const c1 = await (await fetch(base + '/api/care', { headers: { cookie } })).json(); assert.equal(c1.quietFrom, 23); assert.equal(c1.quietTo, 5); assert.equal(c1.boostMin, 60);
+    await post('/api/boost', { aid: 'mock:3' }); const left = (app.st.boost['mock:3'].until - Date.now()) / 60000; assert.ok(left > 58 && left <= 60, 'boost ' + left);
+    app.st.boost['mock:3'].until = 0; await app.scheduleTick(); await app.poll(); await post('/api/care', { quietFrom: 22, quietTo: 6, boostMin: 30 }); ok('night quiet hours and boost length are settings');
+    await post('/api/care', { exDay: 2, exHour: 7, weekDay: 0, weekHour: 18 }); const c2 = await (await fetch(base + '/api/care', { headers: { cookie } })).json();
+    assert.deepEqual([c2.exDay, c2.exHour, c2.weekDay, c2.weekHour], [2, 7, 0, 18]); await post('/api/care', { exDay: 4, exHour: 11, weekDay: 1, weekHour: 9 }); ok('valve exercise and weekly report: day and hour are settings'); }
+  const z = { aid: 'mock:3', temp: 17, target: 21, mode: 1 }; app.failCheck(z); app.st.fail['mock:3'].since -= 3 * 3600000; app.failCheck(z); assert.ok(app.st.fail['mock:3'].alerted); ok('heating failure detected after 2 hours');
+  { // room sensor: temperature from the thermometer, offset calibration for thermostats without an external input
+    await post('/api/sensors', { room: rid, temp: 'mock:s1', contacts: [] }); await app.poll();
+    const zz = app.live.zones.find(x => x.aid === 'mock:3'); assert.equal(zz.sensor, 'Thermometer Wohnzimmer'); assert.ok(zz.trvTemp != null);
+    const want = Math.round((zz.trvTemp - zz.temp) * 2) / 2; await app.calTick(); assert.equal(app.st.off['mock:3'] || 0, Math.abs(want) >= 0.5 ? want : 0);
+    await app.poll(); const z2 = app.live.zones.find(x => x.aid === 'mock:3'); assert.equal(z2.target, zz.target); ok('room sensor replaces the thermostat temperature, offset calibration');
+    const H = await (await fetch(base + '/api/health', { headers: { cookie } })).json(); assert.ok(H.devices.some(d => d.kind === 'sensor')); assert.ok(H.devices.some(d => d.kind === 'trv' && d.trvTemp != null)); ok('device health list');
+    await post('/api/sensors', { room: rid, temp: null, contacts: ['mock:s2'] }); await app.poll(); await app.calTick(); assert.ok(!app.st.off['mock:3']);
+    delete app.st.win['mock:3']; app.DRV.mock.sens.contactOpen = true; await app.poll(); await app.windowTick(); assert.ok(!app.st.win['mock:3']);
+    app.st.cOpen['mock:3'] -= 31000; await app.windowTick(); assert.ok(app.st.win['mock:3'] && app.st.win['mock:3'].contact);
+    app.DRV.mock.sens.contactOpen = false; await app.poll(); await app.windowTick(); assert.ok(!app.st.win['mock:3']); ok('window contact: off after 30 s, back when closed');
+    await post('/api/sensors', { room: rid, temp: null, contacts: [] });
+    const zs = { aid: 'mock:3', temp: 22.5, target: 21, mode: 1, heating: 1 }; app.stuckCheck(zs); app.st.stuck['mock:3'].since -= 2 * 3600000; app.stuckCheck(zs); assert.ok(app.st.stuck['mock:3'].alerted); delete app.st.stuck['mock:3']; ok('valve that does not close detected');
+  }
+  { const en = require('../app/energy.js');
+    const b = en.balance([{ name: 'A', rate: 1.5, learned: true, k: 0.05 }, { name: 'B', rate: 1.4, learned: true, k: 0.05 }, { name: 'C', rate: 0.3, learned: true, k: 0.08 }, { name: 'D', rate: 4, learned: true, k: 0.03 }, { name: 'E', rate: 1.5, learned: false, k: null }]);
+    assert.equal(b.ready, true); assert.equal(b.rooms[2].verdict, 'low'); assert.equal(b.rooms[3].verdict, 'high'); assert.equal(b.rooms[0].verdict, 'ok'); assert.equal(b.rooms[4].verdict, null);
+    assert.equal(en.balance([{ name: 'A', rate: 1, learned: true, k: null }]).ready, false); ok('balance check: under-/oversupplied radiators');
+    const H = await fetch(base + '/api/balance?format=html&lang=de', { headers: { cookie } }); assert.equal(H.status, 200); assert.match(await H.text(), /Abgleich-Check/); ok('installer report page');
+    app.db.prepare("UPDATE zones SET sched_on=1 WHERE aid='mock:3'").run(); app.db.prepare("DELETE FROM blocks WHERE aid='mock:3'").run(); app.db.prepare("INSERT INTO blocks VALUES ('mock:3','work',0,16),('mock:3','work',360,21),('mock:3','weekend',0,16),('mock:3','weekend',360,21)").run();
+    const h = new Date(); h.setHours(2, 0, 0, 0); assert.equal(app.wanted('mock:3', h).temp, 16);
+    await post('/api/care', { hp: true }); assert.equal(app.wanted('mock:3', h).temp, 19); assert.equal(app.wanted('mock:3', h).why, 'hp'); await post('/api/care', { hp: false });
+    { const t0 = Math.floor(h.getTime() / 1000) - 600; const S2 = [], P2 = []; for (let i = 0; i < 96; i++) { S2.push(t0 + i * 900); P2.push(i < 4 ? 20 : 100 + i); }
+      app.setS('dynPrices', { at: Date.now(), s: S2, p: P2 }); await post('/api/care', { dyn: true });
+      assert.equal(app.wanted('mock:3', h).why, 'cheap'); assert.equal(app.wanted('mock:3', h).temp, 17);
+      P2.fill(300, 0, 4); app.setS('dynPrices', { at: Date.now(), s: S2, p: P2 }); assert.equal(app.wanted('mock:3', h).why, 'dear'); assert.equal(app.wanted('mock:3', h).temp, 15);
+      await post('/api/care', { dyn: false }); assert.equal(app.wanted('mock:3', h).temp, 16); ok('dynamic tariff: +1° when cheap, -1° when dear'); }
+    app.db.prepare("UPDATE zones SET sched_on=0 WHERE aid='mock:3'").run(); ok('heat pump mode: shallow setback');
+  }
+  { const g = await (await fetch(base + '/api/geo', { headers: { cookie } })).json(); assert.ok(g.key.length >= 20);
+    assert.equal((await fetch(base + '/hook/geo?k=wrong-key-wrong-key-123&s=away')).status, 404);
+    assert.equal((await fetch(base + '/hook/geo?k=' + g.key + '&s=away')).status, 200); assert.equal(app.getS('away').by, 'geo');
+    assert.equal((await fetch(base + '/hook/geo?k=' + g.key + '&s=home')).status, 200); assert.equal(app.getS('away'), null); ok('location link: away when everyone is out, home again'); }
+  z.temp = 18; app.failCheck(z); assert.ok(!app.st.fail['mock:3'].alerted); delete app.st.fail['mock:3'];
+}
+
+{ // cameras: a fake IP camera with Digest login, a JPEG snapshot and an MJPEG stream
+  const http = await import('node:http'); const crypto = await import('node:crypto');
+  const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7), Buffer.from([0xff, 0xd9])]);
+  const md5 = x => crypto.createHash('md5').update(x).digest('hex'); let snaps = 0;
+  const cam = http.createServer((q, s) => {
+    const a = q.headers.authorization || ''; const f = k => (a.match(new RegExp(k + '="?([^",]+)"?')) || [])[1];
+    const good = /^Digest /.test(a) && f('response') === md5(`${md5('admin:cam:geheim')}:${f('nonce')}:${f('nc')}:${f('cnonce')}:auth:${md5(q.method + ':' + f('uri'))}`);
+    if (!good) { s.writeHead(401, { 'WWW-Authenticate': 'Digest realm="cam", nonce="abc123", qop="auth"' }); return s.end(); }
+    if (q.url.startsWith('/snap')) { snaps++; s.writeHead(200, { 'Content-Type': 'image/jpeg' }); return s.end(JPG); }
+    if (q.url.startsWith('/api/streams')) { s.writeHead(200, { 'Content-Type': 'application/json' }); return s.end('{"hof":{}}'); }
+    if (q.url.startsWith('/api/frame.jpeg?src=hof')) { snaps++; s.writeHead(200, { 'Content-Type': 'image/jpeg' }); return s.end(JPG); }
+    if (q.url.startsWith('/html')) { s.writeHead(200, { 'Content-Type': 'text/html' }); return s.end('<html>'); }
+    s.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=f' }); const iv = setInterval(() => s.write(Buffer.concat([Buffer.from('--f\r\nContent-Type: image/jpeg\r\n\r\n'), JPG, Buffer.from('\r\n')])), 50); s.on('close', () => clearInterval(iv));
+  });
+  await new Promise(ok2 => cam.listen(0, '127.0.0.1', ok2)); const cu = 'http://127.0.0.1:' + cam.address().port;
+  const post = b => fetch(base + '/api/things', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(b) });
+  const th = require('../app/things/index.js');
+  assert.throws(() => th.cleanCfg('camera', { mode: 'snapshot', url: 'file:///etc/passwd' }), /field:url/); assert.throws(() => th.cleanCfg('camera', { mode: 'evil', url: cu }), /field:mode/);
+  assert.equal(th.cleanCfg('camera', { mode: 'snapshot', url: cu, stream: 'x' }).stream, '', 'go2rtc-only field dropped'); ok('camera settings are checked');
+  let r = await (await post({ kind: 'camera', cfg: { mode: 'snapshot', url: cu + '/snap', user: 'admin', pass: 'falsch' }, test: true })).json(); assert.equal(r.state.ok, false); assert.equal(r.state.error, 'login');
+  r = await (await post({ kind: 'camera', cfg: { mode: 'snapshot', url: cu + '/html', user: 'admin', pass: 'geheim' }, test: true })).json(); assert.equal(r.state.error, 'not a picture');
+  r = await (await post({ kind: 'camera', name: 'Hof', cfg: { mode: 'snapshot', url: cu + '/snap', user: 'admin', pass: 'geheim' } })).json(); assert.equal(r.state.ok, true); const id = r.id; ok('camera added with Digest login, wrong password and non-image detected');
+  const list = await (await fetch(base + '/api/things', { headers: { cookie } })).json(); const c1 = list.things.find(x => x.id === id);
+  assert.equal(c1.cfg.pass, th.SECRET); assert.ok(!JSON.stringify(list).includes('geheim')); ok('camera password never sent to the browser');
+  r = await fetch(base + '/api/things/snap?id=' + id, { headers: { cookie } }); assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'image/jpeg'); assert.deepEqual(Buffer.from(await r.arrayBuffer()), JPG);
+  assert.equal((await fetch(base + '/api/things/snap?id=' + id)).status, 401); ok('still picture through the app, only when logged in');
+  const n0 = snaps; await Promise.all([1, 2, 3].map(() => fetch(base + '/api/things/snap?id=' + id, { headers: { cookie } }).then(x => x.arrayBuffer()))); assert.ok(snaps - n0 <= 1, 'cache'); ok('viewers share one camera request');
+  r = await (await post({ id, name: 'Hof', cfg: { ...c1.cfg, mode: 'mjpeg', url: cu + '/mjpeg' } })).json(); assert.equal(r.state.ok, true, JSON.stringify(r)); assert.equal(r.state.live, true); ok('edit keeps the stored password; MJPEG first frame');
+  { const ac = new AbortController(); const lr = await fetch(base + '/api/things/live?id=' + id, { headers: { cookie }, signal: ac.signal }); assert.match(lr.headers.get('content-type'), /multipart/); const rd = lr.body.getReader(); let got = 0; while (got < 600) { const { value } = await rd.read(); got += value.length; } ac.abort(); ok('live stream passes through'); }
+  { const cm = require('../app/things/camera.js'); const g = { mode: 'go2rtc', url: cu + '/', stream: 'hof', user: 'admin', pass: 'geheim' };
+    const n1 = snaps; assert.equal((await cm.check(g)).ok, true); assert.equal(snaps, n1, 'no picture taken'); await assert.rejects(cm.check({ ...g, stream: 'weg' }), /stream/);
+    assert.equal((await cm.snap(g)).type, 'image/jpeg'); ok('go2rtc: background check without waking the camera, still picture'); }
+  await post({ op: 'del', id }); assert.equal((await fetch(base + '/api/things/snap?id=' + id, { headers: { cookie } })).status, 404); ok('camera removed');
+  cam.closeAllConnections(); cam.close();
+}
+
+{ // HomeKit accessories (simulated bridge): listed, switched, wrong values refused
+  const post = b => fetch(base + '/api/things/act', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(b) });
+  const l = await (await fetch(base + '/api/things', { headers: { cookie } })).json(); assert.ok(l.hkOn); const lamp = l.hk.find(x => x.kind === 'light'); assert.ok(lamp && l.hk.some(x => x.kind === 'lock') && l.hk.some(x => x.kind === 'cover'));
+  assert.equal((await post({ id: lamp.id, prop: 'brightness', value: 30 })).status, 200);
+  assert.equal((await (await fetch(base + '/api/things', { headers: { cookie } })).json()).hk.find(x => x.id === lamp.id).values.brightness, 30);
+  assert.equal((await post({ id: lamp.id, prop: 'brightness', value: 'viel' })).status, 400);
+  assert.equal((await post({ id: lamp.id, prop: 'temp', value: 3 })).status, 400);
+  assert.equal((await post({ id: 'h:' + l.hk.find(x => x.kind === 'contact').key, prop: 'contact', value: 1 })).status, 400);
+  assert.equal((await post({ id: lamp.id, prop: 'on;rm', value: true })).status, 400); ok('HomeKit accessories: list, dim a lamp, refuse bad values and read-only sensors'); }
+{ // alarms: a water sensor goes off -> push at once to every phone (even an old subscription without the topic), not repeated
+  const pl = require('../app/push.js'); const orig = pl.send; const sent = []; pl.send = async (sub, body) => { sent.push(JSON.parse(body)); return 201; };
+  app.db.prepare('INSERT INTO push_subs (endpoint, p256dh, auth, topics, lang) VALUES (?,?,?,?,?)').run('https://push.example.com/old', 'x', 'y', '["window"]', 'de');
+  const hk = app.DRV.mock.hk; hk.push({ key: 'hk-demo/10/8', kind: 'leak', name: 'Waschküche', values: { leak: 1 }, writable: [], range: {} });
+  await app.alarmTick(); assert.equal(sent.length, 1); assert.match(sent[0].body, /Wasser erkannt: Waschküche/);
+  await app.alarmTick(); assert.equal(sent.length, 1, 'not again within 30 min'); ok('water alarm pushed to every phone, once');
+  hk.pop(); sent.length = 0;
+  const id = Number(app.db.prepare("INSERT INTO things (kind, name, cfg, state, at, sort) VALUES ('camera','Einfahrt',?,?,?,99)").run(JSON.stringify({ mode: 'snapshot', url: 'http://127.0.0.1:9/x.jpg' }), JSON.stringify({ ok: false, offSince: Date.now() - 11 * 60000 }), Date.now()).lastInsertRowid);
+  app.db.prepare("UPDATE push_subs SET topics='[\"things\"]'").run();
+  await app.thingsTick(); assert.equal(sent.length, 1); assert.match(sent[0].body, /Einfahrt ist seit 10 Minuten/); await app.thingsTick(); assert.equal(sent.length, 1); ok('camera offline 10 min -> one push');
+  app.db.prepare('DELETE FROM things WHERE id=?').run(id); app.db.prepare('DELETE FROM push_subs').run(); pl.send = orig;
+}
+{ // Shelly Gen1 + Gen2, Hue bridge, Tasmota, WLED: fake devices on the local network
+  const http = await import('node:http'); const log = [];
+  const g2 = { 'switch:0': { output: false, apower: 0 }, 'cover:0': { current_pos: 100 } }, g1 = { relays: [{ ison: true }], meters: [{ power: 41.5 }] };
+  const hueL = { 1: { name: 'Sofa', state: { on: false, bri: 127, reachable: true } }, 2: { name: 'Flur', state: { on: true, reachable: true } } }; let hueLinked = false;
+  const tas = { POWER: 'OFF' }; const wl = { on: true, bri: 255 };
+  const dev = http.createServer((q, s) => { let body = ''; q.on('data', c => body += c); q.on('end', () => {
+    const u = new URL(q.url, 'http://x'); const J = o => { s.writeHead(200, { 'Content-Type': 'application/json' }); s.end(JSON.stringify(o)); }; log.push(q.method + ' ' + q.url);
+    const [, who] = u.pathname.split('/'); const rest = u.pathname.split('/').slice(2).join('/');
+    if (who === 'g2') { if (rest === 'shelly') return J({ gen: 2 }); if (rest === 'rpc/Shelly.GetStatus') return J({ ...g2, sys: {} }); if (rest === 'rpc/Shelly.GetConfig') return J({ sys: { device: { name: 'Küche' } }, 'switch:0': { name: 'Wasserkocher' }, 'cover:0': { name: null } });
+      if (rest === 'rpc/Switch.Set') { g2['switch:0'].output = u.searchParams.get('on') === 'true'; return J({ was_on: false }); } if (rest === 'rpc/Cover.GoToPosition') { g2['cover:0'].current_pos = Number(u.searchParams.get('pos')); return J(null); } }
+    if (who === 'g1') { if (rest === 'shelly') return J({ type: 'SHSW-PM' }); if (rest === 'status') return J(g1); if (rest === 'settings') return J({ name: 'Waschmaschine', mode: 'relay', relays: [{ name: null }] });
+      if (rest === 'relay/0') { g1.relays[0].ison = u.searchParams.get('turn') === 'on'; return J({ ison: g1.relays[0].ison }); } }
+    if (who === 'hue') { if (rest === 'api' && q.method === 'POST') return J(hueLinked ? [{ success: { username: 'abcdefghijkl1234' } }] : [{ error: { type: 101, description: 'link button not pressed' } }]);
+      if (!rest.startsWith('api/abcdefghijkl1234/')) return J([{ error: { type: 1, description: 'unauthorized user' } }]); const r2 = rest.slice(21);
+      if (r2 === 'lights') return J(hueL); if (r2 === 'sensors') return J({ 5: { type: 'ZLLTemperature', name: 'Bewegungsmelder Flur', state: { temperature: 2104 } }, 6: { type: 'ZLLPresence', name: 'Bewegungsmelder Flur', state: { presence: true } } });
+      const m = /^lights\/(\d+)\/state$/.exec(r2); if (m && q.method === 'PUT') { Object.assign(hueL[m[1]].state, JSON.parse(body)); return J([{ success: {} }]); } }
+    if (who === 'tas') { const c = u.searchParams.get('cmnd'); if (u.searchParams.get('password') !== 'pw') return J({ WARNING: 'Need user=<username>&password=<password>' });
+      if (c === 'Status 0') return J({ Status: { DeviceName: 'Heizlüfter', FriendlyName: ['Heizlüfter'] }, StatusSTS: { ...tas }, StatusSNS: { ENERGY: { Power: tas.POWER === 'ON' ? 1800 : 0 }, AM2301: { Temperature: 18.2, Humidity: 61 } } });
+      const m = /^POWER (ON|OFF)$/.exec(c); if (m) { tas.POWER = m[1]; return J({ POWER: m[1] }); } }
+    if (who === 'wled') { if (rest === 'json') return J({ state: wl, info: { name: 'Regal' } }); if (rest === 'json/state' && q.method === 'POST') { Object.assign(wl, JSON.parse(body)); return J({ success: true }); } }
+    s.writeHead(404); s.end(); }); });
+  await new Promise(r => dev.listen(0, '127.0.0.1', r)); const du = 'http://127.0.0.1:' + dev.address().port;
+  const post = b => fetch(base + '/api/things', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(b) });
+  const act = b => fetch(base + '/api/things/act', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(b) });
+  const ids = [];
+  for (const [kind, cfg] of [['shelly', { url: du + '/g2' }], ['shelly', { url: du + '/g1' }], ['tasmota', { url: du + '/tas', pass: 'pw' }], ['wled', { url: du + '/wled' }]]) { const r = await (await post({ kind, cfg })).json(); assert.equal(r.state.ok, true, kind + JSON.stringify(r)); ids.push(r.id); }
+  let r = await (await post({ kind: 'hue', name: 'Hue', cfg: { url: du + '/hue' } })).json(); assert.equal(r.state.error, 'link'); assert.equal(r.id, undefined, 'nothing saved before the button');
+  hueLinked = true; r = await (await post({ kind: 'hue', name: 'Hue', cfg: { url: du + '/hue' } })).json(); assert.equal(r.state.ok, true); assert.equal(r.state.n, 4); ids.push(r.id);
+  ok('Shelly Gen1/Gen2, Tasmota (password), WLED added; Hue key only after the bridge button');
+  let l = await (await fetch(base + '/api/things', { headers: { cookie } })).json(); assert.ok(!JSON.stringify(l).includes('abcdefghijkl1234') && !JSON.stringify(l).includes('"pw"'), 'keys stay on the server');
+  const by = n => l.hk.find(x => x.name === n);
+  assert.equal(by('Wasserkocher').kind, 'outlet'); assert.equal(by('Küche').kind, 'cover'); assert.equal(by('Waschmaschine').values.power, 41.5); assert.equal(by('Sofa').values.brightness, 50);
+  assert.deepEqual(by('Flur').writable, ['on'], 'non-dimmable Hue lamp'); assert.equal(by('Heizlüfter').kind, 'outlet'); assert.ok(l.hk.some(x => x.kind === 'hum' && x.values.hum === 61)); assert.equal(by('Regal').values.brightness, 100);
+  assert.ok(l.hk.some(x => x.kind === 'motion' && x.values.motion) && l.hk.some(x => x.kind === 'temp' && x.values.temp === 21.04)); ok('every channel listed with the right kind, power, brightness and sensors');
+  for (const [n, prop, v] of [['Wasserkocher', 'on', true], ['Küche', 'targetPosition', 30], ['Waschmaschine', 'on', false], ['Sofa', 'brightness', 80], ['Heizlüfter', 'on', true], ['Regal', 'brightness', 20]]) assert.equal((await act({ id: by(n).id, prop, value: v })).status, 200, n);
+  assert.equal(g2['switch:0'].output, true); assert.equal(g2['cover:0'].current_pos, 30); assert.equal(g1.relays[0].ison, false); assert.equal(hueL[1].state.bri, 203); assert.equal(hueL[1].state.on, true); assert.equal(tas.POWER, 'ON'); assert.equal(wl.bri, 51);
+  assert.equal((await act({ id: by('Bewegungsmelder Flur').id, prop: 'on', value: true })).status, 400); assert.equal((await act({ id: `d:${ids[0]}:switch:0/../x`, prop: 'on', value: true })).status, 404);
+  assert.equal((await act({ id: by('Regal').id, prop: 'on', value: 'ja' })).status, 400); ok('switched, dimmed and moved on the real device APIs; sensors and odd ids refused');
+  dev.close(); dev.closeAllConnections();
+  l = await (await fetch(base + '/api/things', { headers: { cookie } })).json(); assert.ok(l.hk.filter(x => x.kind === 'error').length >= 5); ok('a device that is offline shows as a message, the page still loads');
+  for (const id of ids) await post({ op: 'del', id });
+}
+{ // FRITZ!Box with FRITZ!DECT 301 thermostats and a DECT 200 plug (PBKDF2 login like FRITZ!OS 7.5x)
+  const http = await import('node:http'); const crypto = await import('node:crypto'); const cmds = [];
+  const dev = { '09995 0123456': { name: 'Bad', tsoll: 44, tist: 41, komfort: 44, absenk: 34, next: 34, c: 205 }, '09995 0654321': { name: 'Küche FRITZ', tsoll: 253, tist: 38, komfort: 42, absenk: 32, next: 42, c: 190 } };
+  let plug = true; const SID = '9f1a2b3c4d5e6f70';
+  const xml = () => '<devicelist version="1">' + Object.entries(dev).map(([ain, d]) => `<device identifier="${ain}" id="1" functionbitmask="320" fwversion="05.16" manufacturer="AVM" productname="FRITZ!DECT 301"><present>1</present><txbusy>0</txbusy><name>${d.name}</name><battery>80</battery><batterylow>0</batterylow><temperature><celsius>${d.c}</celsius><offset>0</offset></temperature><hkr><tist>${d.tist}</tist><tsoll>${d.tsoll}</tsoll><absenk>${d.absenk}</absenk><komfort>${d.komfort}</komfort><lock>0</lock><devicelock>0</devicelock><errorcode>0</errorcode><windowopenactiv>0</windowopenactiv><boostactive>0</boostactive><batterylow>0</batterylow><battery>80</battery><nextchange><endperiod>1700000000</endperiod><tchange>${d.next}</tchange></nextchange></hkr></device>`).join('')
+    + `<device identifier="11657 0272633" id="17" functionbitmask="35712" fwversion="04.25" manufacturer="AVM" productname="FRITZ!DECT 200"><present>1</present><name>Waschmaschine &amp; Trockner</name><switch><state>${plug ? 1 : 0}</state><mode>manuell</mode><lock>0</lock><devicelock>0</devicelock></switch><powermeter><voltage>230000</voltage><power>512000</power><energy>1234</energy></powermeter><temperature><celsius>215</celsius><offset>0</offset></temperature></device></devicelist>`;
+  const box = http.createServer((q, s) => { let body = ''; q.on('data', c => body += c); q.on('end', () => {
+    const u = new URL(q.url, 'http://x'); s.writeHead(200, { 'Content-Type': 'text/xml' });
+    if (u.pathname === '/login_sid.lua') {
+      if (q.method === 'POST') { const f = new URLSearchParams(body); const h1 = crypto.pbkdf2Sync('Geheim!1', Buffer.from('A1B2', 'hex'), 1000, 32, 'sha256'); const want = 'C3D4$' + crypto.pbkdf2Sync(h1, Buffer.from('C3D4', 'hex'), 500, 32, 'sha256').toString('hex');
+        const ok2 = f.get('response') === want && f.get('username') === 'fritz1234'; return s.end(`<SessionInfo><SID>${ok2 ? SID : '0000000000000000'}</SID><Challenge>2$1000$A1B2$500$C3D4</Challenge><BlockTime>0</BlockTime><Rights>${ok2 ? '<Name>HomeAuto</Name><Access>2</Access>' : ''}</Rights></SessionInfo>`); }
+      return s.end('<SessionInfo><SID>0000000000000000</SID><Challenge>2$1000$A1B2$500$C3D4</Challenge><BlockTime>0</BlockTime><Rights></Rights><Users><User last="1">fritz1234</User></Users></SessionInfo>');
+    }
+    if (u.pathname === '/webservices/homeautoswitch.lua') {
+      if (u.searchParams.get('sid') !== SID) { s.writeHead(403); return s.end(); }
+      const c = u.searchParams.get('switchcmd'); const ain = u.searchParams.get('ain'); cmds.push(c + ' ' + (ain || '') + ' ' + (u.searchParams.get('param') || ''));
+      if (c === 'getdevicelistinfos') return s.end(xml());
+      if (c === 'sethkrtsoll') { dev[ain].tsoll = Number(u.searchParams.get('param')); return s.end(u.searchParams.get('param') + '\n'); }
+      if (c === 'setswitchon' || c === 'setswitchoff') { plug = c === 'setswitchon'; return s.end(plug ? '1\n' : '0\n'); }
+    }
+    s.end('');
+  }); });
+  await new Promise(r => box.listen(0, '127.0.0.1', r)); const bu = 'http://127.0.0.1:' + box.address().port;
+  const post = (u, b) => fetch(base + u, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(b) });
+  let r = await post('/api/fritz', { url: bu, user: '', pass: 'falsch' }); assert.equal(r.status, 400); assert.equal((await r.json()).error, 'login');
+  r = await post('/api/fritz', { url: 'file:///etc', pass: 'x' }); assert.equal(r.status, 400);
+  r = await (await post('/api/fritz', { url: bu, user: '', pass: 'Geheim!1' })).json(); assert.equal(r.thermostats, 2); assert.equal(r.plugs, 1);
+  const g = await (await fetch(base + '/api/fritz', { headers: { cookie } })).json(); assert.equal(g.on, true); assert.ok(!JSON.stringify(g).includes('Geheim')); ok('FRITZ!Box: PBKDF2 login, last user taken, wrong password refused, password stays on the server');
+  const st = await (await fetch(base + '/api/state', { headers: { cookie } })).json(); const all = JSON.stringify(st);
+  assert.ok(all.includes('fritz:099950123456') && all.includes('Küche FRITZ'), 'thermostats in the house');
+  const { DRV } = require('../app/server.js'); const z = (await DRV.fritz.status()).zones; const bad = z.find(x => x.aid === '099950123456'), ku = z.find(x => x.name === 'Küche FRITZ');
+  assert.equal(bad.target, 22); assert.equal(bad.temp, 20.5); assert.equal(bad.heating, 1); assert.equal(bad.mode, 3); assert.equal(ku.mode, 0); assert.equal(ku.target, null);
+  await DRV.fritz.set('099950123456', 19.5, 1); assert.equal(dev['09995 0123456'].tsoll, 39);
+  await DRV.fritz.set('099950123456', null, 0); assert.equal(dev['09995 0123456'].tsoll, 253);
+  await DRV.fritz.set('099950654321', null, 3); assert.equal(dev['09995 0654321'].tsoll, 32, 'resume = temperature of the current period');
+  await DRV.fritz.set('099950123456', 40, 1); assert.equal(dev['09995 0123456'].tsoll, 56, 'clamped to 28 °C'); ok('FRITZ!DECT: temperature, off, back to schedule, limits');
+  const l = await (await fetch(base + '/api/things', { headers: { cookie } })).json(); const pl = l.hk.find(x => x.id === 'f:116570272633');
+  assert.equal(pl.name, 'Waschmaschine & Trockner'); assert.equal(pl.values.power, 512); assert.equal(pl.values.on, true);
+  assert.equal((await post('/api/things/act', { id: pl.id, prop: 'on', value: false })).status, 200); assert.equal(plug, false);
+  assert.equal((await post('/api/things/act', { id: 'f:1165&switchcmd=x', prop: 'on', value: true })).status, 400); ok('FRITZ!DECT 200 plug: listed with power, switched, odd ids refused');
+  assert.equal((await post('/api/fritz', { off: true })).status, 200); assert.ok(!DRV.fritz); box.close(); box.closeAllConnections(); ok('FRITZ!Box disconnected');
+}
+{ // HEAT_VIA: a second server in read-only mode passes manual changes to the controller that owns the heating
+  const http = await import('node:http'); const { spawn } = await import('node:child_process'); const got = [];
+  const ctl = http.createServer((q, s) => { let b = ''; q.on('data', c => b += c); q.on('end', () => { const jb = b ? JSON.parse(b) : {}; s.writeHead(200, { 'Content-Type': 'application/json' }); if (q.method === 'GET' && /^\/(house|events)$/.test(q.url)) return s.end('{}'); if (q.url === '/things') return s.end(JSON.stringify({ things: [{ id: 'purifier', kind: 'purifier', name: 'L', on: false }] })); if (q.url === '/things/act') { got.push({ act: jb }); return s.end('{"ok":true}'); } if (q.url === '/check') return s.end(JSON.stringify({ role: jb.pass === 'alteparola' ? 'owner' : jb.pass === 'familie99' ? 'family' : null })); got.push(jb); s.end('{"ok":true}'); }); });
+  await new Promise(r => ctl.listen(0, '127.0.0.1', r));
+  const d2 = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-via-'));
+  const ch = spawn(process.execPath, ['app/server.js'], { env: { ...process.env, DATA: d2, PORT: String(41000 + Math.floor(Math.random() * 2000)), HOST: '127.0.0.1', READONLY: '1', HEAT_VIA: 'http://127.0.0.1:' + ctl.address().port + '/internal/heat', LEGACY_LOGIN: 'http://127.0.0.1:' + ctl.address().port + '/check', CASA_URL: 'http://127.0.0.1:' + ctl.address().port + '/' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const port = await new Promise((ok2, bad) => { let o = ''; ch.stdout.on('data', c => { o += c; const m = o.match(/on 127\.0\.0\.1:(\d+)/); if (m) ok2(m[1]); }); setTimeout(() => bad(new Error('no start ' + o)), 15000); });
+  const b2 = 'http://127.0.0.1:' + port; const j = (u, b, c) => fetch(b2 + u, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(c ? { cookie: c } : {}) }, body: JSON.stringify(b) });
+  const rr = await j('/api/register', { name: 'Ana', pass: 'parola1234' }); const c2 = rr.headers.get('set-cookie').split(';')[0];
+  await new Promise(r => setTimeout(r, 2500));
+  const st2 = await (await fetch(b2 + '/api/state', { headers: { cookie: c2 } })).json(); assert.equal(st2.readonly, false); assert.equal(st2.via, true);
+  const aid = st2.zones[0].zones ? st2.zones[0].zones[0].aid : st2.zones[0].aid;
+  assert.equal((await j('/api/set', { aid, target: 21.5 }, c2)).status, 200); assert.equal(got[0].action, 'set'); assert.equal(got[0].temp, 21.5); assert.equal(got[0].who, 'Ana'); assert.ok(got[0].room);
+  assert.equal((await j('/api/resume', { aid }, c2)).status, 200); assert.equal(got[1].action, 'auto');
+  assert.equal((await j('/api/setup/unpair', {}, c2)).status, 409); ok('read-only with HEAT_VIA: manual changes go to the owning controller, nothing else writes');
+  { const tl = await (await fetch(b2 + '/api/things', { headers: { cookie: c2 } })).json(); assert.equal(tl.ext[0].id, 'c:purifier');
+    assert.equal((await j('/api/things/act', { id: 'c:purifier', on: true, evil: 'x' }, c2)).status, 200); assert.deepEqual(got.at(-1).act, { id: 'purifier', on: true });
+    assert.equal((await j('/api/things/act', { id: 'purifier', on: true }, c2)).status, 400); ok('house engine devices listed and switched through the app'); }
+  assert.equal((await j('/api/login', { name: ' ANA ', pass: 'parola1234' })).status, 200); ok('login name without case and spaces');
+  assert.equal((await j('/api/login', { name: 'egal', pass: 'alteparola' })).status, 200);
+  assert.equal((await j('/api/login', { name: 'egal', pass: 'gresit-gresit' })).status, 401);
+  assert.equal((await j('/api/login', { name: '', pass: 'familie99' })).status, 200); ok('previous panel passwords log in (owner and family)');
+  ch.kill(); ctl.close(); fs.rmSync(d2, { recursive: true, force: true });
+}
+{ // default since 0.33: free for everyone, every function, no licence banner
+  const { spawn } = await import('node:child_process'); const d3 = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-free-')); const port = 43000 + Math.floor(Math.random() * 2000);
+  const env = { ...process.env, DATA: d3, PORT: String(port), HOST: '127.0.0.1' }; delete env.LAN_LISTEN;
+  const ch3 = spawn(process.execPath, ['app/server.js'], { env, stdio: 'ignore' }); const b3 = 'http://127.0.0.1:' + port;
+  for (let i = 0; i < 50; i++) { try { await fetch(b3 + '/api/hello'); break; } catch { await new Promise(r => setTimeout(r, 100)); } }
+  const rr = await fetch(b3 + '/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'f', pass: 'longenough1' }) }); const c3 = rr.headers.get('set-cookie').split(';')[0];
+  const s3 = await (await fetch(b3 + '/api/state', { headers: { cookie: c3 } })).json(); assert.equal(s3.license.open, true); assert.equal(s3.license.licensed, true); assert.equal(s3.gifts, false);
+  assert.equal((await fetch(b3 + '/api/presence', { headers: { cookie: c3 } })).status, 200);
+  ch3.kill(); fs.rmSync(d3, { recursive: true, force: true }); ok('free by default: all functions, no licence');
+}
+{ // FRITZ!DECT 350 contact, DECT 500 bulb; Shelly door/window, flood, Plus Smoke; Valetudo robot vacuum
+  const http = await import('node:http');
+  const fz = require('../app/drivers/fritz.js');
+  const d = fz.parse('<devicelist><device identifier="12345 6789" functionbitmask="8208" productname="FRITZ!DECT 350"><present>1</present><name>Terrassentür</name><battery>90</battery><alert><state>1</state></alert></device>'
+    + '<device identifier="13077 0012345-1" functionbitmask="237572" productname="FRITZ!DECT 500"><present>1</present><name>Esstisch</name><simpleonoff><state>1</state></simpleonoff><levelcontrol><level>128</level><levelpercentage>50</levelpercentage></levelcontrol></device>'
+    + '<device identifier="11324 0000001-1" functionbitmask="8208"><present>1</present><name>Keller Wasser</name><etsiunitinfo><etsideviceid>406</etsideviceid><unittype>518</unittype></etsiunitinfo><alert><state>0</state></alert></device></devicelist>');
+  assert.deepEqual(d[0].alert, { on: true, kind: 'contact' }); assert.equal(d[0].batt, 90); assert.deepEqual(d[1].light, { on: true, level: 50 }); assert.equal(d[2].alert.kind, 'leak');
+  const { shelly, valetudo } = require('../app/things/local.js'); let vac = 'docked'; const puts = [];
+  const srv = http.createServer((q, s) => { let body = ''; q.on('data', c => body += c); q.on('end', () => { s.setHeader('Content-Type', 'application/json');
+    if (q.url === '/shelly') return s.end(JSON.stringify({ type: 'SHDW-2' }));
+    if (q.url === '/status') return s.end(JSON.stringify({ sensor: { state: 'open', is_valid: true }, bat: { value: 18 }, tmp: { tC: 21 }, lux: { value: 40 } }));
+    if (q.url === '/settings') return s.end(JSON.stringify({ name: 'Balkontür' }));
+    if (q.url === '/api/v2/robot') return s.end(JSON.stringify({ manufacturer: 'Roborock', modelName: 'S5', implementation: 'RoborockS5ValetudoRobot' }));
+    if (q.url === '/api/v2/robot/state/attributes') return s.end(JSON.stringify([{ __class: 'StatusStateAttribute', value: vac }, { __class: 'BatteryStateAttribute', level: 87 }]));
+    if (q.url === '/api/v2/robot/capabilities/BasicControlCapability' && q.method === 'PUT') { puts.push(JSON.parse(body).action); vac = 'cleaning'; return s.end('"OK"'); }
+    s.statusCode = 404; s.end('{}'); }); });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r)); const su = 'http://127.0.0.1:' + srv.address().port;
+  const sh = await shelly.items({ url: su }); const dw = sh.find(x => x.kind === 'contact'); assert.equal(dw.values.contact, 1); assert.equal(dw.values.battery, 18); assert.equal(dw.name, 'Balkontür');
+  let v = await valetudo.items({ url: su }); assert.equal(v[0].kind, 'vacuum'); assert.equal(v[0].name, 'Roborock S5'); assert.equal(v[0].values.status, 'docked'); assert.equal(v[0].values.on, false); assert.equal(v[0].values.battery, 87);
+  await valetudo.act({ url: su }, 'robot', 'clean', 1); await valetudo.act({ url: su }, 'robot', 'dock', 1); await valetudo.act({ url: su }, 'robot', 'clean', 0); assert.deepEqual(puts, ['start', 'home', 'pause']);
+  v = await valetudo.items({ url: su }); assert.equal(v[0].values.on, true); await assert.rejects(valetudo.act({ url: su }, 'robot', 'on', true));
+  srv.close(); ok('devices: FRITZ contact/bulb/water, Shelly door/window, Valetudo vacuum start/pause/dock');
+  const { itemsOf } = require('../app/drivers/matter.js');
+  const it = itemsOf({ node_id: 7, available: true, attributes: { '0/40/1': 'IKEA', '0/40/3': 'TRADFRI', '0/40/5': 'Stehlampe', '1/29/0': [{ '0': 257, '1': 1 }], '1/6/0': true, '1/8/0': 127,
+    '2/29/0': [{ '0': 21, '1': 1 }], '2/69/0': false, '3/29/0': [{ '0': 118, '1': 1 }], '3/92/1': 1, '3/92/2': 0, '4/29/0': [{ '0': 116, '1': 1 }], '4/97/4': 66, '4/47/12': 180, '5/29/0': [{ '0': 0x10A, '1': 1 }], '5/6/0': false, '6/29/0': [{ '0': 0x11, '1': 1 }] } });
+  const mk = k => it.find(x => x.kind === k);
+  assert.equal(it.length, 5, 'power source endpoint without a known type is skipped'); assert.equal(mk('light').values.brightness, 50); assert.deepEqual(mk('light').writable, ['on', 'brightness']); assert.equal(mk('light').name, 'Stehlampe');
+  assert.equal(mk('contact').values.contact, 1); assert.equal(mk('smoke').values.smoke, true); assert.equal(mk('vacuum').values.status, 'docked'); assert.equal(mk('vacuum').values.battery, 90); assert.equal(mk('outlet').values.on, false); assert.equal(mk('outlet').key, '7/5');
+  ok('matter: lights, contacts, smoke alarms, vacuums, plugs read from node attributes (any brand)');
+}
+{ // hosted on our server: customer addresses must not reach our own network
+  const ng = require('../app/netguard.js');
+  for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.178.34', '172.20.0.1', '100.64.0.1', '169.254.1.1', '::1', 'fd7a:115c:a1e0::1', 'fe80::1', '::ffff:127.0.0.1']) assert.equal(ng.privateIp(ip), true, ip);
+  for (const ip of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111']) assert.equal(ng.privateIp(ip), false, ip);
+  await ng.assertPublic('http://127.0.0.1:3093/');   // not hosted: allowed (devices at home ARE private)
+  process.env.HOSTED = '1';
+  try {
+    for (const u of ['http://127.0.0.1:3093/', 'http://localhost/', 'http://fritz.box/', 'http://[::1]/', 'http://192.168.178.1/', 'http://x.local/']) await assert.rejects(ng.assertPublic(u), /address/, u);
+    await ng.assertPublic('https://93.184.215.14/');
+    const { req } = require('../app/things/http.js'); await assert.rejects(req('http://127.0.0.1:1/'), /address/);
+    const th = require('../app/things/index.js'); assert.deepEqual(th.kinds().map(k => k.kind).sort(), ['camera', 'shellycloud']);
+  } finally { delete process.env.HOSTED; }
+  ok('hosted: private, loopback and home-network addresses refused, only internet device kinds offered');
+}
+app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
+{ // house engine (CASA_URL + HEAT_VIA): its plan drives the rooms and is edited through Home; proposals keep the house rule
+  const http = await import('node:http'); const { spawn } = await import('node:child_process'); const posted = [];
+  let plan = { Wohnzimmer: { work: [['00:00', 22], ['07:30', 21], ['14:45', 22]], weekend: [['00:00', 22]], custom: false } };
+  const eng = http.createServer((q, s) => { let b = ''; q.on('data', c => b += c); q.on('end', () => {
+    s.writeHead(200, { 'Content-Type': 'application/json' });
+    if (q.method === 'GET' && q.url === '/house') return s.end(JSON.stringify({ plan, local: true, night: { temp: 21, rest: 22, bedroom: 'Schlafzimmer' }, minTemp: 21, rooms: plan ? Object.fromEntries(Object.keys(plan).map(k => [k, { want: 22, why: 'program', next: { at: Date.now() + 3600000, target: 21 }, override: null }])) : {} }));
+    if (q.method === 'GET' && q.url === '/events') return s.end(JSON.stringify({ events: [{ at: Date.now(), kind: 'auto', text: 'Comanda din Heizlokal: purifier {"on":true}' }] }));
+    if (q.url === '/things') return s.end('{"things":[]}');
+    posted.push({ url: q.url, body: b ? JSON.parse(b) : {} }); s.end('{"ok":true}'); }); });
+  await new Promise(r => eng.listen(0, '127.0.0.1', r));
+  const d4 = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-house-'));
+  const ch4 = spawn(process.execPath, ['app/server.js'], { env: { ...process.env, DATA: d4, PORT: String(43100 + Math.floor(Math.random() * 1500)), HOST: '127.0.0.1', READONLY: '1', HEAT_VIA: 'http://127.0.0.1:' + eng.address().port + '/heat', CASA_URL: 'http://127.0.0.1:' + eng.address().port }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const port = await new Promise((ok2, bad) => { let o = ''; ch4.stdout.on('data', c => { o += c; const m = o.match(/on 127\.0\.0\.1:(\d+)/); if (m) ok2(m[1]); }); setTimeout(() => bad(new Error('no start ' + o)), 15000); });
+  const b4 = 'http://127.0.0.1:' + port; const j = (u, b, c) => fetch(b4 + u, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(c ? { cookie: c } : {}) }, body: JSON.stringify(b) });
+  const c4 = (await j('/api/register', { name: 'Ana', pass: 'parola1234' })).headers.get('set-cookie').split(';')[0];
+  await new Promise(r => setTimeout(r, 1500));
+  const g = async u => (await fetch(b4 + u, { headers: { cookie: c4 } })).json();
+  const st4 = await g('/api/state'); const z0 = st4.zones.find(z => z.name === 'Wohnzimmer'), z1 = z0;
+  const other = st4.zones.find(z => z.name !== 'Wohnzimmer'); assert.ok(!other.house); assert.equal((await j('/api/plan', { aid: other.aid, work: [], weekend: [] }, c4)).status, 404);   // a room the house plan does not know: nothing to edit
+  assert.equal(z1.house, true); assert.equal(z1.sched, true); assert.equal(z1.plan.temp, 22); assert.equal(z1.plan.next.temp, 21);
+  const p4 = await g('/api/plan?aid=' + encodeURIComponent(z0.aid)); assert.deepEqual(p4.work, [{ min: 0, temp: 22 }, { min: 450, temp: 21 }, { min: 885, temp: 22 }]); assert.equal(p4.house.night.rest, 22);
+  assert.equal((await j('/api/plan', { aid: z0.aid, work: [{ time: '00:00', temp: 21.5 }, { time: '06:00', temp: 22 }], weekend: [{ time: '00:00', temp: 22 }] }, c4)).status, 200);
+  const pp = posted.find(x => x.url === '/house/plan'); assert.equal(pp.body.room, z0.name); assert.deepEqual(pp.body.work, [['00:00', 21.5], ['06:00', 22]]); assert.equal(pp.body.who, 'Ana');
+  assert.equal((await j('/api/house/night', { temp: 30, rest: 22 }, c4)).status, 400); assert.equal((await j('/api/house/night', { temp: 21, rest: 22 }, c4)).status, 200);
+  assert.deepEqual(posted.filter(x => x.url === '/house/night').pop().body, { temp: 21, rest: 22 });
+  const en = await g('/api/energy'); const er = en.rooms.find(r => r.aid === z0.aid); assert.equal(er.sched, true);
+  assert.ok([...er.eco.work, ...er.eco.weekend].every(b => b.temp >= 21), 'proposal never below the away minimum ' + JSON.stringify(er.eco));
+  assert.ok(er.eco.work.filter(b => b.min < 360).every(b => b.temp >= 22), 'night blocks keep the other-rooms night temperature ' + JSON.stringify(er.eco.work));
+  assert.ok(!(er.tips || []).some(t => t.code === 'noSetback'));
+  const lg = await g('/api/log'); assert.ok(lg.rows.some(r => r.msg === 'Din Home: purificator'));
+  ch4.kill(); eng.close(); fs.rmSync(d4, { recursive: true, force: true });
+  ok('house engine: rooms follow its plan, Program edits it, night temperatures, proposals keep the house rule, its journal in Log');
+}
+console.log('ALL OK', n); process.exit(0);

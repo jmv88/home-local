@@ -1,0 +1,66 @@
+# Home
+
+Local heating and smart-home control that runs in your own house. Your own room schedules, open-window
+detection, presence, savings plan and statistics, without a cloud account and without a subscription.
+
+- **Heating:** radiator thermostats over HomeKit (for example tado, Netatmo, ecobee, Eve) or Zigbee
+  radiator thermostats without a vendor bridge (USB stick + zigbee2mqtt).
+- **Devices:** Matter (any brand with the Matter logo), Shelly, Tasmota, WLED, Philips Hue, FRITZ!Box and
+  FRITZ!DECT, cameras (snapshot URL or go2rtc).
+- **Everything local:** the app talks to the devices on your home network. It keeps working when the
+  internet is down.
+- **Languages:** German, English, Romanian.
+
+## Install
+
+With Docker (Raspberry Pi, Linux PC, NAS). Home needs host networking to find HomeKit devices and phones
+on the home network:
+
+```sh
+docker compose up -d
+```
+
+Then open `http://<this-machine>:3099` and create the first account.
+
+Optional extras in `docker-compose.yml`: Matter (`--profile matter`) and Zigbee (`--profile zigbee`, see
+`docs/zigbee.md`).
+
+Without Docker: Node.js 22.5 or newer and Python 3 with `aiohomekit`:
+
+```sh
+pip3 install "aiohomekit>=3.2,<5"
+HK_DATA=./data/homekit HK_PORT=3098 python3 hk/hk_server.py &
+npm start
+```
+
+## Configuration
+
+Everything is set in the app. A few environment variables for special setups:
+
+| Variable | Meaning |
+|---|---|
+| `PORT` | web port, default 3099 |
+| `DATA` | data folder (database, HomeKit pairings) |
+| `LAN_LISTEN` | second address on the home network, e.g. `192.168.1.20:3098` |
+| `CLOUD=off` | hide the optional remote-access portal |
+| `UPDATE_URL=off`, `PRICES_URL=off` | no update check, no dynamic power prices |
+
+## Tests
+
+```sh
+npm test
+```
+
+## Remote access (optional)
+
+Home runs fully without it. If you want to use Home on the go without opening a port in your router,
+the app can link to the free portal at home.jurma.site (Settings > Remote access). You can also run
+Home behind your own VPN or reverse proxy instead.
+
+## Licence
+
+GNU Affero General Public License v3.0 or later, see `LICENSE`. If you run a modified version as a
+service for other people, you have to offer them its source code.
+
+Home is an independent project. It is not affiliated with or endorsed by tado GmbH, Apple, Netatmo,
+ecobee, Eve, Signify, AVM or any other maker named here; their names only say which devices work with it.

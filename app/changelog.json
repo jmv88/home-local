@@ -1,0 +1,1221 @@
+[
+ {
+  "v": "0.47.1",
+  "date": "2026-12-11",
+  "de": [
+   "Der Quellcode von Home ist offen (AGPL-3.0); der alte Lizenzschlüssel und die Testphase sind entfernt"
+  ],
+  "en": [
+   "Home's source code is open (AGPL-3.0); the old licence key and trial are removed"
+  ],
+  "ro": [
+   "Codul sursa al Home e deschis (AGPL-3.0); cheia de licenta veche si perioada de proba au fost scoase"
+  ]
+ },
+ {
+  "v": "0.47.0",
+  "date": "2026-12-10",
+  "de": [
+   "Echo spricht nur noch Deutsch: Ansagen (Müll, Spülmaschine, Fenster, Wetter) auf Deutsch, Texte ohne deutsche Fassung bleiben still",
+   "Guten-Morgen-Ansage auf dem Echo: Wetter, Müllabfuhr, Temperatur im Haus, Spülmaschine - Uhrzeit für Arbeitstage und Wochenende",
+   "Auf dem Heimweg vorheizen: ein iPhone-Kurzbefehl (Einstellungen > Standort) meldet den Heimweg, die Räume werden warm",
+   "Fernseher vergessen: aus, wenn niemand zu Hause ist",
+   "Kamera: Bewegung im Hof nur melden, wenn niemand zu Hause ist (Push mit Link)",
+   "Amtliche Wetterwarnungen des DWD (kostenlos über Bright Sky), auf Wunsch auch auf dem Echo",
+   "Alles einstellbar unter Zeitplan > Automatisch im Haus",
+   "Behoben: die Überschrift 'Hilfe und Unterstützung' zeigte 'Haus'"
+  ],
+  "en": [
+   "Echo speaks German only: announcements (waste, dishwasher, windows, weather) in German, texts without a German version stay silent",
+   "Good-morning briefing on the Echo: weather, waste collection, house temperature, dishwasher - times for workdays and weekend",
+   "Preheat on the way home: an iPhone Shortcut (Settings > Location) reports the way home, the rooms warm up",
+   "TV forgotten on: off when nobody is home",
+   "Camera: motion in the yard reported only when nobody is home (push with link)",
+   "Official DWD weather warnings (free via Bright Sky), optionally on the Echo too",
+   "All adjustable under Schedule > Automatic in the house",
+   "Fixed: the 'Help and support' heading showed 'House'"
+  ],
+  "ro": [
+   "Echo vorbeste doar in germana: anunturile (gunoi, masina de vase, geamuri, vreme) in germana, textele fara varianta germana nu se mai spun",
+   "Briefing de dimineata pe Echo: vremea, gunoiul, temperatura din casa, masina de vase - ora pentru zile lucratoare si weekend",
+   "Incalzire cand vii spre casa: o scurtatura pe iPhone (Setari > Locatie) anunta drumul spre casa, camerele se incalzesc",
+   "Televizor uitat pornit: oprit cand nu e nimeni acasa",
+   "Camera: miscarea din curte anuntata doar cand nu e nimeni acasa (push cu link)",
+   "Avertizari meteo oficiale DWD (gratuit prin Bright Sky), la alegere si pe Echo",
+   "Totul se regleaza in Program > Automat in casa",
+   "Reparat: titlul 'Ajutor si sustinere' arata 'Casa'"
+  ]
+ },
+ {
+  "v": "0.46.1",
+  "date": "2026-12-10",
+  "de": [
+   "Geräte im Haus: automatische Regeln direkt in Home - PC jede Nacht schlafen legen oder an Arbeitstagen einschalten, Fernseher zu einer Uhrzeit oder mit Timer ausschalten, Gäste-WLAN nach Stunden selbst aus",
+   "Gute Nacht schaltet auf Wunsch die Fernseher aus und sagt, wenn noch ein Fenster offen ist; beim Gehen Hinweis auf offene Fenster (Zeitplan > Nachts)"
+  ],
+  "en": [
+   "House devices: automatic rules right in Home - put a PC to sleep every night or switch it on on workdays, switch TVs off at a time or with a timer, guest Wi-Fi off by itself after hours",
+   "Good night can switch the TVs off and tells if a window is still open; leaving warns about open windows (Schedule > At night)"
+  ],
+  "ro": [
+   "Aparatele casei: reguli automate direct in Home - PC in somn in fiecare noapte sau pornit in zilele de lucru, televizor oprit la o ora sau cu temporizator, Wi-Fi oaspeti oprit singur dupa cateva ore",
+   "Noapte buna poate opri televizoarele si spune daca e inca geam deschis; la plecare avertizare pentru geamuri deschise (Program > Noaptea)"
+  ]
+ },
+ {
+  "v": "0.46.0",
+  "date": "2026-12-10",
+  "de": [
+   "Haus direkt in Home: Szenen (Angekommen, Ich gehe, Gute Nacht), Echo-Ansage, Computer, Fernseher, Drucker, Router mit Gäste-WLAN und Server auf der Geräte-Seite",
+   "Zeitplan: zeigt und ändert den echten Plan des Hauses; Nachttemperaturen (Schlafzimmer und übrige Räume) einstellbar",
+   "Verlauf: auch die Einträge des Hauses (Heizung, Szenen, Geräte, Netzwerk)",
+   "Räume zeigen den Hausplan (nächste Änderung) statt 'tado-Zeitplan'",
+   "Energiepreise Deutschland aktualisiert (10.12.2026)",
+   "Alte Hausseite nur noch für erweiterte Einstellungen"
+  ],
+  "en": [
+   "House right in Home: scenes (arrived, leaving, good night), Echo announcement, computers, TVs, printer, router with guest Wi-Fi and server on the Devices page",
+   "Schedule: shows and edits the real house plan; night temperatures (bedroom and other rooms) adjustable",
+   "Log: also the house entries (heating, scenes, devices, network)",
+   "Rooms show the house plan (next change) instead of 'tado schedule'",
+   "German energy prices updated (10 Dec 2026)",
+   "Old house page only for advanced settings"
+  ],
+  "ro": [
+   "Casa direct in Home: scene (Am venit, Plec, Noapte buna), mesaj pe Echo, calculatoare, televizoare, imprimanta, router cu Wi-Fi oaspeti si server in pagina Aparate",
+   "Program: arata si schimba programul real al casei; temperaturile de noapte (dormitor si celelalte camere) se pot regla",
+   "Jurnal: si intrarile casei (incalzire, scene, aparate, retea)",
+   "Camerele arata programul casei (urmatoarea schimbare) in loc de 'program tado'",
+   "Preturile energiei din Germania actualizate (10.12.2026)",
+   "Pagina veche a casei doar pentru setari avansate"
+  ]
+ },
+ {
+  "v": "0.45.6",
+  "date": "2026-12-10",
+  "de": [
+   "Kleine Korrekturen: Wochenkosten ohne Vorwoche zeigen kein 0,00 EUR mehr, Wochengrafik am Computer nicht mehr riesig, Liste der gekoppelten HomeKit-Geräte funktioniert auch mit älteren HomeKit-Diensten, Impressum-Links im Konto nur einmal"
+  ],
+  "en": [
+   "Small fixes: weekly cost without a previous week no longer shows 0.00 EUR, weekly chart no longer huge on computers, list of paired HomeKit devices works with older HomeKit services, legal links on the account page shown once"
+  ],
+  "ro": [
+   "Mici corecturi: costul saptamanii fara saptamana trecuta nu mai arata 0,00 EUR, graficul saptamanii nu mai e urias pe calculator, lista aparatelor HomeKit asociate merge si cu servicii HomeKit mai vechi, linkurile Impressum in cont apar o singura data"
+  ]
+ },
+ {
+  "v": "0.45.5",
+  "date": "2026-12-10",
+  "de": [
+   "Luftreiniger: wählbar, ab welcher Luft Auto einschaltet (mäßig oder schlecht)"
+  ],
+  "en": [
+   "Air purifier: choose at which air Auto switches on (moderate or bad)"
+  ],
+  "ro": [
+   "Purificator: alegi de la ce aer porneste Auto (moderat sau rau)"
+  ]
+ },
+ {
+  "v": "0.45.4",
+  "date": "2026-12-10",
+  "de": [
+   "Spülmaschine: Halbe Beladung, IntensivZone und VarioSpeed Plus beim Start, Programm stoppen, Fortschritt in Prozent, Hinweis bei wenig Salz oder Klarspüler"
+  ],
+  "en": [
+   "Dishwasher: half load, IntensiveZone and VarioSpeed Plus at start, stop programme, progress in percent, note when salt or rinse aid is low"
+  ],
+  "ro": [
+   "Masina de vase: jumatate de incarcatura, IntensivZone si VarioSpeed Plus la pornire, oprire program, progres in procente, aviz cand sarea sau agentul de clatire sunt pe terminate"
+  ]
+ },
+ {
+  "v": "0.45.3",
+  "date": "2026-12-10",
+  "de": [
+   "Luftreiniger: Aus | Auto | An. Auto schaltet nach der Luftqualität ein und aus"
+  ],
+  "en": [
+   "Air purifier: Off | Auto | On. Auto switches by air quality"
+  ],
+  "ro": [
+   "Purificator: Oprit | Auto | Pornit. Auto porneste si opreste dupa calitatea aerului"
+  ]
+ },
+ {
+  "v": "0.45.2",
+  "date": "2026-12-10",
+  "de": [
+   "Einrichtungsassistent: beim ersten Start ein paar kurze Fragen (Sprache, Geräte, wo Home läuft, nur WLAN oder auch unterwegs); Home richtet sich danach",
+   "„Dein Einrichtungsplan“ unter Geräte: jedes angegebene Gerät mit dem passenden Knopf"
+  ],
+  "en": [
+   "Setup assistant: a few short questions on first start (language, devices, where Home runs, Wi-Fi only or also on the go); Home adapts to the answers",
+   "\"Your setup plan\" under Devices: each device you named with the right button"
+  ],
+  "ro": [
+   "Asistent de configurare: la prima pornire cateva intrebari scurte (limba, aparate, unde ruleaza Home, doar Wi-Fi sau si de afara); Home se regleaza dupa raspunsuri",
+   "„Planul tau” la Aparate: fiecare aparat ales cu butonul potrivit"
+  ]
+ },
+ {
+  "v": "0.44.2",
+  "date": "2026-12-10",
+  "de": [
+   "Einstellungen: aufklappbare Zeilen mit richtigem Rand",
+   "Häkchen sitzen wieder neben ihrem Text",
+   "Sparen: sehr kleine Werte als „< 0,1“ statt „0,0“"
+  ],
+  "en": [
+   "Settings: fold-out rows with proper margins",
+   "Checkboxes sit next to their text again",
+   "Savings: very small values as \"< 0.1\" instead of \"0.0\""
+  ],
+  "ro": [
+   "Setari: randurile pliabile au margine corecta",
+   "Casutele de bifat stau iar langa textul lor",
+   "Economie: valorile foarte mici apar „< 0,1” in loc de „0,0”"
+  ]
+ },
+ {
+  "v": "0.44.1",
+  "date": "2026-12-10",
+  "de": [
+   "Home Helfer: Home mit einem Kommando im eigenen Haus installieren (Raspberry Pi, Linux-PC, NAS), damit es die Geräte im WLAN sieht"
+  ],
+  "en": [
+   "Home Helper: install Home in your own house with one command (Raspberry Pi, Linux PC, NAS) so it sees the devices on the Wi-Fi"
+  ],
+  "ro": [
+   "Home Helfer: instalezi Home in casa ta cu o singura comanda (Raspberry Pi, PC Linux, NAS), ca sa vada aparatele din Wi-Fi"
+  ]
+ },
+ {
+  "v": "0.44.0",
+  "date": "2026-12-10",
+  "de": [
+   "Geräte: großer Knopf ganz oben „Mit dem WLAN verbinden: Geräte im Haus suchen“ zeigt alles im Heimnetz, steuerbare Geräte mit „Hinzufügen“"
+  ],
+  "en": [
+   "Devices: big button at the top \"Connect to the Wi-Fi: find devices in the house\" shows everything on the home network, controllable devices with \"Add\""
+  ],
+  "ro": [
+   "Dispozitive: buton mare sus „Conecteaza la Wi-Fi: cauta aparatele din casa” arata tot din reteaua de acasa, aparatele care se pot comanda cu „Adauga”"
+  ]
+ },
+ {
+  "v": "0.43.3",
+  "date": "2026-12-10",
+  "de": [
+   "Geräte: großer Knopf ganz oben „Gerät scannen und hinzufügen“ öffnet direkt die Kamera"
+  ],
+  "en": [
+   "Devices: big button at the top \"Scan and add a device\" opens the camera directly"
+  ],
+  "ro": [
+   "Dispozitive: buton mare sus „Scaneaza si adauga un aparat” deschide direct camera"
+  ]
+ },
+ {
+  "v": "0.43.2",
+  "date": "2026-12-10",
+  "de": [
+   "Untere Leiste auf dem Handy liegt jetzt bündig am Bildschirmrand, beim Scrollen ist darunter nichts mehr zu sehen"
+  ],
+  "en": [
+   "On phones the bottom bar now sits flush on the screen edge; nothing shows beneath it while scrolling"
+  ],
+  "ro": [
+   "Pe telefon bara de jos sta acum lipita de marginea ecranului; la scroll nu se mai vede nimic sub ea"
+  ]
+ },
+ {
+  "v": "0.43.0",
+  "date": "2026-12-10",
+  "de": [
+   "Ein Knopf für jede Marke: Geräte > Gerät per QR-Code oder Code hinzufügen. Home erkennt HomeKit- und Matter-Codes selbst und startet die Kopplung; bei unbekannten Codes zeigt es, wie das Gerät trotzdem hineinkommt"
+  ],
+  "en": [
+   "One button for every brand: Devices > Add a device by QR code or code. Home recognises HomeKit and Matter codes and starts pairing; for unknown codes it shows how the device still gets in"
+  ],
+  "ro": [
+   "Un singur buton pentru orice marca: Dispozitive > Adauga aparat prin cod QR sau cod. Home recunoaste singur codurile HomeKit si Matter si porneste asocierea; la coduri necunoscute arata cum intra totusi aparatul"
+  ]
+ },
+ {
+  "v": "0.42.1",
+  "date": "2026-12-10",
+  "de": [
+   "Home ohne Installation: Menü unten auch auf dem Startbildschirm"
+  ],
+  "en": [
+   "Home without installation: bottom menu also on the start screen"
+  ],
+  "ro": [
+   "Home fara instalare: meniul de jos si pe ecranul de start"
+  ]
+ },
+ {
+  "v": "0.42.0",
+  "date": "2026-12-10",
+  "de": [
+   "Home ohne Installation: im Portal mit einem Tipp starten, Home läuft dann auf unserem Server und steuert die FRITZ!Box über MyFRITZ!, Shelly-Geräte über die Shelly Cloud und Kameras mit Internetadresse",
+   "Shelly Cloud: alle Shelly-Geräte des Kontos von überall"
+  ],
+  "en": [
+   "Home without installation: start it with one tap in the portal; Home then runs on our server and controls the FRITZ!Box via MyFRITZ!, Shelly devices via Shelly Cloud and cameras with an internet address",
+   "Shelly Cloud: every Shelly device of the account from anywhere"
+  ],
+  "ro": [
+   "Home fara instalare: il pornesti cu o atingere in portal; Home ruleaza apoi pe serverul nostru si controleaza FRITZ!Box prin MyFRITZ!, aparatele Shelly prin Shelly Cloud si camerele cu adresa de internet",
+   "Shelly Cloud: toate aparatele Shelly din cont, de oriunde"
+  ]
+ },
+ {
+  "v": "0.41.0",
+  "date": "2026-12-10",
+  "de": [
+   "Fernzugriff ohne Code: unter Einstellungen > Fernzugriff einfach mit E-Mail und Passwort des Kontos anmelden; der Code aus dem Portal ist nur noch eine Ausweichmöglichkeit",
+   "Matter-Kopplung läuft im Hintergrund, auch von unterwegs"
+  ],
+  "en": [
+   "Remote access without a code: just sign in with the account e-mail and password under Settings > Remote access; the portal code is only a fallback now",
+   "Matter pairing runs in the background, also when away"
+  ],
+  "ro": [
+   "Acces de la distanta fara cod: la Setari > Acces de la distanta te loghezi cu emailul si parola contului; codul din portal ramane doar ca rezerva",
+   "Asocierea Matter merge in fundal, si cand esti plecat"
+  ]
+ },
+ {
+  "v": "0.40.0",
+  "date": "2026-12-10",
+  "de": [
+   "Matter: jedes Gerät mit Matter-Logo, egal welche Marke (Lampen, Steckdosen, Kontakte, Rauchmelder, Bewegungsmelder, Schlösser, Rollläden, Saugroboter). Unter Geräte > Matter-Gerät verbinden mit dem Code vom Gerät oder dem Kopplungscode aus Apple Home, Google Home oder Alexa"
+  ],
+  "en": [
+   "Matter: every device with the Matter logo, whatever the brand (lights, plugs, contacts, smoke alarms, motion sensors, locks, blinds, robot vacuums). Devices > Connect a Matter device, with the code from the device or the pairing code from Apple Home, Google Home or Alexa"
+  ],
+  "ro": [
+   "Matter: orice aparat cu logo Matter, indiferent de marca (becuri, prize, contacte, detectoare de fum, senzori de miscare, incuietori, jaluzele, aspiratoare robot). Dispozitive > Conecteaza un aparat Matter, cu codul de pe aparat sau codul de asociere din Apple Home, Google Home sau Alexa"
+  ]
+ },
+ {
+  "v": "0.39.0",
+  "date": "2026-12-10",
+  "de": [
+   "Mehr Geräte unter Geräte: Zigbee-Lampen, -Steckdosen, -Tür/Fensterkontakte, -Rauch-, Wasser- und Bewegungsmelder (jede Marke, die zigbee2mqtt kennt)",
+   "FRITZ!DECT 350 Tür/Fensterkontakt und FRITZ!DECT 500 Lampe",
+   "Shelly Door/Window, Flood und Plus Smoke",
+   "Saugroboter mit Valetudo: Status, Akku, Saugen, Pause, zur Station",
+   "Sensoren mit schwacher Batterie werden angezeigt"
+  ],
+  "en": [
+   "More devices under Devices: Zigbee lights, plugs, door/window contacts, smoke, water and motion sensors (every brand zigbee2mqtt knows)",
+   "FRITZ!DECT 350 door/window contact and FRITZ!DECT 500 bulb",
+   "Shelly Door/Window, Flood and Plus Smoke",
+   "Robot vacuums with Valetudo: status, battery, clean, pause, back to dock",
+   "Sensors with a low battery are shown"
+  ],
+  "ro": [
+   "Mai multe aparate la Dispozitive: becuri, prize, contacte usa/geam, detectoare de fum, apa si miscare Zigbee (orice marca cunoscuta de zigbee2mqtt)",
+   "Contact usa/geam FRITZ!DECT 350 si bec FRITZ!DECT 500",
+   "Shelly Door/Window, Flood si Plus Smoke",
+   "Aspirator robot cu Valetudo: stare, baterie, aspira, pauza, la statie",
+   "Senzorii cu baterie slaba sunt aratati"
+  ]
+ },
+ {
+  "v": "0.38.1",
+  "date": "2026-12-10",
+  "de": [
+   "Raumnamen werden jetzt auch im Abgleich-Check, Zustand, Sensoren, Pflege und Zeitplan in der eingestellten Sprache angezeigt"
+  ],
+  "en": [
+   "Room names now also shown in your language in the balance check, health, sensors, care and schedule"
+  ],
+  "ro": [
+   "Numele camerelor apar acum in limba aleasa si in Abgleich-Check, stare, senzori, ingrijire si program"
+  ]
+ },
+ {
+  "v": "0.38.0",
+  "date": "2026-12-10",
+  "de": [
+   "Luftfeuchte im Detail: auf die Luftfeuchte tippen, jeder Raum mit Bewertung, Taupunkt, Schimmelgefahr, ob Lüften gerade hilft, Tipps; empfohlener Bereich einstellbar"
+  ],
+  "en": [
+   "Humidity in detail: tap the humidity, each room with rating, dew point, mould risk, whether airing helps now, tips; recommended range adjustable"
+  ],
+  "ro": [
+   "Umiditate in detaliu: atingi umiditatea, fiecare camera cu evaluare, punct de roua, risc de mucegai, daca aerisirea ajuta acum, sfaturi; intervalul recomandat se poate seta"
+  ]
+ },
+ {
+  "v": "0.37.1",
+  "date": "2026-12-10",
+  "de": [
+   "Impressum und Datenschutz unter Einstellungen > Hilfe und Unterstützung und im Konto"
+  ],
+  "en": [
+   "Legal notice and privacy policy under Settings > Help and support and in the account"
+  ],
+  "ro": [
+   "Impressum si Datenschutz la Setari > Ajutor si sustinere si in cont"
+  ]
+ },
+ {
+  "v": "0.37.0",
+  "date": "2026-12-10",
+  "de": [
+   "Neu: Selbstdiagnose unter Einstellungen. Home prüft alle 5 Minuten Heizung, Thermostate, Geräte, Fernzugriff, Datenbank und Speicher, repariert selbst (neu verbinden, neue WLAN-Adresse eines Geräts finden) und meldet bleibende Probleme als Ticket an den Support"
+  ],
+  "en": [
+   "New: Self-check under Settings. Every 5 minutes Home checks heating, thermostats, devices, remote access, database and storage, repairs by itself (reconnect, find a device's new Wi-Fi address) and reports lasting problems to support as a ticket"
+  ],
+  "ro": [
+   "Nou: Autodiagnoza la Setari. La fiecare 5 minute Home verifica incalzirea, termostatele, aparatele, accesul de la distanta, baza de date si spatiul, repara singur (reconectare, gaseste noua adresa Wi-Fi a unui aparat) si trimite problemele care raman ca tichet la suport"
+  ]
+ },
+ {
+  "v": "0.36.1",
+  "date": "2026-12-10",
+  "de": [
+   "Für den Betreiber des Portals: Administration und Support direkt unter Einstellungen > Hilfe und Unterstützung"
+  ],
+  "en": [
+   "For the portal operator: administration and support right under Settings > Help and support"
+  ],
+  "ro": [
+   "Pentru administratorul portalului: Administrare si Suport direct la Setari > Ajutor si sustinere"
+  ]
+ },
+ {
+  "v": "0.36.0",
+  "date": "2026-12-10",
+  "de": [
+   "Neu unter Geräte: Geräte im WLAN, alles im Heimnetz mit Art und Hersteller; Shelly, Tasmota, WLED, Hue und HomeKit mit einem Tipp hinzufügen, Namen ändern"
+  ],
+  "en": [
+   "New under Devices: Devices on the Wi-Fi, everything on the home network with type and maker; add Shelly, Tasmota, WLED, Hue and HomeKit with one tap, rename"
+  ],
+  "ro": [
+   "Nou la Aparate: Aparate din Wi-Fi, tot ce e in reteaua de acasa cu tip si producator; adaugi Shelly, Tasmota, WLED, Hue si HomeKit cu o atingere, redenumesti"
+  ]
+ },
+ {
+  "v": "0.35.2",
+  "date": "2026-12-10",
+  "de": [
+   "Eigener Support-Chat von Home auf home.jurma.site (Einstellungen > Hilfe und Unterstützung), mit kostenlosem Home-Konto"
+  ],
+  "en": [
+   "Home's own support chat at home.jurma.site (Settings > Help and support), with a free Home account"
+  ],
+  "ro": [
+   "Chat de suport propriu Home pe home.jurma.site (Setari > Ajutor si sustinere), cu cont Home gratuit"
+  ]
+ },
+ {
+  "v": "0.35.1",
+  "date": "2026-12-10",
+  "de": [
+   "Fernzugriff über home.jurma.site ist offen: kostenloses Konto, Zuhause mit Code verbinden, Familie per E-Mail einladen"
+  ],
+  "en": [
+   "Remote access through home.jurma.site is open: free account, link the home with a code, invite family by e-mail"
+  ],
+  "ro": [
+   "Accesul de la distanta prin home.jurma.site e deschis: cont gratuit, legi casa cu un cod, inviti familia pe email"
+  ]
+ },
+ {
+  "v": "0.35.0",
+  "date": "2026-12-10",
+  "de": [
+   "Fernzugriff über home.jurma.site vorbereitet: Zuhause mit einem Code aus dem Portal verbinden, ohne Portfreigabe im Router (Einstellungen > Fernzugriff)"
+  ],
+  "en": [
+   "Remote access through home.jurma.site prepared: link the home with a code from the portal, no port opening in the router (Settings > Remote access)"
+  ],
+  "ro": [
+   "Pregatit accesul de la distanta prin home.jurma.site: legi casa cu un cod din portal, fara porturi deschise in router (Setari > Acces de la distanta)"
+  ]
+ },
+ {
+  "v": "0.34.0",
+  "date": "2026-12-10",
+  "de": [
+   "Passwort vergessen: Code als Mitteilung aufs Handy (oder im Protokoll des Rechners)",
+   "Familie: der Hauptnutzer kann das Passwort eines Mitglieds neu setzen"
+  ],
+  "en": [
+   "Forgot password: code as a notification on the phone (or in the computer's log)",
+   "Family: the main user can set a new password for a member"
+  ],
+  "ro": [
+   "Am uitat parola: codul vine ca notificare pe telefon (sau in jurnalul calculatorului)",
+   "Familie: contul principal poate pune o parola noua unui membru"
+  ]
+ },
+ {
+  "v": "0.33.1",
+  "date": "2026-12-10",
+  "de": [
+   "Hilfe und Unterstützung: der Support-Chat ist da (kostenloses Konto bei jurma.site)"
+  ],
+  "en": [
+   "Help and support: the support chat is live (free account at jurma.site)"
+  ],
+  "ro": [
+   "Ajutor si sustinere: chatul de suport functioneaza (cont gratuit pe jurma.site)"
+  ]
+ },
+ {
+  "v": "0.33.0",
+  "date": "2026-12-10",
+  "de": [
+   "Home ist jetzt kostenlos: alle Funktionen für alle, keine Testphase und keine Lizenz mehr",
+   "Bis zu 10 weitere Personen mit eigenem Login (vorher 3)",
+   "Neu unter Einstellungen: Hilfe und Unterstützung, mit Anleitung, Support-Chat und freiwilliger Unterstützung (die Links erscheinen, sobald sie eingerichtet sind)"
+  ],
+  "en": [
+   "Home is now free: every function for everyone, no trial and no licence any more",
+   "Up to 10 more people with their own login (was 3)",
+   "New in Settings: Help and support, with the guide, the support chat and a voluntary support (the links appear once they are set up)"
+  ],
+  "ro": [
+   "Home e acum gratuit: toate functiile pentru toti, fara perioada de proba si fara licenta",
+   "Pana la 10 persoane in plus cu login propriu (inainte 3)",
+   "Nou in Setari: Ajutor si sustinere, cu ghidul, chatul de suport si sustinerea voluntara (linkurile apar cand sunt configurate)"
+  ]
+ },
+ {
+  "v": "0.32.1",
+  "date": "2026-12-10",
+  "de": [
+   "Ventile im Sommer bewegen und Wochenbericht: Tag und Uhrzeit sind jetzt wählbar (Einstellungen > Frostschutz und Sommer), statt fest Donnerstag 11 Uhr und Montag 9 Uhr"
+  ],
+  "en": [
+   "Summer valve exercise and weekly report: day and hour can now be chosen (Settings > Frost protection and summer) instead of fixed Thursday 11 am and Monday 9 am"
+  ],
+  "ro": [
+   "Miscarea ventilelor vara si raportul saptamanal: ziua si ora se aleg acum (Setari > Anti-inghet si vara), nu mai sunt fixe joi la 11 si luni la 9"
+  ]
+ },
+ {
+  "v": "0.32.0",
+  "date": "2026-12-10",
+  "de": [
+   "Neue Einstellung \"Melden, wenn ein Raum schnell auskühlt\" (Einstellungen > Allgemein): z. B. Badtür nach dem Duschen offen. Nur eine Nachricht, wählbar ab 0,5°, 0,8° oder 1° in 15 Minuten, oder aus",
+   "Nachtruhe-Zeiten und Boost-Dauer sind jetzt Einstellungen (Frostschutz und Sommer), statt fest 22-6 Uhr und 30 Minuten",
+   "Anleitung: 10 neue Kapitel (Boost und Grenzen, Raumthermometer, Frostschutz/Sommer/Wärmepumpe/dynamischer Tarif, Gerätezustand, Abgleich-Check, Standort, Home Assistant, Kalender, ohne Internet, Lizenz)"
+  ],
+  "en": [
+   "New setting \"Tell me when a room cools fast\" (Settings > General): e.g. bathroom door open after the shower. Only a message, from 0.5°, 0.8° or 1° in 15 minutes, or off",
+   "Night quiet hours and boost length are now settings (Frost protection and summer) instead of fixed 10 pm-6 am and 30 minutes",
+   "Guide: 10 new chapters (boost and limits, room thermometer, frost/summer/heat pump/dynamic tariff, device health, balance check, location, Home Assistant, calendar, without internet, licence)"
+  ],
+  "ro": [
+   "Setare noua \"Anunta cand o camera se raceste repede\" (Setari > General): de ex. usa de la baie deschisa dupa dus. Doar un mesaj, de la 0,5°, 0,8° sau 1° in 15 minute, sau oprit",
+   "Orele de liniste noaptea si durata boost-ului sunt acum setari (Anti-inghet si vara), nu mai sunt fixe 22-6 si 30 de minute",
+   "Ghid: 10 capitole noi (boost si limite, termometru de camera, anti-inghet/vara/pompa de caldura/tarif dinamic, starea dispozitivelor, echilibrare, locatie, Home Assistant, calendar, fara internet, licenta)"
+  ]
+ },
+ {
+  "v": "0.31.1",
+  "date": "2026-12-10",
+  "de": [
+   "Ohne Internet: im Heim-WLAN öffnet sich die App trotzdem, für jedes Konto. Fällt das Internet aus, erscheint ein Knopf \"Home im Heim-WLAN öffnen\", man ist dort automatisch angemeldet",
+   "Unter Optionen > Ohne Internet steht die Adresse im Heim-WLAN, auch als zweites Symbol für den Startbildschirm"
+  ],
+  "en": [
+   "Without internet: on the home Wi-Fi the app still opens, for every account. If the internet goes down, a button \"Open Home on the home Wi-Fi\" appears and you are signed in there automatically",
+   "Settings > Without internet shows the home Wi-Fi address, also as a second icon for the home screen"
+  ],
+  "ro": [
+   "Fara internet: pe Wi-Fi-ul de acasa aplicatia se deschide oricum, pentru orice cont. Cand pica internetul apare butonul \"Deschide Home pe Wi-Fi-ul de acasa\" si esti logat acolo automat",
+   "In Setari > Fara internet e adresa de pe Wi-Fi-ul de acasa, si ca a doua iconita pe ecranul principal"
+  ]
+ },
+ {
+  "v": "0.30.3",
+  "date": "2026-12-10",
+  "de": [
+   "Neue Symbole in der Leiste unten, alle im selben Stil",
+   "Updates kommen leise: kein Fenster und kein Hinweis mehr, die Neuigkeiten stehen nur unter Optionen > Neuigkeiten"
+  ],
+  "en": [
+   "New icons in the bottom bar, all in the same style",
+   "Updates arrive quietly: no pop-up or banner any more, what changed is only under Settings > What's new"
+  ],
+  "ro": [
+   "Iconite noi in bara de jos, toate in acelasi stil",
+   "Actualizarile vin in liniste: fara fereastra sau anunt, noutatile sunt doar in Setari > Noutati"
+  ]
+ },
+ {
+  "v": "0.30.1",
+  "date": "2026-12-10",
+  "de": [
+   "Die Sprache gehört zum Konto: jedes Handy und die App auf dem Startbildschirm zeigen dieselbe Sprache",
+   "Luftreiniger, Spülmaschine und Alexa-Lampen heißen in der gewählten Sprache"
+  ],
+  "en": [
+   "The language belongs to the account: every phone and the home-screen app show the same language",
+   "Air purifier, dishwasher and Alexa lights are named in the chosen language"
+  ],
+  "ro": [
+   "Limba tine de cont: fiecare telefon si aplicatia de pe ecran arata aceeasi limba",
+   "Purificatorul, masina de vase si becurile Alexa au nume in limba aleasa"
+  ]
+ },
+ {
+  "v": "0.30.0",
+  "date": "2026-12-10",
+  "de": [
+   "Geräte: neuer Bereich Haus mit Netzwerk, PCs, Fernsehern, Drucker, Szenen, Müllkalender, Alexa und Automatik (früheres Hauspanel, jetzt in Home)"
+  ],
+  "en": [
+   "Devices: new House section with network, PCs, TVs, printer, scenes, waste calendar, Alexa and automation (the former house panel, now inside Home)"
+  ],
+  "ro": [
+   "Dispozitive: sectiunea noua Casa cu retea, PC-uri, televizoare, imprimanta, scene, calendarul de gunoi, Alexa si automatizari (vechiul panou, acum in Home)"
+  ]
+ },
+ {
+  "v": "0.29.3",
+  "date": "2026-12-10",
+  "de": [
+   "Die App heißt wieder Home, mit dem Haus-Symbol auf dem Startbildschirm"
+  ],
+  "en": [
+   "The app is called Home again, with the house icon on the home screen"
+  ],
+  "ro": [
+   "Aplicatia se numeste din nou Home, cu iconita casa pe ecranul telefonului"
+  ]
+ },
+ {
+  "v": "0.29.0",
+  "date": "2026-12-09",
+  "de": [
+   "Wasser-, Rauch- und CO-Alarme der verbundenen Sensoren sofort aufs Handy (immer)",
+   "Neues Benachrichtigungs-Thema: Kameras und Geräte nicht erreichbar (nach 10 Minuten)",
+   "Anleitung: Geräte, FRITZ!DECT, Benachrichtigungen, Familie, Android"
+  ],
+  "en": [
+   "Water, smoke and CO alarms of connected sensors pushed to the phone at once (always)",
+   "New notification topic: cameras and devices not reachable (after 10 minutes)",
+   "Guide: devices, FRITZ!DECT, notifications, family, Android"
+  ],
+  "ro": [
+   "Alarmele de apa, fum si CO de la senzorii conectati vin imediat pe telefon (intotdeauna)",
+   "Tema noua de notificari: camere si aparate fara legatura (dupa 10 minute)",
+   "Ghid: dispozitive, FRITZ!DECT, notificari, familie, Android"
+  ]
+ },
+ {
+  "v": "0.28.1",
+  "date": "2026-12-09",
+  "de": [
+   "Niemand zu Hause: senkt jetzt auch Räume mit Hersteller-Plan ab und stellt sie danach zurück"
+  ],
+  "en": [
+   "Nobody home: now also lowers rooms on the manufacturer plan and restores them afterwards"
+  ],
+  "ro": [
+   "Nimeni acasa: coboara acum si camerele pe programul producatorului si le readuce dupa"
+  ]
+ },
+ {
+  "v": "0.28.0",
+  "date": "2026-12-09",
+  "de": [
+   "FRITZ!DECT-Thermostate (301, 302, Comet DECT) über die FRITZ!Box: Temperatur, Aus, zurück zum Zeitplan",
+   "FRITZ!DECT-Steckdosen (200/210) unter Geräte, mit Stromverbrauch"
+  ],
+  "en": [
+   "FRITZ!DECT thermostats (301, 302, Comet DECT) through the FRITZ!Box: temperature, off, back to schedule",
+   "FRITZ!DECT plugs (200/210) under Devices, with power use"
+  ],
+  "ro": [
+   "Termostate FRITZ!DECT (301, 302, Comet DECT) prin FRITZ!Box: temperatura, oprit, inapoi la program",
+   "Prize FRITZ!DECT (200/210) la Dispozitive, cu consum de curent"
+  ]
+ },
+ {
+  "v": "0.27.0",
+  "date": "2026-12-09",
+  "de": [
+   "Geräte: beliebig viele HomeKit-Geräte und Bridges verbinden (Lampen, Steckdosen, Luftreiniger, Sensoren, Rollläden, Schlösser), mit Code oder QR",
+   "Geräte: Shelly (Gen1 und Plus/Pro), Philips Hue Bridge, Tasmota und WLED direkt im Heimnetz, mit Stromverbrauch",
+   "Ein ausgefallenes Gerät bremst die anderen nicht mehr aus"
+  ],
+  "en": [
+   "Devices: connect any number of HomeKit devices and bridges (lights, plugs, purifiers, sensors, blinds, locks), by code or QR",
+   "Devices: Shelly (Gen1 and Plus/Pro), Philips Hue Bridge, Tasmota and WLED directly on the home network, with power use",
+   "A device that is offline no longer slows down the others"
+  ],
+  "ro": [
+   "Dispozitive: oricate aparate si bridge-uri HomeKit (becuri, prize, purificatoare, senzori, jaluzele, incuietori), cu cod sau QR",
+   "Dispozitive: Shelly (Gen1 si Plus/Pro), Philips Hue Bridge, Tasmota si WLED direct in reteaua de acasa, cu consum de curent",
+   "Un aparat cazut nu le mai incetineste pe celelalte"
+  ]
+ },
+ {
+  "v": "0.26.2",
+  "date": "2026-12-09",
+  "de": [
+   "Kamera einrichten: klare Meldung bei falschem go2rtc-Stream-Namen"
+  ],
+  "en": [
+   "Camera setup: clear message for a wrong go2rtc stream name"
+  ],
+  "ro": [
+   "Adaugare camera: mesaj clar cand numele stream-ului go2rtc e gresit"
+  ]
+ },
+ {
+  "v": "0.26.1",
+  "date": "2026-12-09",
+  "de": [
+   "Geräte (z. B. Kameras) lassen sich jetzt auch ohne verbundenes Thermostat einrichten"
+  ],
+  "en": [
+   "Devices (e.g. cameras) can now be set up without a connected thermostat"
+  ],
+  "ro": [
+   "Dispozitivele (de ex. camerele) se pot adauga acum si fara termostat conectat"
+  ]
+ },
+ {
+  "v": "0.26.0",
+  "date": "2026-12-09",
+  "de": [
+   "Startseite: Wetterkarte mit gezeichneten Symbolen (Sonne, Wolken, Regen, Schnee, Nebel, Gewitter; nachts der Mond in seiner echten Phase), gefühlte Temperatur, Tiefst-/Höchstwert, Sonnenauf- und -untergang",
+   "Ganzes Haus: Durchschnittstemperatur und Luftfeuchte auf einen Blick"
+  ],
+  "en": [
+   "Home page: weather card with drawn icons (sun, clouds, rain, snow, fog, thunder; at night the moon in its real phase), feels-like, low/high, sunrise and sunset",
+   "Whole home: average temperature and humidity at a glance"
+  ],
+  "ro": [
+   "Prima pagina: vremea cu iconite desenate (soare, nori, ploaie, zapada, ceata, furtuna; noaptea luna in faza ei reala), temperatura resimtita, minima/maxima, rasarit si apus",
+   "Toata casa: temperatura si umiditatea medie dintr-o privire"
+  ]
+ },
+ {
+  "v": "0.25.1",
+  "date": "2026-12-09",
+  "de": [
+   "Geräte: kleinere Korrekturen"
+  ],
+  "en": [
+   "Devices: small fixes"
+  ],
+  "ro": [
+   "Dispozitive: mici corecturi"
+  ]
+ },
+ {
+  "v": "0.25.0",
+  "date": "2026-12-09",
+  "de": [
+   "Geräte: Licht (an/aus, Helligkeit, alle an/aus), Luftreiniger (an/aus, Stufe, Luftqualität, Filter) und Geschirrspüler (Status, Restzeit, Programm starten, auch zeitversetzt)"
+  ],
+  "en": [
+   "Devices: lights (on/off, brightness, all on/off), air purifier (on/off, speed, air quality, filter) and dishwasher (status, time left, start a program, also delayed)"
+  ],
+  "ro": [
+   "Dispozitive: lumini (aprins/stins, intensitate, toate), purificator (pornit/oprit, treapta, calitatea aerului, filtru) si masina de spalat vase (stare, timp ramas, pornire program, si cu intarziere)"
+  ]
+ },
+ {
+  "v": "0.24.1",
+  "date": "2026-12-09",
+  "de": [
+   "Anmelden: Groß-/Kleinschreibung beim Namen egal"
+  ],
+  "en": [
+   "Sign in: upper/lower case in the name no longer matters"
+  ],
+  "ro": [
+   "Logare: numele merge cu litere mari sau mici"
+  ]
+ },
+ {
+  "v": "0.24.0",
+  "date": "2026-12-09",
+  "de": [
+   "Zusammenarbeit mit einer bestehenden Heizungssteuerung: Temperatur-Änderungen werden an sie weitergegeben"
+  ],
+  "en": [
+   "Works alongside an existing heating controller: temperature changes are passed on to it"
+  ],
+  "ro": [
+   "Lucreaza impreuna cu un control de incalzire existent: schimbarile de temperatura i se transmit"
+  ]
+ },
+ {
+  "v": "0.23.2",
+  "date": "2026-12-09",
+  "de": [
+   "Kamera geöffnet: neues Bild etwa jede Sekunde, ohne Flackern, für jede Kamera"
+  ],
+  "en": [
+   "Camera open: a new picture about every second, no flicker, for every camera"
+  ],
+  "ro": [
+   "Camera deschisa: imagine noua cam la o secunda, fara palpaire, pentru orice camera"
+  ]
+ },
+ {
+  "v": "0.23.1",
+  "date": "2026-12-09",
+  "de": [
+   "Akku-Kameras: die Hintergrundprüfung weckt die Kamera nicht mehr auf"
+  ],
+  "en": [
+   "Battery cameras: the background check no longer wakes the camera"
+  ],
+  "ro": [
+   "Camere pe baterie: verificarea din fundal nu mai trezeste camera"
+  ]
+ },
+ {
+  "v": "0.23.0",
+  "date": "2026-12-09",
+  "de": [
+   "Neuer Bereich Geräte: Kameras direkt in der App, Standbild und Live-Bild",
+   "Funktioniert mit fast jeder IP-Kamera (Standbild-URL, MJPEG oder go2rtc für RTSP/ONVIF/Tapo), Passwort bleibt auf dem Gerät",
+   "Familie sieht die Kameras, nur der Hauptnutzer richtet sie ein"
+  ],
+  "en": [
+   "New Devices section: cameras right in the app, still and live picture",
+   "Works with almost any IP camera (snapshot URL, MJPEG or go2rtc for RTSP/ONVIF/Tapo), the password stays on the device",
+   "Family members see the cameras, only the main user sets them up"
+  ],
+  "ro": [
+   "Sectiune noua Dispozitive: camerele video direct in aplicatie, imagine si live",
+   "Merge cu aproape orice camera IP (URL imagine, MJPEG sau go2rtc pentru RTSP/ONVIF/Tapo), parola ramane pe aparat",
+   "Familia vede camerele, doar utilizatorul principal le configureaza"
+  ]
+ },
+ {
+  "v": "0.22.0",
+  "date": "2026-12-09",
+  "de": [
+   "Neues Aussehen: Startseite mit Begrüßung und Status in einem Satz (was als Nächstes passiert oder was zu prüfen ist)",
+   "Räume mit Ring: zeigt, wie nah jeder Raum an seiner Solltemperatur ist",
+   "Räume stehen jetzt direkt oben, feinere Schatten, Abstände und Schrift überall",
+   "Einheitlicher App-Name überall"
+  ],
+  "en": [
+   "New look: home page with a greeting and the status in one sentence (what happens next or what to check)",
+   "Rooms with a ring showing how close each room is to its setpoint",
+   "Rooms now right at the top, finer shadows, spacing and type everywhere",
+   "One app name everywhere"
+  ],
+  "ro": [
+   "Aspect nou: pagina principala cu salut si starea intr-o propozitie (ce urmeaza sau ce trebuie verificat)",
+   "Camere cu inel: arata cat de aproape e fiecare camera de temperatura dorita",
+   "Camerele sunt acum direct sus, umbre, spatii si fonturi mai fine peste tot",
+   "Acelasi nume peste tot in aplicatie"
+  ]
+ },
+ {
+  "v": "0.21.0",
+  "date": "2026-12-09",
+  "de": [
+   "Sparen: CO2-Anteil der Heizkosten heute (65 EUR/t) und ab 2028 bei 100 oder 150 EUR/t",
+   "Nachtruhe pro Raum: der Thermostat-Motor bleibt von 22 bis 6 Uhr still",
+   "Preise werden nach einem Fehler in 15 Minuten erneut geladen"
+  ],
+  "en": [
+   "Savings: the CO2 part of the heating bill today (65 EUR/t) and from 2028 at 100 or 150 EUR/t",
+   "Night quiet per room: the thermostat motor stays still from 10 pm to 6 am",
+   "Prices are fetched again 15 minutes after an error"
+  ],
+  "ro": [
+   "Economie: partea de CO2 din costul incalzirii azi (65 EUR/t) si din 2028 la 100 sau 150 EUR/t",
+   "Liniste noaptea pe camera: motorul termostatului sta nemiscat intre 22 si 6",
+   "Preturile se reincarca la 15 minute dupa o eroare"
+  ]
+ },
+ {
+  "v": "0.20.0",
+  "date": "2026-12-09",
+  "de": [
+   "Dynamischer Stromtarif (Tibber, aWATTar, Rabot): Wärmepumpe heizt in den günstigsten Stunden etwas mehr, in den teuersten etwas weniger (Börsenpreis kostenlos von energy-charts.info)",
+   "Home Assistant: jeder Raum erscheint als Thermostat (MQTT), auch von dort einstellbar"
+  ],
+  "en": [
+   "Dynamic electricity tariff (Tibber, aWATTar, Rabot): the heat pump heats a little more in the cheapest hours and a little less in the dearest (exchange price free from energy-charts.info)",
+   "Home Assistant: every room shows up as a thermostat (MQTT) and can be set from there"
+  ],
+  "ro": [
+   "Tarif dinamic la curent (Tibber, aWATTar, Rabot): pompa de caldura incalzeste putin mai mult in orele cele mai ieftine si putin mai putin in cele mai scumpe (pretul de la bursa vine gratuit de la energy-charts.info)",
+   "Home Assistant: fiecare camera apare ca termostat (MQTT) si se poate regla si de acolo"
+  ]
+ },
+ {
+  "v": "0.19.0",
+  "date": "2026-12-09",
+  "de": [
+   "Zeitplan-Assistent: aus 5 Fragen ein passender Plan für jeden Raum (Schlafzimmer kühler, Bad morgens wärmer)",
+   "Standort über iPhone-Kurzbefehle oder Android: auf dem Heimweg vorheizen, absenken wenn alle weg sind (eigene Links pro Person)"
+  ],
+  "en": [
+   "Schedule assistant: a fitting plan for every room from 5 questions (bedroom cooler, bathroom warmer in the morning)",
+   "Location via iPhone Shortcuts or Android: preheat on the way home, lower when everyone is out (own links per person)"
+  ],
+  "ro": [
+   "Asistent de program: din 5 intrebari, un program potrivit pentru fiecare camera (dormitorul mai racoros, baia mai calda dimineata)",
+   "Locatie prin Scurtaturi pe iPhone sau Android: preincalzire pe drum spre casa, coborare cand toti sunt plecati (linkuri proprii pentru fiecare persoana)"
+  ]
+ },
+ {
+  "v": "0.18.1",
+  "date": "2026-12-09",
+  "de": [
+   "Installateur-Bericht: Tabelle passt aufs Handy, Raumnamen übersetzt"
+  ],
+  "en": [
+   "Installer report: table fits on phones, room names translated"
+  ],
+  "ro": [
+   "Raportul pentru instalator: tabelul incape pe telefon, numele camerelor traduse"
+  ]
+ },
+ {
+  "v": "0.18.0",
+  "date": "2026-12-09",
+  "de": [
+   "Abgleich-Check auf der Seite Sparen: welcher Heizkörper unter- oder überversorgt ist, Hinweis zur Heizkurve und Bericht für den Installateur (drucken oder als PDF)",
+   "Modus Wärmepumpe/Fußbodenheizung: höchstens 2° absenken und früher vorheizen"
+  ],
+  "en": [
+   "Balance check on the Savings page: which radiator is under- or oversupplied, a heating curve hint and a report for the installer (print or PDF)",
+   "Heat pump/floor heating mode: lower by 2° at most and preheat earlier"
+  ],
+  "ro": [
+   "Abgleich-Check pe pagina Economie: ce calorifer e subalimentat sau supraalimentat, sfat pentru curba de incalzire si raport pentru instalator (print sau PDF)",
+   "Mod pompa de caldura/pardoseala: coborare de cel mult 2° si preincalzire mai devreme"
+  ]
+ },
+ {
+  "v": "0.17.0",
+  "date": "2026-12-09",
+  "de": [
+   "Raumthermometer (Zigbee): die App regelt nach der echten Raumtemperatur statt nach dem Wert am Heizkörper; Thermostate werden automatisch korrigiert",
+   "Fenster-/Türkontakte (Zigbee): Heizung nach 30 Sekunden aus, beim Schließen sofort wieder an",
+   "Zustand der Geräte: Batterie, Verbindung, Ventil und Korrektur aller Thermostate und Sensoren",
+   "Warnung, wenn ein Ventil nicht schließt"
+  ],
+  "en": [
+   "Room thermometer (Zigbee): the app controls by the real room temperature instead of the value at the radiator; thermostats are corrected automatically",
+   "Window/door contacts (Zigbee): heating off after 30 seconds, back on at once when closed",
+   "Device health: battery, connection, valve and correction of every thermostat and sensor",
+   "Alert when a valve does not close"
+  ],
+  "ro": [
+   "Termometru de camera (Zigbee): aplicatia regleaza dupa temperatura reala din camera, nu dupa cea de langa calorifer; termostatele se corecteaza singure",
+   "Contacte de geam/usa (Zigbee): incalzirea se opreste dupa 30 de secunde si porneste imediat la inchidere",
+   "Starea dispozitivelor: baterie, conexiune, ventil si corectie pentru toate termostatele si senzorii",
+   "Alerta cand un ventil nu inchide"
+  ]
+ },
+ {
+  "v": "0.16.0",
+  "date": "2026-12-09",
+  "de": [
+   "Boost: 30 Minuten volle Leistung pro Raum",
+   "Grenzen pro Raum (Minimum/Maximum) und Kindersicherung (Zigbee)",
+   "Frostschutz: nie unter 7° (einstellbar)",
+   "Sommerbetrieb: Heizung aus, wenn es draußen warm ist; im Sommer wöchentlich Ventile bewegen",
+   "Warnung, wenn ein Heizkörper seit 2 Stunden nicht heizt, und bei Frostgefahr"
+  ],
+  "en": [
+   "Boost: 30 minutes full power per room",
+   "Per-room limits (minimum/maximum) and child lock (Zigbee)",
+   "Frost protection: never below 7° (adjustable)",
+   "Summer mode: heating off when it is warm outside; weekly valve exercise in summer",
+   "Alert when a radiator has not heated for 2 hours, and on frost risk"
+  ],
+  "ro": [
+   "Boost: 30 de minute la maxim pe camera",
+   "Limite pe camera (minim/maxim) si blocare pentru copii (Zigbee)",
+   "Anti-inghet: niciodata sub 7° (reglabil)",
+   "Mod de vara: incalzirea oprita cand e cald afara; vara ventilele se misca saptamanal",
+   "Alerta cand un calorifer nu incalzeste de 2 ore si la risc de inghet"
+  ]
+ },
+ {
+  "v": "0.15.1",
+  "date": "2026-12-09",
+  "de": [
+   "Standardpreise geprüft (Stand 09.12.2026) und mit Quelle angezeigt: Heizöl 1,57 EUR/l, Gas 12 ct, Wärmepumpe 24 ct, Fernwärme 16 ct, Strom 37 ct"
+  ],
+  "en": [
+   "Standard prices checked (as of 9 Dec 2026) and shown with their source: heating oil 1.57 EUR/l, gas 12 ct, heat pump 24 ct, district heating 16 ct, power 37 ct"
+  ],
+  "ro": [
+   "Preturi standard verificate (la 09.12.2026) si afisate cu sursa: motorina 1,57 EUR/l, gaz 12 ct, pompa de caldura 24 ct, termoficare 16 ct, curent 37 ct"
+  ]
+ },
+ {
+  "v": "0.15.0",
+  "date": "2026-12-09",
+  "de": [
+   "Übliche Raumnamen (Wohnzimmer, Schlafzimmer, Bad, Küche, Arbeitszimmer...) erscheinen in der gewählten Sprache, eigene Namen bleiben wie geschrieben"
+  ],
+  "en": [
+   "Common room names (living room, bedroom, bathroom, kitchen, office...) show in the chosen language, your own names stay as written"
+  ],
+  "ro": [
+   "Numele obisnuite de camere (sufragerie, dormitor, baie, bucatarie, birou...) apar in limba aleasa, numele proprii raman cum le-ai scris"
+  ]
+ },
+ {
+  "v": "0.14.4",
+  "date": "2026-12-09",
+  "de": [
+   "Sparen: Räume mit Hersteller-Zeitplan zeigen einen Hinweis statt leerer Balken"
+  ],
+  "en": [
+   "Saving plan: rooms on the maker's schedule show a hint instead of empty bars"
+  ],
+  "ro": [
+   "Economie: camerele pe programul producatorului arata o explicatie in loc de bare goale"
+  ]
+ },
+ {
+  "v": "0.14.3",
+  "date": "2026-12-09",
+  "de": [
+   "Verlauf und Benachrichtigungen in der Sprache jedes Nutzers",
+   "Fehlende Übersetzungen ergänzt",
+   "Große Zahlen im deutschen Format"
+  ],
+  "en": [
+   "History and notifications in each user's language",
+   "Missing translations added",
+   "Large numbers in the local format"
+  ],
+  "ro": [
+   "Jurnalul si notificarile in limba fiecaruia",
+   "Traduceri lipsa completate",
+   "Numerele mari cu punct romanesc (8.880 kWh)"
+  ]
+ },
+ {
+  "v": "0.14.2",
+  "date": "2026-12-09",
+  "de": [
+   "Verlauf und Benachrichtigungen in der Sprache jedes Nutzers"
+  ],
+  "en": [
+   "History and notifications in each user's language"
+  ],
+  "ro": [
+   "Jurnalul si notificarile in limba fiecaruia"
+  ]
+ },
+ {
+  "v": "0.14.1",
+  "date": "2026-12-09",
+  "de": [
+   "Anleitung: Heizkörper hinzufügen, verwalten und entfernen Schritt für Schritt, mit Knopf direkt dorthin",
+   "Unter Zuhause: \"+ Heizkörper\""
+  ],
+  "en": [
+   "Guide: add, manage and remove radiators step by step, with a button straight there",
+   "On Home: \"+ Radiator\""
+  ],
+  "ro": [
+   "Ghid: adaugare, gestionare si scoatere calorifere pas cu pas, cu buton direct spre pagina",
+   "La Acasa: \"+ Calorifer\""
+  ]
+ },
+ {
+  "v": "0.14.0",
+  "date": "2026-12-09",
+  "de": [
+   "Familien-Zugänge wieder wie vorher: Einladen, Lizenz und Thermostate nur der Hauptnutzer",
+   "Lizenzen verschenken (nur beim Anbieter): vollwertige Lizenz für das Zuhause einer anderen Person"
+  ],
+  "en": [
+   "Family logins as before: inviting, licence and thermostats by the main user only",
+   "Gift licences (seller only): a full licence for someone else's home"
+  ],
+  "ro": [
+   "Conturile de familie ca inainte: invitatii, licenta si termostatele doar contul principal",
+   "Licente cadou (doar la vanzator): licenta completa pentru casa altei persoane"
+  ]
+ },
+ {
+  "v": "0.13.2",
+  "date": "2026-12-09",
+  "de": [
+   "Familienliste auf dem Handy aufgeräumt"
+  ],
+  "en": [
+   "Tidier family list on phones"
+  ],
+  "ro": [
+   "Lista familiei aranjata mai bine pe telefon"
+  ]
+ },
+ {
+  "v": "0.13.1",
+  "date": "2026-12-09",
+  "de": [
+   "Einladungen nur durch den Hauptnutzer: pro Person 'Voller Zugang' oder 'Nur Temperaturen'"
+  ],
+  "en": [
+   "Invitations by the main user only: per person 'Full access' or 'Temperatures only'"
+  ],
+  "ro": [
+   "Invitatii doar de la contul principal: pentru fiecare persoana 'Acces complet' sau 'Doar temperaturi'"
+  ]
+ },
+ {
+  "v": "0.13.0",
+  "date": "2026-12-09",
+  "de": [
+   "Die App aktualisiert sich jetzt selbst, sobald eine neue Version da ist",
+   "Neuigkeiten direkt in der App (Einstellungen > Version)"
+  ],
+  "en": [
+   "The app now updates itself as soon as a new version is out",
+   "What's new, right in the app (Settings > Version)"
+  ],
+  "ro": [
+   "Aplicatia se actualizeaza singura cand apare o versiune noua",
+   "Noutatile direct in aplicatie (Setari > Versiune)"
+  ]
+ },
+ {
+  "v": "0.12.3",
+  "date": "2026-12-09",
+  "de": [
+   "Bis zu 3 Familien-Zugänge pro Lizenz (nur mit gekaufter Lizenz)"
+  ],
+  "en": [
+   "Up to 3 family logins per licence (bought licence only)"
+  ],
+  "ro": [
+   "Maximum 3 conturi de familie pe licenta (doar cu licenta cumparata)"
+  ]
+ },
+ {
+  "v": "0.12.2",
+  "date": "2026-12-09",
+  "de": [
+   "Sprache ganz oben in den Einstellungen, wirkt sofort"
+  ],
+  "en": [
+   "Language at the top of the settings, applies at once"
+  ],
+  "ro": [
+   "Limba e prima in Setari si se schimba imediat"
+  ]
+ },
+ {
+  "v": "0.12.0",
+  "date": "2026-12-09",
+  "de": [
+   "Standardpreise für Gas, Heizöl, Wärmepumpe, Fernwärme und Strom, automatisch aktuell",
+   "Heizöl in Litern"
+  ],
+  "en": [
+   "Standard prices for gas, heating oil, heat pump, district heating and power, kept up to date",
+   "Heating oil in litres"
+  ],
+  "ro": [
+   "Preturi standard pentru gaz, motorina, pompa de caldura, termoficare si curent, actualizate automat",
+   "Motorina in litri"
+  ]
+ },
+ {
+  "v": "0.11.2",
+  "date": "2026-12-09",
+  "de": [
+   "Wohnfläche: Energieklasse (A+ bis H) und Kosten pro m²"
+  ],
+  "en": [
+   "Floor area: energy class (A+ to H) and cost per m²"
+  ],
+  "ro": [
+   "Suprafata: clasa energetica (A+ pana la H) si costul pe m²"
+  ]
+ },
+ {
+  "v": "0.11.0",
+  "date": "2026-12-09",
+  "de": [
+   "Preis pro kWh: Heizkosten und Ersparnis in Euro, pro Raum und pro Woche"
+  ],
+  "en": [
+   "Price per kWh: heating cost and savings in euros, per room and per week"
+  ],
+  "ro": [
+   "Pret pe kWh: costul incalzirii si economia in euro, pe camera si pe saptamana"
+  ]
+ },
+ {
+  "v": "0.10.2",
+  "date": "2026-12-09",
+  "de": [
+   "Einstellungen als kurze Liste zum Aufklappen",
+   "Kleine iPhones: zwei Spalten wie in Apple Home"
+  ],
+  "en": [
+   "Settings as a short list of sections",
+   "Small iPhones: two columns like Apple Home"
+  ],
+  "ro": [
+   "Setarile ca o lista scurta de sectiuni",
+   "iPhone mic: doua coloane ca in Apple Home"
+  ]
+ },
+ {
+  "v": "0.10.0",
+  "date": "2026-12-09",
+  "de": [
+   "Familien-Zugänge",
+   "Raum heizen, solange ein Gerät an ist (z. B. PC)",
+   "Urlaub aus dem Kalender",
+   "Wandanzeige bleibt an, mit Uhr und Außentemperatur"
+  ],
+  "en": [
+   "Family logins",
+   "Heat a room while a device is on (e.g. the PC)",
+   "Holidays from the calendar",
+   "Wall display stays on, with clock and outdoor temperature"
+  ],
+  "ro": [
+   "Conturi de familie",
+   "Incalzeste o camera cat timp un aparat e pornit (ex. PC-ul)",
+   "Concedii din calendar",
+   "Panoul de perete ramane aprins, cu ceas si temperatura de afara"
+  ]
+ },
+ {
+  "v": "0.9.1",
+  "date": "2026-12-09",
+  "de": [
+   "Benachrichtigungen aufs Handy: Fenster, Batterie, Schimmel, Verbindung, Anwesenheit",
+   "Wochenbericht"
+  ],
+  "en": [
+   "Phone notifications: window, battery, mould, connection, presence",
+   "Weekly report"
+  ],
+  "ro": [
+   "Notificari pe telefon: geam, baterie, mucegai, conexiune, prezenta",
+   "Raport saptamanal"
+  ]
+ }
+]

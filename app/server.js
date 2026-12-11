@@ -1,0 +1,1615 @@
+// Home - web app: house view, local schedule, setup wizard. No dependencies (Node 22: node:http, node:sqlite).
+//   HK_URL   HomeKit side (hk_server.py), default http://127.0.0.1:3098 ; "mock" = simulated house for demos
+//   PORT     web port, default 3099 ; DATA dir for home.db (older installs: tado-local.db) ; READONLY=1 never writes to the thermostats
+'use strict';
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
+const sched = require('./schedule');
+const insights = require('./insights');
+const weather = require('./weather');
+const energy = require('./energy');
+const presence = require('./presence');
+const cloudAgent = require('./cloud-agent');
+const netlist = require('./netlist');
+const doctorLib = require('./doctor');
+const ics = require('./ics');
+const prices = require('./prices');
+const { roomTr } = require('../public/rooms-i18n.js');
+const PRICES_URL = process.env.PRICES_URL || 'https://demo-heizung.jurma.site/prices.json';
+const drivers = require('./drivers');
+const things = require('./things');
+
+const PORT = Number(process.env.PORT || 3099);
+const HOST = process.env.HOST || '0.0.0.0';
+const DATA = process.env.DATA || path.join(__dirname, '..', 'data');
+const PUBLIC_DEMO = process.env.PUBLIC_DEMO === '1';   // open online demo: simulated house, no accounts, reset every hour
+const HK_URL = PUBLIC_DEMO ? 'mock' : (process.env.HK_URL || 'http://127.0.0.1:3098');
+const READONLY = process.env.READONLY === '1';
+const HOSTED = process.env.HOSTED === '1';   // runs for a customer on our server (portal 'Home without installation'): no home network here
+// HEAT_VIA: another controller owns the heating (owner's house: the old home panel writes tado through the cloud);
+// automations here stay off like READONLY, but a person's manual change is passed on to it
+const HEAT_VIA = READONLY ? (process.env.HEAT_VIA || '') : '';
+const CASA_URL = (process.env.CASA_URL || '').replace(/\/+$/, '');
+// the same app on the home network (no TLS, no Cloudflare), for when the internet is down: LAN_LISTEN=192.168.178.20:3098
+const LAN_LISTEN = PUBLIC_DEMO ? '' : (process.env.LAN_LISTEN || '');
+const LAN_URL = LAN_LISTEN ? (process.env.LAN_URL || 'http://' + LAN_LISTEN).replace(/\/+$/, '') : '';
+async function heatVia(aid, action, temp, who) {
+  const r = db.prepare('SELECT COALESCE(r.name, z.name) n FROM zones z LEFT JOIN rooms r ON r.id = z.room_id WHERE z.aid=?').get(String(aid));
+  const res = await fetch(HEAT_VIA, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ room: r ? r.n : '', action, temp, who }), signal: AbortSignal.timeout(30000) });
+  const j = await res.json().catch(() => ({})); if (!res.ok) throw new Error(j.error || 'HTTP ' + res.status);
+  setTimeout(poll, 1500); return j;
+}
+// ── the house engine (HEAT_VIA + CASA_URL, owner's house): its plan drives the rooms; Home shows and edits it ──
+let house = null, houseAt = 0;
+async function houseTick() {
+  if (!(HEAT_VIA && CASA_URL)) return;
+  try { const r = await fetch(CASA_URL + '/house', { signal: AbortSignal.timeout(5000) }); if (r.ok) { const j = await r.json(); if (j && j.plan && typeof j.plan === 'object') { house = j; houseAt = Date.now(); } } } catch {}
+}
+const houseOn = () => !!(house && house.plan && typeof house.plan === 'object' && Date.now() - houseAt < 5 * 60000);
+const roomOfAid = aid => (db.prepare('SELECT COALESCE(r.name, z.name) n FROM zones z LEFT JOIN rooms r ON r.id = z.room_id WHERE z.aid=?').get(String(aid)) || {}).n || '';
+const hm2min = x => { const [h, mm] = String(x).split(':').map(Number); return h * 60 + mm; };
+const HOUSE_WHY = { program: 'plan', 'pornire din timp': 'early', 'calculatorul e pornit': 'device', 'minim cat lipsiti': 'away', 'acasa in zi de lucru': 'homeday' };
+function houseZone(room, v) {
+  if (!v || !houseOn() || !house.plan[room.name]) return v;
+  const lv = house.rooms && house.rooms[room.name];
+  const out = { ...v, sched: true, house: true };
+  if (lv) {
+    const mid = new Date(); mid.setHours(0, 0, 0, 0);
+    out.plan = { temp: lv.want, why: HOUSE_WHY[lv.why] || 'plan', next: lv.next && lv.next.at ? { min: Math.round((lv.next.at - mid.getTime()) / 60000), temp: lv.next.target } : null };
+    out.override = lv.override ? { until: lv.override.until, temp: null } : null;
+  }
+  return out;
+}
+async function houseCall(p, body) {
+  const r = await fetch(CASA_URL + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); await houseTick(); return j;
+}
+const PUB = path.join(__dirname, '..', 'public');
+const VERSION = require('../package.json').version;
+
+fs.mkdirSync(DATA, { recursive: true });
+const db = new DatabaseSync(fs.existsSync(path.join(DATA, 'tado-local.db')) ? path.join(DATA, 'tado-local.db') : path.join(DATA, 'home.db'));   // older installs keep their file
+db.exec(`PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT UNIQUE, pass TEXT, role TEXT DEFAULT 'admin');
+CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INTEGER, exp INTEGER);
+CREATE TABLE IF NOT EXISTS lan_tickets (hash TEXT PRIMARY KEY, user_id INTEGER, exp INTEGER);
+CREATE TABLE IF NOT EXISTS zones (aid TEXT PRIMARY KEY, name TEXT, sched_on INTEGER DEFAULT 0, sort INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS blocks (aid TEXT, day TEXT, min INTEGER, temp REAL, PRIMARY KEY (aid, day, min));
+CREATE TABLE IF NOT EXISTS samples (at INTEGER, aid TEXT, temp REAL, hum REAL, target REAL, heating INTEGER);
+CREATE INDEX IF NOT EXISTS samples_at ON samples (aid, at);
+CREATE TABLE IF NOT EXISTS log (at INTEGER, aid TEXT, msg TEXT);
+CREATE TABLE IF NOT EXISTS netdev (mac TEXT PRIMARY KEY, ip TEXT, host TEXT, vendor TEXT, first_seen INTEGER, last_seen INTEGER);
+CREATE TABLE IF NOT EXISTS phones (mac TEXT PRIMARY KEY, name TEXT);
+CREATE TABLE IF NOT EXISTS rooms (id INTEGER PRIMARY KEY, name TEXT, sort INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS things (id INTEGER PRIMARY KEY, kind TEXT, name TEXT, room_id INTEGER, cfg TEXT, state TEXT, at INTEGER, sort INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, p256dh TEXT, auth TEXT, user_id INTEGER, topics TEXT, created INTEGER);`);
+db.exec('CREATE TABLE IF NOT EXISTS pw_resets (user_id INTEGER PRIMARY KEY, hash TEXT, exp INTEGER, tries INTEGER)');
+const forgotHits = new Map();
+try { db.exec('ALTER TABLE push_subs ADD COLUMN lang TEXT'); } catch {}
+try { db.exec('ALTER TABLE users ADD COLUMN lang TEXT'); } catch {}
+try { db.exec('ALTER TABLE users ADD COLUMN cloud_id INTEGER'); } catch {}   // account id at home.jurma.site (remote access)   // each person's own app language (all their phones)
+if (!db.prepare("SELECT 1 FROM pragma_table_info('zones') WHERE name='room_id'").get()) db.exec('ALTER TABLE zones ADD COLUMN room_id INTEGER');
+
+// ── rooms: a room holds one or more radiator thermostats; everything set on a room goes to all of them ──
+function ensureRooms() {
+  const lone = db.prepare('SELECT z.aid, z.name, z.sort FROM zones z LEFT JOIN rooms r ON r.id = z.room_id WHERE r.id IS NULL').all();
+  for (const z of lone) {
+    const id = db.prepare('INSERT INTO rooms (name, sort) VALUES (?, ?)').run(z.name, (db.prepare('SELECT MAX(sort) m FROM rooms').get().m ?? -1) + 1).lastInsertRowid;
+    db.prepare('UPDATE zones SET room_id=? WHERE aid=?').run(Number(id), z.aid);
+  }
+  db.prepare('DELETE FROM rooms WHERE id NOT IN (SELECT room_id FROM zones WHERE room_id IS NOT NULL)').run();
+}
+// all thermostats in the same room as aid (aid first)
+function members(aid) {
+  const r = db.prepare('SELECT room_id FROM zones WHERE aid=?').get(String(aid));
+  if (!r || r.room_id == null) return [String(aid)];
+  const list = db.prepare('SELECT aid FROM zones WHERE room_id=? ORDER BY sort, aid').all(r.room_id).map(x => x.aid);
+  return [String(aid), ...list.filter(a => a !== String(aid))];
+}
+const siblings = aid => members(aid).slice(1);
+
+const getS = (k, d = null) => { const r = db.prepare('SELECT v FROM settings WHERE k=?').get(k); return r ? JSON.parse(r.v) : d; };
+const setS = (k, v) => db.prepare('INSERT INTO settings (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run(k, JSON.stringify(v));
+const MSG = {
+  de: { coolLog: 'Kühlt schnell ab: {t}° in {m} Minuten (Tür oder Fenster offen?)', pushCool: 'Kühlt schnell ab: {t}° weniger in {m} Minuten. Tür oder Fenster offen? Die Heizung bleibt wie sie ist.', awayHold: 'Niemand zu Hause: auf {t}° abgesenkt', awayBack: 'Wieder jemand da: zurück zum eigenen Plan', alarmLeak: 'Wasser erkannt: {n}', logMatterPair: 'Matter-Gerät verbunden', alarmSmoke: 'Rauch erkannt: {n}', alarmCo: 'Kohlenmonoxid erkannt: {n}', pushThingOff: '{n} ist seit 10 Minuten nicht erreichbar', thingOn: '{n} wieder erreichbar', thingOff: '{n} nicht erreichbar', cheap: 'Strom gerade günstig: Wärme speichern', dear: 'Strom gerade teuer: etwas weniger', geoAway: 'Alle unterwegs (Standort, zuletzt {n}): abgesenkt', geoHome: '{n} kommt nach Hause (Standort): Zeitplan wieder normal', balT: 'Abgleich-Check', balP: 'Wie schnell jeder Heizkörper seinen Raum erwärmt, verglichen mit dem Wärmeverlust des Raums und dem Rest der Wohnung (letzte 30 Tage).', balRoom: 'Raum', balRel: 'Versorgung zum Mittel', balVerdict: 'Ergebnis', bal_low: 'unterversorgt: Voreinstellung am Ventil erhöhen, entlüften', bal_high: 'überversorgt: Voreinstellung am Ventil verringern', bal_ok: 'in Ordnung', bal_curveDown: 'Alle Räume heizen sehr schnell auf: die Vorlauftemperatur (Heizkurve) kann wahrscheinlich 1-2 Stufen niedriger.', bal_curveUp: 'Alle Räume heizen langsam auf: die Vorlauftemperatur (Heizkurve) ist vermutlich zu niedrig.', bal_curveOk: 'Heizkurve passt zu den gemessenen Aufheizzeiten.', balNote: 'Software-Auswertung aus gemessenen Daten, kein zertifizierter hydraulischer Abgleich nach Verfahren A/B. Als Grundlage für den Installateur gedacht (z. B. Heizungsprüfung nach § 60b GEG).', balPrint: 'Drucken / als PDF speichern', winContact: 'Fenster offen ({n}): Heizung aus', stuckLog: 'Ventil schließt nicht: {t}° bei {s}° Soll, heizt trotzdem', pushStuck: 'Ventil schließt nicht: {t}° bei {s}° Soll, der Heizkörper heizt weiter. Ventilstift prüfen oder Thermostat neu kalibrieren.', boostStart: 'Boost: {t} Minuten volle Leistung', boostEnd: 'Boost vorbei', pushFrost: 'Frostgefahr: nur {t}°', failLog: 'Heizt nicht: seit 2 Stunden {t}° statt {s}°', pushFail: 'Heizkörper heizt nicht: seit 2 Stunden {t}° statt {s}°. Ventil, Batterie oder Heizung prüfen.', exercise: 'Sommer: alle Ventile kurz bewegt (gegen Festsitzen)', summer: 'Sommer', frost: 'Mindesttemperatur', num: '{t}', pushWinLong: 'Fenster seit {t} Minuten offen. Vergessen?', pushBatt: 'Batterie schwach: {n}', pushAir: '{n}: {t}', pushOff: 'Keine Verbindung zu den Thermostaten seit {t} Minuten', pushOn: 'Verbindung zu den Thermostaten wieder da', pushWeek: 'Diese Woche {t} Heizstunden ({p} gegenüber der Vorwoche). Am meisten: {n}.', pushWeekT: 'Heizung: Wochenbericht', pushTest: 'Test: Benachrichtigungen funktionieren.', heat: 'Heizung', mould: 'Schimmelgefahr, {t}% Luftfeuchte. Jetzt lüften.', ecoApplied: 'Spar-Zeitplan übernommen (geschätzt {t}% weniger Heizbedarf)', presHome: 'Jemand ist zu Hause ({u}): Zeitplan läuft', presAway: 'Niemand zu Hause: alle Räume höchstens {t}°', presVac: 'Seit einem Tag niemand da: Urlaubsmodus, höchstens {t}°', autoAway: 'Niemand da', device: 'Gerät an', vacation: 'Urlaub', winOpen: 'Offenes Fenster erkannt (Temperatur {t}° gefallen): Heizkörper aus', winClosed: 'Fenster zu: Heizkörper wieder an', winLong: 'Fenster scheint seit {t} Minuten offen: Heizkörper wieder an, bitte Fenster prüfen', winUser: 'Als geschlossen markiert', ventStart: 'Lüften {t} Minuten: Heizkörper aus', ventEnd: 'Lüften beendet, Heizkörper wieder an', over: 'Manuelle Änderung beendet, Zeitplan läuft wieder', manual: 'Von Hand auf {t}° gestellt, gilt bis zur nächsten Änderung im Zeitplan', plan: 'Zeitplan', early: 'Vorheizen', away: 'Abwesend', err: 'Fehler beim Setzen: {t}', user: '{u} hat {t}° eingestellt' },
+  en: { coolLog: 'Cooling fast: {t}° in {m} minutes (door or window open?)', pushCool: 'Cooling fast: {t}° lower in {m} minutes. Door or window open? The heating stays as it is.', awayHold: 'Nobody home: lowered to {t}°', awayBack: 'Someone is home again: back to its own plan', alarmLeak: 'Water detected: {n}', logMatterPair: 'Matter device connected', alarmSmoke: 'Smoke detected: {n}', alarmCo: 'Carbon monoxide detected: {n}', pushThingOff: '{n} has not been reachable for 10 minutes', thingOn: '{n} reachable again', thingOff: '{n} not reachable', cheap: 'Power cheap right now: storing heat', dear: 'Power expensive right now: a little less', geoAway: 'Everyone out (location, last {n}): lowered', geoHome: '{n} is coming home (location): schedule back to normal', balT: 'Balance check', balP: 'How fast each radiator warms its room, compared with the room’s heat loss and the rest of the home (last 30 days).', balRoom: 'Room', balRel: 'Supply vs. average', balVerdict: 'Result', bal_low: 'undersupplied: raise the valve presetting, bleed the radiator', bal_high: 'oversupplied: lower the valve presetting', bal_ok: 'fine', bal_curveDown: 'Every room warms very fast: the flow temperature (heating curve) can probably go 1-2 steps lower.', bal_curveUp: 'Every room warms slowly: the flow temperature (heating curve) is probably too low.', bal_curveOk: 'The heating curve fits the measured warm-up times.', balNote: 'Software analysis of measured data, not a certified hydraulic balancing (method A/B). Meant as a basis for the installer (e.g. heating check under § 60b GEG).', balPrint: 'Print / save as PDF', winContact: 'Window open ({n}): heating off', stuckLog: 'Valve does not close: {t}° at {s}° set, still heating', pushStuck: 'Valve does not close: {t}° at {s}° set, the radiator keeps heating. Check the valve pin or recalibrate the thermostat.', boostStart: 'Boost: {t} minutes full power', boostEnd: 'Boost over', pushFrost: 'Frost risk: only {t}°', failLog: 'Not heating: {t}° instead of {s}° for 2 hours', pushFail: 'Radiator is not heating: {t}° instead of {s}° for 2 hours. Check the valve, battery or boiler.', exercise: 'Summer: all valves moved briefly (against sticking)', summer: 'Summer', frost: 'Minimum temperature', num: '{t}', pushWinLong: 'Window open for {t} minutes. Forgotten?', pushBatt: 'Battery low: {n}', pushAir: '{n}: {t}', pushOff: 'No connection to the thermostats for {t} minutes', pushOn: 'Connection to the thermostats is back', pushWeek: 'This week {t} heating hours ({p} compared with last week). Most: {n}.', pushWeekT: 'Heating: weekly report', pushTest: 'Test: notifications work.', heat: 'Heating', mould: 'Mould risk, {t}% humidity. Air the room now.', ecoApplied: 'Eco schedule applied (estimated {t}% less heat demand)', presHome: 'Someone is home ({u}): schedule runs', presAway: 'Nobody home: all rooms at most {t}°', presVac: 'Nobody home for a day: vacation mode, at most {t}°', autoAway: 'Nobody home', device: 'Device on', vacation: 'Vacation', winOpen: 'Open window detected (temperature fell {t}°): radiator off', winClosed: 'Window closed: radiator back on', winLong: 'Window seems open for {t} minutes: radiator switched back on, please check the window', winUser: 'Marked as closed', ventStart: 'Airing for {t} minutes: radiator off', ventEnd: 'Airing finished, radiator back on', over: 'Manual change ended, schedule resumes', manual: 'Set by hand to {t}°, kept until the next change in the schedule', plan: 'Schedule', early: 'Preheating', away: 'Away', err: 'Could not set: {t}', user: '{u} set {t}°' },
+  ro: { coolLog: 'Se raceste repede: {t}° in {m} minute (usa sau geamul deschis?)', pushCool: 'Se raceste repede: cu {t}° mai putin in {m} minute. Usa sau geamul e deschis? Caldura ramane cum e.', awayHold: 'Nimeni acasa: coborat la {t}°', awayBack: 'E cineva acasa: inapoi la programul propriu', alarmLeak: 'Apa detectata: {n}', logMatterPair: 'Aparat Matter conectat', alarmSmoke: 'Fum detectat: {n}', alarmCo: 'Monoxid de carbon detectat: {n}', pushThingOff: '{n} nu raspunde de 10 minute', thingOn: '{n} raspunde din nou', thingOff: '{n} nu raspunde', cheap: 'Curent ieftin acum: stocheaza caldura', dear: 'Curent scump acum: putin mai putin', geoAway: 'Toti plecati (locatie, ultimul {n}): temperatura coborata', geoHome: '{n} vine acasa (locatie): programul revine la normal', balT: 'Abgleich-Check (echilibrare)', balP: 'Cat de repede incalzeste fiecare calorifer camera lui, comparat cu pierderile camerei si cu restul locuintei (ultimele 30 de zile).', balRoom: 'Camera', balRel: 'Alimentare fata de medie', balVerdict: 'Rezultat', bal_low: 'subalimentat: mareste presetarea ventilului, aeriseste caloriferul', bal_high: 'supraalimentat: micsoreaza presetarea ventilului', bal_ok: 'in regula', bal_curveDown: 'Toate camerele se incalzesc foarte repede: temperatura pe tur (curba de incalzire) poate scadea probabil 1-2 trepte.', bal_curveUp: 'Toate camerele se incalzesc greu: temperatura pe tur (curba de incalzire) e probabil prea mica.', bal_curveOk: 'Curba de incalzire se potriveste cu timpii de incalzire masurati.', balNote: 'Analiza software din date masurate, nu o echilibrare hidraulica certificata (metoda A/B). E gandita ca baza pentru instalator (de ex. verificarea dupa § 60b GEG).', balPrint: 'Printeaza / salveaza PDF', winContact: 'Geam deschis ({n}): incalzirea oprita', stuckLog: 'Ventilul nu inchide: {t}° la {s}° setat, tot incalzeste', pushStuck: 'Ventilul nu inchide: {t}° la {s}° setat, caloriferul tot incalzeste. Verifica pinul ventilului sau recalibreaza termostatul.', boostStart: 'Boost: {t} minute la maxim', boostEnd: 'Boost terminat', pushFrost: 'Risc de inghet: doar {t}°', failLog: 'Nu incalzeste: de 2 ore {t}° in loc de {s}°', pushFail: 'Caloriferul nu incalzeste: de 2 ore {t}° in loc de {s}°. Verifica ventilul, bateria sau centrala.', exercise: 'Vara: toate ventilele miscate scurt (contra blocarii)', summer: 'Vara', frost: 'Temperatura minima', num: '{t}', pushWinLong: 'Geamul e deschis de {t} minute. L-ai uitat?', pushBatt: 'Baterie slaba: {n}', pushAir: '{n}: {t}', pushOff: 'Nicio legatura cu termostatele de {t} minute', pushOn: 'Legatura cu termostatele a revenit', pushWeek: 'Saptamana asta {t} ore de incalzire ({p} fata de saptamana trecuta). Cel mai mult: {n}.', pushWeekT: 'Incalzire: raport saptamanal', pushTest: 'Test: notificarile merg.', heat: 'Incalzire', mould: 'Risc de mucegai, umiditate {t}%. Aeriseste acum.', ecoApplied: 'Programul economic aplicat (estimat {t}% mai putina caldura)', presHome: 'E cineva acasa ({u}): merge programul', presAway: 'Nimeni acasa: toate camerele maxim {t}°', presVac: 'De o zi nimeni acasa: mod vacanta, maxim {t}°', autoAway: 'Nimeni acasa', device: 'Aparat pornit', vacation: 'Vacanta', winOpen: 'Geam deschis detectat (temperatura a scazut cu {t}°): calorifer oprit', winClosed: 'Geam inchis: caloriferul revine', winLong: 'Geamul pare deschis de {t} minute: caloriferul a fost repornit, verifica geamul', winUser: 'Marcat ca inchis', ventStart: 'Aerisire {t} minute: calorifer oprit', ventEnd: 'Aerisire terminata, caloriferul revine', over: 'Modificarea manuala s-a terminat, revine programul', manual: 'Setat manual la {t}°, pastrat pana la urmatoarea schimbare din program', plan: 'Program', early: 'Pornire anticipata', away: 'Plecati', err: 'Eroare la setare: {t}', user: '{u} a setat {t}°' },
+};
+const deg = v => getS('lang', 'de') === 'en' ? String(v) : String(v).replace('.', ',');
+const T = (k, v = {}) => TL(getS('lang', 'de'), k, v);
+// texts in any language: numbers get the language's decimal sign
+const TL = (lg, k, v = {}) => { const M = MSG[lg] || MSG.de; const s = M[k] ?? MSG.de[k] ?? k; return s.replace(/\{(\w)\}/g, (_, x) => typeof v[x] === 'number' ? (lg === 'en' ? String(v[x]) : String(v[x]).replace('.', ',')) : (v[x] ?? '')); };
+// stored/sent texts keep the key, so each reader sees them in their own language
+const TK = (k, v = {}) => '\u0001' + JSON.stringify([k, v]);
+function R(msg, lg) {
+  if (typeof msg !== 'string' || msg[0] !== '\u0001') return msg;
+  try { const [k, v] = JSON.parse(msg.slice(1)); if (k === 'whyT') return TL(lg, v.w) + ': ' + TL(lg, 'num', { t: v.t }) + '°'; return TL(lg, k, v); } catch { return ''; }
+}
+if (!getS('installedAt')) setS('installedAt', Date.now());
+// free and open source for everyone since 0.33: every function, no trial, no licence key
+const lic = () => PUBLIC_DEMO ? { plan: 'open', licensed: true, open: true, demo: true } : { plan: 'open', licensed: true, open: true };
+const FAMILY_MAX = 10;   // other people's logins in one home
+// support chat with the developer in the Home portal (free Home account; messages reach the owner on Telegram)
+const SUPPORT_URL = process.env.SUPPORT_URL === 'off' ? null : process.env.SUPPORT_URL || 'https://home.jurma.site/konto#support';   // Home's own support chat (portal)
+const CLOUD_URL = (process.env.CLOUD_URL || 'https://home.jurma.site').replace(/\/$/, '');
+// remote access is offered once the portal is public at home.jurma.site (docs/cloud-plan.md stage 4); until then only with CLOUD_URL/CLOUD=on
+const CLOUD_ON = process.env.CLOUD !== 'off';   // portal public at home.jurma.site since 2026-12-10
+// ── push notifications to the family's phones ──
+const pushLib = require('./push');
+const PUSH_SUBJECT = process.env.PUSH_SUBJECT || 'https://heizlokal.de';
+const TOPICS = ['window', 'battery', 'air', 'device', 'things', 'presence', 'report'];   // + 'alarm' (water, smoke, CO): always sent
+const vapid = () => getS('vapid') || (setS('vapid', pushLib.vapidKeys()), getS('vapid'));
+const roomName = aid => { const r = aid && db.prepare('SELECT COALESCE(r.name, z.name) n FROM zones z LEFT JOIN rooms r ON r.id = z.room_id WHERE z.aid=?').get(String(aid)); return r ? r.n : T('heat'); };
+// push to one account's phones only (password reset code); title/body as {de,en,ro}
+async function pushUser(uid, title, body) {
+  let n = 0;
+  for (const s of db.prepare('SELECT * FROM push_subs WHERE user_id=?').all(uid)) {
+    const lg = s.lang || getS('lang', 'de');
+    try { const code = await pushLib.send({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: title[lg] || title.de, body: body[lg] || body.de, tag: 'forgot', url: '/' }), vapid(), PUSH_SUBJECT); if (code < 300) n++; } catch (e) { console.error('push', e.message); }
+  }
+  return n;
+}
+async function notify(topic, title, body, tag) {
+  if (PUBLIC_DEMO) return 0;
+  let n = 0;
+  for (const s of db.prepare('SELECT * FROM push_subs').all()) {
+    const topics = JSON.parse(s.topics || '[]'); if (topic !== 'test' && topic !== 'alarm' && !topics.includes(topic)) continue;
+    try {
+      const lg = s.lang || getS('lang', 'de');
+      const code = await pushLib.send({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: roomTr(R(title, lg), lg), body: roomTr(R(body, lg), lg), tag: tag || topic, url: '/' }), vapid(), PUSH_SUBJECT);
+      if (code === 404 || code === 410) db.prepare('DELETE FROM push_subs WHERE endpoint=?').run(s.endpoint); else if (code < 300) n++;
+      else console.error('push', code);
+    } catch (e) { console.error('push', e.message); }
+  }
+  return n;
+}
+const snapCache = new Map();   // thing id -> last picture (several viewers share one camera request)
+// device status every 2 minutes, log line when one goes offline / comes back
+async function thingsTick() {
+  for (const r of db.prepare('SELECT * FROM things').all()) {
+    const K = things.KINDS[r.kind]; if (!K) continue;
+    let s; try { s = { ...(await (K.check || K.poll)(JSON.parse(r.cfg || '{}'))), error: null }; } catch (e) { s = { ok: false, error: String(e.message).slice(0, 120) }; }
+    const was = JSON.parse(r.state || 'null');
+    if (was && was.ok !== s.ok) note(null, TK(s.ok ? 'thingOn' : 'thingOff', { n: r.name }));
+    s.offSince = s.ok ? null : (was && was.ok === false && was.offSince) || Date.now();
+    if (!s.ok && Date.now() - s.offSince >= 10 * 60000 && !(was && was.offSent)) { s.offSent = true; notify('things', r.name, TK('pushThingOff', { n: r.name }), 'thing' + r.id); } else if (!s.ok && was && was.offSent) s.offSent = true;
+    db.prepare('UPDATE things SET state=?, at=? WHERE id=?').run(JSON.stringify(s), Date.now(), r.id);
+  }
+}
+// water, smoke and CO sensors of every connected system: push at once (again after 30 min if still on)
+async function deviceItems() {
+  let out = [];
+  if (hkMock && hkMock.things) out = hkMock.things().map(x => ({ ...x, id: 'h:' + x.key }));
+  else if (DRV.homekit) { try { out = (await DRV.homekit.things()).things.map(x => ({ ...x, id: 'h:' + x.key })); } catch {} }
+  for (const r of db.prepare('SELECT * FROM things').all()) { const K = things.KINDS[r.kind]; if (!K || !K.multi) continue; try { out = out.concat((await K.items(JSON.parse(r.cfg || '{}'))).map(x => ({ ...x, id: `d:${r.id}:${x.key}` }))); } catch {} }
+  if (DRV.fritz && DRV.fritz.things) { try { out = out.concat((await DRV.fritz.things()).map(x => ({ ...x, id: 'f:' + x.key }))); } catch {} }
+  if (DRV.zigbee && DRV.zigbee.things) { try { out = out.concat((await DRV.zigbee.things()).map(x => ({ ...x, id: 'z:' + x.key }))); } catch {} }
+  if (DRV.matter) { try { out = out.concat((await DRV.matter.things()).map(x => ({ ...x, id: 'm:' + x.key }))); } catch {} }
+  return out;
+}
+let matterJob = null;   // Matter pairing in progress / last result
+const alarmOn = x => (x.kind === 'leak' && x.values.leak) ? 'alarmLeak' : (x.kind === 'smoke' && x.values.smoke) ? 'alarmSmoke' : (x.kind === 'co' && x.values.coDetected) ? 'alarmCo' : null;
+async function alarmTick() {
+  for (const x of await deviceItems()) {
+    const k = alarmOn(x); if (!k) continue;
+    if (onceEvery('alarm' + x.id, 30 * 60000)) { note(null, TK(k, { n: x.name })); await notify('alarm', TK(k, { n: x.name }), TK(k, { n: x.name }), 'alarm' + x.id); }
+  }
+}
+const once = new Map();   // key -> time of the last message, against repeats
+const onceEvery = (key, ms) => { const l = once.get(key) || 0; if (Date.now() - l < ms) return false; once.set(key, Date.now()); return true; };
+const note = (aid, msg) => { db.prepare('INSERT INTO log VALUES (?,?,?)').run(Date.now(), aid, msg); };
+
+// ── drivers: every thermostat gets the id "<driver>:<device id>", e.g. "homekit:2" ──
+const DRV = drivers.load({ HK_URL, MQTT_URL: process.env.MQTT_URL, Z2M_BASE: process.env.Z2M_BASE, MATTER_URL: process.env.MATTER_URL });
+const fritzDrv = require('./drivers/fritz');
+const hkMock = DRV.mock || null;
+const drvOf = id => { const i = String(id).indexOf(':'); return [DRV[String(id).slice(0, i)], String(id).slice(i + 1)]; };
+async function setZone(id, target, mode = 1) {
+  const [d, dev] = drvOf(id); if (!d) throw new Error('unknown device');
+  const off = st.off[id] || 0;   // room sensor calibration: the thermostat measures next to the hot radiator
+  return d.set(dev, target == null ? target : Math.max(5, Math.min(30, target + off)), mode);
+}
+// ── room sensors: a separate thermometer in the room and window/door contacts (Zigbee) ──
+const roomSens = rid => ({ temp: null, contacts: [], ...(((getS('roomSensors', {}) || {})[rid]) || {}) });
+const SENS_FRESH = 2 * 3600000;
+function applySensors(zones, sensors) {
+  const byId = Object.fromEntries(sensors.map(x => [x.id, x]));
+  for (const z of zones) {
+    const zr = db.prepare('SELECT room_id FROM zones WHERE aid=?').get(z.aid); if (!zr || !zr.room_id) continue;
+    const rs = roomSens(zr.room_id); const sn = rs.temp && byId[rs.temp];
+    if (st.off[z.aid] && z.target != null) z.target = Math.round((z.target - st.off[z.aid]) * 2) / 2;   // show what the user set, not the corrected value
+    if (sn && sn.temp != null && Date.now() - (sn.at || 0) < SENS_FRESH) { z.trvTemp = z.temp; z.temp = sn.temp; z.sensor = sn.name; if (sn.hum != null && z.humidity == null) z.humidity = sn.hum; }
+  }
+}
+// keep thermostats calibrated to the room sensor: external input where the model has one, otherwise an offset on the setpoint
+async function calTick() {
+  if (READONLY) return;
+  for (const z of live.zones) {
+    const [d, dev] = drvOf(z.aid);
+    if (z.trvTemp == null || z.temp == null) { if (st.off[z.aid]) { const o = st.off[z.aid]; delete st.off[z.aid]; if (z.target != null) try { await setZone(z.aid, z.target, z.mode || 1); } catch {} } continue; }
+    const caps = d && d.caps ? d.caps(dev) : {};
+    if (caps.ext) { const e = st.ext[z.aid]; if (!e || Math.abs(e.t - z.temp) >= 0.2 || Date.now() - e.at > 10 * 60000) { try { await d.extTemp(dev, z.temp); st.ext[z.aid] = { t: z.temp, at: Date.now() }; } catch {} } continue; }
+    const want = Math.max(-5, Math.min(5, Math.round((z.trvTemp - z.temp) * 2) / 2)); const cur = st.off[z.aid] || 0;
+    if (Math.abs(want - cur) >= 0.5 && z.target != null && z.mode !== 0) { st.off[z.aid] = want; try { await setZone(z.aid, z.target, z.mode || 1); } catch {} }
+  }
+}
+const main = () => DRV.homekit || DRV.mock || DRV.zigbee;        // the driver the setup wizard pairs with (more drivers: Zigbee, Matter)
+const live = { at: 0, ok: false, zones: [], sensors: [], error: null, paired: false };
+async function poll() {
+  const zones = [], sensors = []; let ok = false, paired = false, err = null, at = 0;
+  for (const [name, d] of Object.entries(DRV)) {
+    try {
+      const s = await d.status();
+      if (s.paired) paired = true;
+      if (s.error) err = s.error;
+      if (s.zones) { ok = true; at = Math.max(at, s.at || Date.now()); for (const z of s.zones) zones.push({ ...z, aid: name + ':' + z.aid, driver: name }); }
+      if (d.sensors) for (const x of await d.sensors()) sensors.push({ ...x, id: name + ':' + x.id });
+    } catch (e) { err = e.message; }
+  }
+  live.paired = paired; live.error = err; live.ok = ok;
+  if (ok) {
+    applySensors(zones, sensors); live.zones = zones; live.at = at; live.sensors = sensors;
+    const ins = db.prepare('INSERT OR IGNORE INTO zones (aid, name, sort) VALUES (?,?,?)');
+    zones.forEach((z, i) => ins.run(z.aid, z.name, i));
+    ensureRooms();
+  }
+}
+
+// ── presence: the family's phones on the Wi-Fi -> away / vacation automatically ──
+const presCfg = () => ({ on: true, awayAfter: 20, awayTemp: 17, vacAfter: 24, vacTemp: 15, ...(getS('presenceCfg', {}) || {}) });
+const demoPres = { gone: false };
+let presAt = 0; const netScan = { running: false };
+async function presTick(force) {
+  const cfg = presCfg();
+  const phones = db.prepare('SELECT * FROM phones').all();
+  const rules = Object.values(getS('devRules', {}) || {}).filter(r => r && r.mac);
+  if ((!force && ((!phones.length || !cfg.on) && !rules.length || Date.now() - presAt < 2 * 60000))) return;
+  presAt = Date.now();
+  let found;
+  try { found = hkMock ? presence.demoScan(demoPres) : await presence.scan(); } catch (e) { console.error('presence', e.message); return; }
+  const up = db.prepare('INSERT INTO netdev (mac, ip, host, vendor, first_seen, last_seen) VALUES (?,?,?,?,?,?) ON CONFLICT(mac) DO UPDATE SET ip=excluded.ip, host=CASE WHEN excluded.host<>\'\' THEN excluded.host ELSE netdev.host END, vendor=excluded.vendor, last_seen=excluded.last_seen');
+  for (const d of found) up.run(d.mac, d.ip, d.host, d.vendor, presAt, presAt);
+  db.prepare('DELETE FROM netdev WHERE last_seen < ? AND mac NOT IN (SELECT mac FROM phones)').run(Date.now() - 30 * 86400000);
+  if (!phones.length || !cfg.on) return;
+  const P = getS('presence', { state: 'home', since: Date.now(), armed: false });
+  const seen = db.prepare('SELECT p.name, n.last_seen FROM phones p JOIN netdev n ON n.mac=p.mac').all();
+  const home = seen.filter(x => Date.now() - x.last_seen < cfg.awayAfter * 60000);
+  if (home.length) P.armed = true;                                  // only acts after a phone was seen at home once
+  let next = P.state;
+  if (home.length) next = 'home';
+  else if (P.armed) next = (P.state === 'vacation' || (P.state === 'away' && Date.now() - P.since > cfg.vacAfter * 3600000)) ? 'vacation' : 'away';
+  if (next !== P.state) {
+    P.state = next; P.since = Date.now();
+    note(null, TK(next === 'home' ? 'presHome' : next === 'away' ? 'presAway' : 'presVac', { t: Number(next === 'away' ? cfg.awayTemp : cfg.vacTemp), u: home.map(x => x.name).join(', ') }));
+    Object.keys(st.sent).forEach(k => delete st.sent[k]);
+    notify('presence', TK('heat'), TK(next === 'home' ? 'presHome' : next === 'away' ? 'presAway' : 'presVac', { t: Number(next === 'away' ? cfg.awayTemp : cfg.vacTemp), u: home.map(x => x.name).join(', ') }), 'presence');
+  }
+  P.who = home.map(x => x.name);
+  setS('presence', P);
+}
+const presState = () => { const c = presCfg(); if (!c.on || !db.prepare('SELECT 1 FROM phones LIMIT 1').get()) return null; return getS('presence', null); };
+
+// ── outdoor weather every 30 min (only if a place is set) ──
+let wxAt = 0;
+async function wxTick() {
+  const loc = getS('location', null); if (!loc || loc.demo || Date.now() - wxAt < 30 * 60000) return;
+  wxAt = Date.now();
+  try { const w = await weather.current(loc.lat, loc.lon); setS('weather', w); db.prepare('INSERT INTO samples VALUES (?,?,?,?,?,?)').run(w.at, 'out', w.temp, w.hum, null, 0); } catch (e) { console.error('weather', e.message); }
+}
+const outdoor = () => { const w = getS('weather', null); return w && Date.now() - w.at < 3 * 3600000 ? w : null; };
+
+// ── open window: the temperature falls fast -> radiator off; rises again -> window closed, radiator back ──
+const winCfg = () => ({ on: true, sens: 'mid', remind: 15, max: 45, cool: 0.5, ...(getS('window', {}) || {}) });   // cool: message when a room loses this much in 15 min (door open after the shower), 0 = off
+const DROP = { low: 1.2, mid: 0.8, high: 0.5 };
+// the room cools fast but not like an open window (e.g. bathroom door opened after the shower): only a message,
+// the heating stays as it is; once per room per hour. Off with cool = 0 (Settings > General > windows).
+function coolTick(z, ring, cfg, now) {
+  if (!cfg.cool || CASA_URL) return;   // with a house engine (CASA_URL) the engine sends this message
+  const win = ring.filter(r => now - r.at <= 15 * 60000 + 30000); if (win.length < 2) return;
+  let peak = win[0]; for (const r of win) if (r.temp >= peak.temp) peak = r;
+  const d = Math.round((peak.temp - z.temp) * 10) / 10; if (d < cfg.cool) return;
+  if (cfg.on && !st.vent[z.aid] && win.some(r => now - r.at <= 12 * 60000 && r.temp - z.temp >= DROP[cfg.sens])) return;   // an open window: that message comes instead
+  if (now - (st.cool[z.aid] || 0) < 3600000) return; st.cool[z.aid] = now;
+  const m = Math.max(1, Math.round((now - peak.at) / 60000));
+  note(z.aid, TK('coolLog', { t: d, m })); notify('window', roomName(z.aid), TK('pushCool', { t: d, m }), 'cool' + z.aid);
+}
+async function restoreAfter(aid, prev) {
+  delete st.sent[aid];
+  const zr = db.prepare('SELECT sched_on FROM zones WHERE aid=?').get(aid);
+  if (!READONLY && !(zr && zr.sched_on)) { try { await setZone(aid, prev.target ?? 20, prev.mode || 1); } catch {} }
+}
+async function releaseLinked(aid, restore, keep) {
+  for (const [k, v] of Object.entries(st.win)) if (v.linked === aid) {
+    if (restore && !v.restored) await restoreAfter(k, v.prev);
+    if (keep) v.restored = true; else { delete st.win[k]; st.ring[k] = []; }
+  }
+}
+async function windowTick() {
+  if (!live.ok) return;
+  const cfg = winCfg(); const now = Date.now();
+  for (const z of live.zones) {
+    if (z.temp == null) continue;
+    const ring = st.ring[z.aid] = (st.ring[z.aid] || []).filter(r => now - r.at < 40 * 60000);
+    if (!ring.length || ring[ring.length - 1].temp !== z.temp || now - ring[ring.length - 1].at > 60000) ring.push({ at: now, temp: z.temp });
+    let w = st.win[z.aid];
+    // real window/door contacts: open for 30 s -> off; all closed -> back at once. A contact that has not reported for 2 h counts as closed.
+    const zr0 = db.prepare('SELECT room_id FROM zones WHERE aid=?').get(z.aid); const cts = zr0 && zr0.room_id ? roomSens(zr0.room_id).contacts : [];
+    if (cts.length) {
+      const open = (live.sensors || []).filter(x => cts.includes(x.id) && x.contact === false && now - (x.at || 0) < SENS_FRESH);
+      if (open.length) { st.cOpen[z.aid] = st.cOpen[z.aid] || now; } else delete st.cOpen[z.aid];
+      if (!w && open.length && now - st.cOpen[z.aid] >= 30000 && cfg.on && !st.vent[z.aid]) {
+        st.win[z.aid] = { since: now, minT: z.temp, peak: z.temp, prev: { target: z.target, mode: z.mode }, restored: false, contact: true };
+        if (!READONLY && z.mode !== 0) { try { await setZone(z.aid, z.target ?? 18, 0); } catch {} }
+        note(z.aid, TK('winContact', { n: open[0].name })); notify('window', roomName(z.aid), TK('winContact', { n: open[0].name }), 'win' + z.aid);
+        continue;
+      }
+      if (w && w.contact) {
+        const mins = (now - w.since) / 60000;
+        if (!open.length) { delete st.win[z.aid]; st.ring[z.aid] = [{ at: now, temp: z.temp }]; if (!w.restored) await restoreAfter(z.aid, w.prev); note(z.aid, TK('winClosed')); continue; }
+        if (!w.reminded && mins >= cfg.remind) { w.reminded = true; notify('window', roomName(z.aid), TK('pushWinLong', { t: Math.round(mins) }), 'win' + z.aid); }
+        if (!w.restored && (mins >= cfg.max * 2 || z.temp < 10)) { w.restored = true; await restoreAfter(z.aid, w.prev); note(z.aid, TK('winLong', { t: Math.round(mins) })); }
+        continue;
+      }
+      if (!w) continue;   // with contacts the room does not guess from the temperature
+    }
+    if (w && w.linked) continue;                       // switched off because another radiator in the room saw the window
+    if (!w) {
+      coolTick(z, ring, cfg, now);
+      if (!cfg.on || st.vent[z.aid]) continue;
+      const recent = ring.filter(r => now - r.at <= 12 * 60000); if (recent.length < 2) continue;
+      let peak = recent[0]; for (const r of recent) if (r.temp >= peak.temp) peak = r;
+      const after = recent.filter(r => r.at >= peak.at);
+      if (peak.temp - z.temp >= DROP[cfg.sens] && z.temp <= Math.min(...after.map(r => r.temp)) + 0.1) {
+        st.win[z.aid] = { since: now, minT: z.temp, peak: peak.temp, prev: { target: z.target, mode: z.mode }, restored: false };
+        if (!READONLY && z.mode !== 0) { try { await setZone(z.aid, z.target ?? 18, 0); } catch {} }
+        for (const sb of siblings(z.aid)) {             // same room: all radiators off
+          const o = live.zones.find(x => x.aid === sb); if (!o || st.win[sb]) continue;
+          st.win[sb] = { since: now, minT: o.temp, peak: o.temp, prev: { target: o.target, mode: o.mode }, restored: false, linked: z.aid };
+          if (!READONLY && o.mode !== 0) { try { await setZone(sb, o.target ?? 18, 0); } catch {} }
+        }
+        note(z.aid, TK('winOpen', { t: Number(Math.round((peak.temp - z.temp) * 10) / 10) }));
+        notify('window', roomName(z.aid), TK('winOpen', { t: Number(Math.round((peak.temp - z.temp) * 10) / 10) }), 'win' + z.aid);
+      }
+      continue;
+    }
+    w.minT = Math.min(w.minT, z.temp);
+    const mins = (now - w.since) / 60000;
+    if (!w.reminded && mins >= cfg.remind) { w.reminded = true; notify('window', roomName(z.aid), TK('pushWinLong', { t: Math.round(mins) }), 'win' + z.aid); }
+    if (mins > 3 && z.temp >= w.minT + 0.3) {        // warming up again: window closed
+      delete st.win[z.aid]; st.ring[z.aid] = [{ at: now, temp: z.temp }];
+      if (!w.restored) await restoreAfter(z.aid, w.prev);
+      await releaseLinked(z.aid, !w.restored);
+      note(z.aid, TK('winClosed')); continue;
+    }
+    if (!w.restored && (mins >= cfg.max || z.temp < 10)) {   // safety: never leave a room unheated for long or near frost
+      w.restored = true; await restoreAfter(z.aid, w.prev); await releaseLinked(z.aid, true, true); note(z.aid, TK('winLong', { t: Math.round(mins) }));
+    }
+  }
+}
+
+// ── samples every 5 min, kept 400 days ──
+let lastSample = 0;
+function sample() {
+  if (!live.ok || Date.now() - lastSample < 5 * 60000) return;
+  lastSample = Date.now();
+  const ins = db.prepare('INSERT INTO samples VALUES (?,?,?,?,?,?)');
+  for (const z of live.zones) ins.run(lastSample, z.aid, z.temp, z.humidity, z.target, z.heating === 1 ? 1 : 0);
+  db.prepare('DELETE FROM samples WHERE at < ?').run(Date.now() - 400 * 86400000);
+  db.prepare('DELETE FROM log WHERE at < ?').run(Date.now() - 60 * 86400000);
+}
+
+// ── local schedule: every minute, per room with the schedule switched on ──
+const st = { sent: {}, override: {}, vent: {}, win: {}, ring: {}, boost: {}, fail: {}, off: {}, ext: {}, stuck: {}, cOpen: {}, cool: {} };   // win[aid] = open window detected; ring[aid] = recent temperatures   // vent[aid] = {until, prev:{target, mode}}   // sent[aid] = {temp, at}; override[aid] = {until, temp}
+function planFor(aid, day) {
+  const hp = houseOn() && house.plan[roomOfAid(aid)];   // owner's house: the engine's plan is the real one
+  if (hp) return (hp[day] || []).map(([tm, c]) => ({ min: hm2min(tm), temp: c }));
+  return db.prepare('SELECT min, temp FROM blocks WHERE aid=? AND day=? ORDER BY min').all(aid, day);
+}
+// owner's house rule for proposals: never below the away minimum, at night the bedroom / other rooms night temperatures
+const houseFloor = aid => { if (!houseOn()) return null; const n = house.night || {}; return { min: house.minTemp || 0, night: roomOfAid(aid) === n.bedroom ? n.temp : n.rest }; };
+function dayType(d) { const holidays = getS('holidays', []); const ymd = sched.ymd(d); return (getS('weekend', [0, 6]).includes(d.getDay()) || holidays.includes(ymd)) ? 'weekend' : 'work'; }
+const rateCache = new Map();
+const learnedRate = aid => { const v = warmRateCalc(aid); const n = db.prepare('SELECT COUNT(*) n FROM samples WHERE aid=? AND heating=1 AND at > ?').get(aid, Date.now() - 30 * 86400000).n; return n >= 12 ? v : null; };
+function warmRate(aid) {
+  const c = rateCache.get(aid); if (c && Date.now() - c.at < 10 * 60000) return c.v;
+  const v = warmRateCalc(aid); rateCache.set(aid, { at: Date.now(), v }); return v;
+}
+function warmRateCalc(aid) {
+  // degrees per hour while heating, learned from the last 30 days (median), default 1.5
+  const rows = db.prepare('SELECT at, temp, heating FROM samples WHERE aid=? AND at > ? ORDER BY at').all(aid, Date.now() - 30 * 86400000);
+  const rates = [];
+  for (let i = 0; i < rows.length; i++) {
+    if (!rows[i].heating || rows[i].temp == null) continue;
+    for (let j = i + 1; j < rows.length; j++) {
+      const dt = (rows[j].at - rows[i].at) / 3600000;
+      if (dt > 0.75) break;
+      if (!rows[j].heating) break;
+      if (dt >= 0.25 && rows[j].temp != null) { const r = (rows[j].temp - rows[i].temp) / dt; if (r > 0.1 && r < 8) rates.push(r); break; }
+    }
+  }
+  if (rates.length < 5) return 1.5;   // not learned yet (see learnedRate)
+  rates.sort((a, b) => a - b);
+  return Math.round(rates[rates.length >> 1] * 100) / 100;
+}
+function geoApply(name, sv) {
+  const hooks = Object.values(getS('geoHooks', {}) || {}).filter(x => x.state); const away = getS('away', null);
+  if (sv === 'away' && hooks.length && hooks.every(x => x.state === 'away')) { if (!away) { setS('away', { temp: presCfg().awayTemp, until: null, at: Date.now(), by: 'geo' }); note(null, TK('geoAway', { n: name })); } }
+  else if (sv === 'home' && away && away.by === 'geo') { setS('away', null); note(null, TK('geoHome', { n: name })); }
+  Object.keys(st.sent).forEach(k => delete st.sent[k]); setTimeout(scheduleTick, 50);
+}
+// dynamic electricity tariff (Tibber, aWATTar, Rabot...): day-ahead exchange price DE-LU from energy-charts.info (CC BY 4.0, Bundesnetzagentur | SMARD.de)
+let dynAt = 0;
+async function dynTick() {
+  if (!careCfg().dyn || process.env.DYN_URL === 'off' || Date.now() - dynAt < 3600000) return; dynAt = Date.now();
+  const d0 = new Date(), d1 = new Date(Date.now() + 86400000); const f = d => d.toISOString().slice(0, 10);
+  try {
+    const r = await fetch((process.env.DYN_URL || 'https://api.energy-charts.info/price') + '?bzn=DE-LU&start=' + f(d0) + '&end=' + f(d1), { signal: AbortSignal.timeout(20000) });
+    const j = await r.json(); if (!Array.isArray(j.unix_seconds) || !Array.isArray(j.price)) throw new Error('format');
+    setS('dynPrices', { at: Date.now(), s: j.unix_seconds.slice(0, 400), p: j.price.slice(0, 400).map(Number) });
+  } catch (e) { console.error('dyn', e.message); }
+}
+// where does now stand among the prices of the next 24 h? 'cheap' (lowest quarter), 'dear' (highest quarter) or null
+function dynNow(now = Date.now()) {
+  const d = getS('dynPrices', null); if (!d || !careCfg().dyn) return null;
+  const t = now / 1000; let i = -1; for (let k = 0; k < d.s.length; k++) if (d.s[k] <= t) i = k; else break;
+  if (i < 0 || t - d.s[i] > 3600) return null;
+  const win = []; for (let k = i; k < d.s.length && d.s[k] < t + 86400; k++) if (d.p[k] != null) win.push(d.p[k]);
+  if (win.length < 16) return null;
+  const sorted = [...win].sort((a, b) => a - b); const q1 = sorted[Math.floor(sorted.length * 0.25)], q3 = sorted[Math.floor(sorted.length * 0.75)];
+  const p = d.p[i]; return { price: p, level: p <= q1 ? 'cheap' : p >= q3 ? 'dear' : 'mid', min: sorted[0], max: sorted[sorted.length - 1] };
+}
+// ── care: frost floor, summer mode, valve exercise, per-room limits ──
+const careCfg = () => ({ frost: 7, summerOn: true, summerAbove: 17, exercise: true, hp: false, dyn: false, dynShift: 1, quietFrom: 22, quietTo: 6, boostMin: 30, exDay: 4, exHour: 11, weekDay: 1, weekHour: 9, humMin: 40, humMax: 60, humMould: 70, ...(getS('care', {}) || {}) });
+const roomOf = aid => { const r = db.prepare('SELECT room_id FROM zones WHERE aid=?').get(String(aid)); return r ? r.room_id : null; };
+const limitsOf = aid => { const L = (getS('roomLimits', {}) || {})[roomOf(aid)] || {}; return { min: Number(L.min) || null, max: Number(L.max) || null, lock: !!L.lock, quiet: !!L.quiet }; };
+function clampRoom(aid, t) { const c = careCfg(), L = limitsOf(aid); let v = Math.max(t, c.frost); if (L.min) v = Math.max(v, L.min); if (L.max) v = Math.min(v, L.max); return v; }
+// summer: mean outdoor temperature of the last 24 h above the threshold (needs a place for the weather)
+function summerNow() {
+  const c = careCfg(); if (!c.summerOn) return false;
+  const o = db.prepare("SELECT AVG(temp) t, COUNT(*) n FROM samples WHERE aid='out' AND at > ?").get(Date.now() - 24 * 3600000);
+  return !!(o && o.n >= 6 && o.t != null && o.t >= c.summerAbove);
+}
+function wanted(aid, now = new Date()) {
+  const m = now.getHours() * 60 + now.getMinutes();
+  const today = planFor(aid, dayType(now));
+  if (!today.length) return null;
+  const tom = new Date(now.getTime() + 86400000);
+  const plan = { today, tomorrow: planFor(aid, dayType(tom)) };
+  let temp = sched.tempAt(plan.today, m);
+  const nx = sched.nextChange(plan.today, plan.tomorrow, m);
+  let why = 'plan';
+  const z = live.zones.find(x => x.aid === aid);
+  if (nx && nx.temp > temp && getS('earlyStart', true)) {
+    const cur = z && z.temp != null ? z.temp : temp;
+    const lead = Math.min(careCfg().hp ? 300 : 150, Math.max(0, (nx.temp - cur) / warmRate(aid) * 60));
+    if (nx.min - m <= lead) { temp = nx.temp; why = 'early'; }
+  }
+  // heat pump / floor heating: slow systems, deep setbacks cost more than they save -> at most 2 K below the day's comfort
+  if (careCfg().hp && why === 'plan') { const top = Math.max(...plan.today.map(b => b.temp)); if (temp < top - 2) { temp = top - 2; why = 'hp'; } }
+  // dynamic tariff: store heat when power is cheap, hold back when it is dear (only on normal plan phases)
+  if (['plan', 'hp', 'early'].includes(why) && temp > careCfg().frost) { const dn = dynNow(now.getTime()); if (dn && dn.level !== 'mid') { const sh = Number(careCfg().dynShift) || 1; temp = dn.level === 'cheap' ? temp + sh : temp - sh; why = dn.level; } }
+  // room follows a device: e.g. the office is kept warm while the PC is on (seen on the network)
+  const rr = db.prepare('SELECT room_id FROM zones WHERE aid=?').get(aid); const rule = rr && (getS('devRules', {}) || {})[rr.room_id];
+  if (rule && rule.mac) {
+    const d = db.prepare('SELECT last_seen FROM netdev WHERE mac=?').get(rule.mac);
+    const [f, t2] = [rule.from || '00:00', rule.to || '24:00'].map(x => Number(x.slice(0, 2)) * 60 + Number(x.slice(3, 5)));
+    if (d && Date.now() - d.last_seen < 7 * 60000 && m >= f && m < t2 && temp < rule.temp) { temp = rule.temp; why = 'device'; }
+  }
+  const cal = getS('icsCache', null);
+  if (cal && (cal.events || []).some(e => now.getTime() >= e.from && now.getTime() < e.to)) { const lim = presCfg().vacTemp; if (temp > lim) { temp = lim; why = 'vacation'; } }
+  const away = getS('away', null);
+  if (away && (!away.until || Date.now() < away.until)) { temp = Math.min(temp, away.temp || 17); why = 'away'; }
+  const ps = presState();
+  if (ps && ps.state !== 'home') { const c = presCfg(); const lim = ps.state === 'vacation' ? c.vacTemp : c.awayTemp; if (temp > lim) { temp = lim; why = ps.state === 'vacation' ? 'vacation' : 'autoAway'; } }
+  if (summerNow() && temp > careCfg().frost) { temp = careCfg().frost; why = 'summer'; }
+  const cl = clampRoom(aid, temp); if (cl !== temp) { if (cl > temp && why !== 'summer') why = 'frost'; temp = cl; }
+  return { temp, why, next: nx };
+}
+// nobody home / away switch / vacation in the calendar -> the most a room may get (null = no limit)
+function awayLimit() {
+  let lim = null; const lower = (t, why) => { if (lim == null || t < lim.temp) lim = { temp: Number(t), why }; };
+  const cal = getS('icsCache', null);
+  if (cal && (cal.events || []).some(e => Date.now() >= e.from && Date.now() < e.to)) lower(presCfg().vacTemp, 'vacation');
+  const away = getS('away', null); if (away && (!away.until || Date.now() < away.until)) lower(away.temp || 17, 'away');
+  const ps = presState(); if (ps && ps.state !== 'home') lower(ps.state === 'vacation' ? presCfg().vacTemp : presCfg().awayTemp, ps.state === 'vacation' ? 'vacation' : 'autoAway');
+  return lim;
+}
+// rooms that keep the manufacturer's own plan (tado, FRITZ!, Netatmo ...): away still lowers them; when someone is
+// home again they go back to their own plan (or to the hand-set value they had). Remembered across restarts.
+async function holdAway() {
+  if (READONLY) return false;
+  const lim = awayLimit(); const held = getS('awayHeld', {}) || {}; let changed = false;
+  for (const zr of db.prepare('SELECT * FROM zones WHERE sched_on IS NULL OR sched_on=0').all()) {
+    const aid = zr.aid; if (st.vent[aid] || st.boost[aid] || (st.win[aid] && !st.win[aid].restored)) continue;
+    const z = live.zones.find(x => x.aid === aid); if (!z) continue;
+    if (lim) {
+      const t = clampRoom(aid, lim.temp);
+      if (z.mode !== 0 && (z.target == null || z.target > t + 0.1)) {
+        if (!held[aid]) held[aid] = { target: z.target, mode: z.mode, at: Date.now() };
+        try { await setZone(aid, t, 1); changed = true; note(aid, TK('awayHold', { t })); } catch (e) { console.error('away', aid, e.message); }
+      }
+    } else if (held[aid]) {
+      const h = held[aid]; delete held[aid];
+      try { if (h.mode === 1 && h.target != null) await setZone(aid, h.target, 1); else if (h.mode === 0) await setZone(aid, h.target ?? 18, 0); else await setZone(aid, null, 3); changed = true; note(aid, TK('awayBack')); }
+      catch (e) { held[aid] = h; console.error('away back', aid, e.message); }
+    }
+  }
+  setS('awayHeld', held); return changed;
+}
+async function scheduleTick() {
+  if (!live.ok) return;
+  let changed = false;
+  // airing: radiator off while the window is open, then back
+  for (const [aid, v] of Object.entries(st.vent)) {
+    const z = live.zones.find(x => x.aid === aid); if (!z) continue;
+    if (Date.now() < v.until) { if (z.mode !== 0 && !READONLY) { try { await setZone(aid, z.target ?? 18, 0); changed = true; } catch {} } continue; }
+    delete st.vent[aid]; delete st.sent[aid]; st.ring[aid] = [];
+    const zr = db.prepare('SELECT sched_on FROM zones WHERE aid=?').get(aid);
+    if (!READONLY && !(zr && zr.sched_on)) { try { await setZone(aid, v.prev.target ?? 20, v.prev.mode || 1); changed = true; } catch {} }
+    note(aid, TK('ventEnd'));
+  }
+  // boost: radiator fully up for a while, then back (schedule or the old value)
+  for (const [aid, v] of Object.entries(st.boost)) {
+    if (Date.now() < v.until) continue;
+    delete st.boost[aid]; delete st.sent[aid];
+    const zr = db.prepare('SELECT sched_on FROM zones WHERE aid=?').get(aid);
+    if (!READONLY && !(zr && zr.sched_on)) { try { await setZone(aid, v.prev.target ?? 20, v.prev.mode || 1); changed = true; } catch {} }
+    if (!v.silent) note(aid, TK('boostEnd'));
+  }
+  if (await holdAway()) changed = true;
+  const zones = db.prepare('SELECT * FROM zones WHERE sched_on=1').all();
+  for (const zr of zones) {
+    if (st.vent[zr.aid] || st.boost[zr.aid] || (st.win[zr.aid] && !st.win[zr.aid].restored)) continue;
+    const z = live.zones.find(x => x.aid === zr.aid); if (!z) continue;
+    const w = wanted(zr.aid); if (!w) continue;
+    const sent = st.sent[zr.aid];
+    const ov = st.override[zr.aid];
+    if (ov && Date.now() < ov.until) continue;
+    if (ov) { delete st.override[zr.aid]; note(zr.aid, TK('over')); }
+    // someone changed it by hand (tado app, thermostat wheel, Apple Home): keep it until the next change in the plan
+    if (sent && z.target != null && Math.abs(z.target - sent.temp) >= 0.25 && Date.now() - sent.at > 90000) {
+      const now = new Date(); const m = now.getHours() * 60 + now.getMinutes();
+      const until = w.next ? now.getTime() + (w.next.min - m) * 60000 : now.getTime() + 6 * 3600000;
+      st.override[zr.aid] = { until, temp: z.target }; st.sent[zr.aid] = { temp: z.target, at: Date.now() };
+      note(zr.aid, TK('manual', { t: Number(z.target) })); continue;
+    }
+    const need = z.target == null || Math.abs(z.target - w.temp) >= 0.25 || z.mode === 0;
+    // night quiet (bedrooms): the thermostat motor is not moved in the night hours (Settings > care, default 22-6), unless it gets too cold
+    { const hh = new Date().getHours(), c = careCfg(), qf = c.quietFrom, qt = c.quietTo; const inQ = qf === qt ? false : qf < qt ? hh >= qf && hh < qt : hh >= qf || hh < qt; if (need && limitsOf(zr.aid).quiet && inQ && !(z.temp != null && z.temp < c.frost + 1)) continue; }
+    if (!need) { if (!sent) st.sent[zr.aid] = { temp: w.temp, at: Date.now() }; continue; }
+    if (READONLY) { st.sent[zr.aid] = { temp: w.temp, at: Date.now(), dry: true }; continue; }
+    try {
+      await setZone(zr.aid, w.temp, 1);
+      st.sent[zr.aid] = { temp: w.temp, at: Date.now() }; changed = true;
+      note(zr.aid, TK('whyT', { w: w.why, t: w.temp }));
+    } catch (e) { note(zr.aid, TK('err', { t: e.message })); }
+  }
+  if (changed) setTimeout(poll, 1500);
+}
+
+// ── auth ──
+function hash(pw, salt = crypto.randomBytes(16).toString('hex')) { return salt + ':' + crypto.scryptSync(pw, salt, 32).toString('hex'); }
+function check(pw, h) { const [salt, k] = String(h).split(':'); const a = Buffer.from(crypto.scryptSync(pw, salt, 32).toString('hex')); const b = Buffer.from(k || ''); return a.length === b.length && crypto.timingSafeEqual(a, b); }
+function cookies(req) { return Object.fromEntries((req.headers.cookie || '').split(';').map(c => c.trim().split('=')).filter(p => p[0])); }
+// a member coming through home.jurma.site: mapped to a local user by the portal's account id (created on first visit)
+function relayLocalUser(ru) {
+  if (!ru || !Number.isInteger(ru.id) || ru.id <= 0) return null;
+  const role = ['admin', 'family_full', 'family'].includes(ru.role) ? ru.role : 'family';
+  let u = db.prepare('SELECT * FROM users WHERE cloud_id=?').get(ru.id);
+  if (!u && role === 'admin') u = db.prepare("SELECT * FROM users WHERE cloud_id IS NULL AND (role='admin' OR role IS NULL) ORDER BY id LIMIT 1").get();
+  if (!u && role !== 'admin') u = db.prepare("SELECT * FROM users WHERE cloud_id IS NULL AND role LIKE 'family%' AND lower(name)=lower(?)").get(String(ru.name || ''));
+  if (u && u.cloud_id == null) db.prepare('UPDATE users SET cloud_id=? WHERE id=?').run(ru.id, u.id);
+  if (!u) {
+    let nm = String(ru.name || 'Home').trim().slice(0, 36) || 'Home'; const base = nm;
+    for (let i = 2; db.prepare('SELECT 1 FROM users WHERE name=?').get(nm); i++) nm = base + ' ' + i;
+    db.prepare('INSERT INTO users (name, pass, role, lang, cloud_id) VALUES (?,?,?,?,?)').run(nm, hash(crypto.randomBytes(18).toString('hex')), role, ['de', 'en', 'ro'].includes(ru.lang) ? ru.lang : null, ru.id);
+    u = db.prepare('SELECT * FROM users WHERE cloud_id=?').get(ru.id);
+  }
+  if ((u.role || 'admin') !== role) { db.prepare('UPDATE users SET role=? WHERE id=?').run(role, u.id); u.role = role; }
+  return { id: u.id, name: u.name, role: u.role || 'admin', lang: u.lang, exp: Date.now() + 60000, cloud: true };
+}
+function userOf(req) {
+  const ru = cloudAgent.relayUser(req); if (ru) { const u = relayLocalUser(ru); if (u) u.padmin = ru.padmin === true; return u; }
+  const t = cookies(req).tl_s; if (!t) return null;
+  const r = db.prepare('SELECT u.id, u.name, u.role, u.lang, s.exp FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?').get(t);
+  return r && r.exp > Date.now() ? r : null;
+}
+const isLan = req => !!(req.socket && req.socket.isLan);   // came in on the home-network address
+const ipOf = req => (!isLan(req) && req.headers['cf-connecting-ip']) || req.socket.remoteAddress;
+const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
+const hasUsers = () => !!db.prepare('SELECT 1 FROM users LIMIT 1').get();
+const fails = new Map();   // ip -> [times], slows down password guessing
+
+// ── http ──
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json' };
+function send(res, code, obj, headers = {}) {
+  const body = typeof obj === 'string' ? obj : JSON.stringify(obj);
+  res.writeHead(code, { 'Content-Type': typeof obj === 'string' ? 'text/plain; charset=utf-8' : 'application/json', 'Cache-Control': 'no-store', ...headers });
+  res.end(body);
+}
+function readBody(req) {
+  return new Promise((ok, bad) => { let n = 0; const ch = []; req.on('data', c => { n += c.length; if (n > 1e5) { bad(new Error('too big')); req.destroy(); } else ch.push(c); }); req.on('end', () => { try { ok(ch.length ? JSON.parse(Buffer.concat(ch).toString()) : {}); } catch { bad(new Error('bad json')); } }); });
+}
+const SEC = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'" };
+
+function roomView(room, zrs) {
+  const v = zrs.map(zoneView); const lead = v[0];
+  if (v.length === 1) return { ...lead, name: room.name, roomId: room.id, members: [{ aid: lead.aid, name: lead.name, temp: lead.temp, target: lead.target, heating: lead.heating, batteryLow: lead.batteryLow, battery: lead.battery }] };
+  const avg = k => { const a = v.map(x => x[k]).filter(x => x != null); return a.length ? Math.round(a.reduce((s, x) => s + x, 0) / a.length * 10) / 10 : null; };
+  const adv = v.flatMap(x => x.advice || []); const rank = { high: 0, mid: 1, low: 2 };
+  return { ...lead, name: room.name, roomId: room.id, temp: avg('temp'), humidity: avg('humidity'),
+    heating: v.some(x => x.heating), off: v.every(x => x.off), batteryLow: v.some(x => x.batteryLow),
+    window: v.map(x => x.window).find(Boolean) || null, vent: v.map(x => x.vent).find(Boolean) || null, boost: v.map(x => x.boost).find(Boolean) || null, fail: v.some(x => x.fail),
+    advice: adv.length ? [adv.sort((a, b) => (rank[a.level] ?? 3) - (rank[b.level] ?? 3))[0]] : [],
+    members: v.map(x => ({ aid: x.aid, name: x.name, temp: x.temp, target: x.target, heating: x.heating, batteryLow: x.batteryLow, battery: x.battery })) };
+}
+async function manualSet(aid, t, who) {
+  for (const a of members(aid)) {                 // every radiator in the room
+    await setZone(a, t, 1);
+    delete st.vent[a]; delete st.win[a]; st.ring[a] = [];   // the user decided: no automatic restore later
+    const zr = db.prepare('SELECT * FROM zones WHERE aid=?').get(a);
+    if (zr && zr.sched_on) { const w = wanted(a); const now = new Date(); const mm = now.getHours() * 60 + now.getMinutes(); st.override[a] = { until: w && w.next ? now.getTime() + (w.next.min - mm) * 60000 : now.getTime() + 6 * 3600000, temp: t }; }
+    st.sent[a] = { temp: t, at: Date.now() };
+  }
+  note(aid, TK('user', { u: who, t: Number(t) }));
+  setTimeout(poll, 1500);
+}
+// Home Assistant bridge (MQTT discovery), switched on in the settings
+let HA = null, haUrl = null;
+function haTick() {
+  const cfg = getS('haBridge', null); const url = cfg && cfg.on && cfg.url;
+  if (url !== haUrl) { if (HA) { HA.close(); HA = null; } haUrl = url || null; if (url) HA = require('./habridge').create(url, { rooms: () => roomsView(), setRoom: async (aid, v) => { if (READONLY) return; await manualSet(aid, clampRoom(aid, Math.round(Math.max(5, Math.min(25, v)) * 2) / 2), 'Home Assistant'); } }); }
+  if (HA) { try { HA.sync(); } catch {} }
+}
+function roomsView() {
+  ensureRooms();
+  const all = db.prepare('SELECT * FROM zones ORDER BY sort, aid').all();
+  return db.prepare('SELECT * FROM rooms ORDER BY sort, id').all().map(r => { const zr = all.filter(z => z.room_id === r.id); return zr.length ? houseZone(r, roomView(r, zr)) : null; }).filter(Boolean);
+}
+function zoneView(zr) {
+  const z = live.zones.find(x => x.aid === zr.aid) || {};
+  const w = zr.sched_on ? wanted(zr.aid) : null;
+  const ov = st.override[zr.aid];
+  return {
+    aid: zr.aid, name: zr.name, sched: !!zr.sched_on, temp: z.temp ?? null, target: z.target ?? null, humidity: z.humidity ?? null,
+    heating: z.heating === 1, off: z.mode === 0, batteryLow: z.batteryLow === 1 || z.batteryLow === true, battery: z.battery ?? null,
+    plan: w ? { temp: w.temp, why: w.why, next: w.next } : null,
+    override: ov && Date.now() < ov.until ? { until: ov.until, temp: ov.temp } : null,
+    rate: warmRate(zr.aid),
+    window: st.win[zr.aid] ? { since: st.win[zr.aid].since, minutes: Math.round((Date.now() - st.win[zr.aid].since) / 60000), forgotten: (Date.now() - st.win[zr.aid].since) / 60000 >= winCfg().remind, heatingBack: st.win[zr.aid].restored } : null,
+    vent: st.vent[zr.aid] ? { until: st.vent[zr.aid].until } : null,
+    boost: st.boost[zr.aid] && !st.boost[zr.aid].silent ? { until: st.boost[zr.aid].until } : null,
+    fail: st.fail[zr.aid] && st.fail[zr.aid].alerted ? true : false, valve: z.valve ?? null, sensor: z.sensor || null, trvTemp: z.trvTemp ?? null, stuck: !!(st.stuck[zr.aid] && st.stuck[zr.aid].alerted), lock: limitsOf(zr.aid).lock, limits: limitsOf(zr.aid), caps: (() => { const [d, dev] = drvOf(zr.aid); return d && d.caps ? d.caps(dev) : {}; })(),
+    advice: insights.advise(z, db.prepare('SELECT at, temp, hum FROM samples WHERE aid=? AND at > ? ORDER BY at').all(zr.aid, Date.now() - 3 * 3600000), outdoor()),
+  };
+}
+
+async function api(req, res, url) {
+  const p = url.pathname; const m = req.method;
+  if (p === '/internal/hk-event' && m === 'POST') { const ra = req.socket.remoteAddress; if (!/^(::ffff:)?127\.0\.0\.1$|^::1$/.test(ra)) return send(res, 403, { error: 'local only' }); await readBody(req).catch(() => ({})); setTimeout(poll, 300); return send(res, 200, { ok: true }); }
+  // "coming home" from the phone's location (iPhone Shortcuts / Android Tasker automation): one secret link per person
+  if (p === '/hook/geo') {
+    if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' });
+    const hooks = getS('geoHooks', {}) || {}; const k = String(url.searchParams.get('k') || ''); const h = k.length >= 20 && hooks[k];
+    const sv = String(url.searchParams.get('s') || ''); if (!h || !['home', 'away', 'coming'].includes(sv)) return send(res, 404, { error: 'hook' });
+    // owner's house: arriving / on the way home warms the rooms through the house engine
+    if (CASA_URL && HEAT_VIA && sv !== 'away') { try { await houseCall('/coming', { who: h.name }); } catch (e) { console.error('coming', e.message); } if (sv === 'coming') return send(res, 200, { ok: true, state: sv }); }
+    if (sv === 'coming') return send(res, 200, { ok: true, state: sv });
+    h.state = sv; h.at = Date.now(); setS('geoHooks', hooks); geoApply(h.name, sv); return send(res, 200, { ok: true, state: sv });
+  }
+  if (p === '/api/changelog') { let c = []; try { c = JSON.parse(fs.readFileSync(path.join(__dirname, 'changelog.json'), 'utf8')); } catch {} return send(res, 200, { version: VERSION, latest: getS('latest', null), entries: c }); }
+  if (PUBLIC_DEMO) {
+    if (m === 'POST') { const ip = ipOf(req); const f = (fails.get('d' + ip) || []).filter(x => Date.now() - x < 60000); if (f.length >= 60) return send(res, 429, { error: 'wait' }); f.push(Date.now()); fails.set('d' + ip, f); }
+  if (p === '/api/hello') return send(res, 200, { users: true, user: 'Demo', version: VERSION, demo: true, publicDemo: true, readonly: false, lang: 'de' });
+    if (['/api/register', '/api/login', '/api/logout', '/api/password', '/api/setup/pair', '/api/setup/unpair', '/api/settings'].includes(p) && m === 'POST') return send(res, 403, { error: 'demo' });
+    if (p === '/api/zone' && m === 'POST') { const b = await readBody(req); if (b.sched == null) return send(res, 403, { error: 'demo' }); db.prepare('UPDATE zones SET sched_on=? WHERE aid=?').run(b.sched ? 1 : 0, String(b.aid)); return send(res, 200, { ok: true }); }
+  }
+  // hosted on our server: nothing that looks at a local network (it would be OURS), no local radios/bridges
+  if (HOSTED && (['/api/network', '/api/presence/scan', '/api/presence/phone', '/api/setup/discover', '/api/setup/pair', '/api/setup/unpair', '/api/hk/pairings', '/api/hk/unpair', '/api/matter', '/api/zigbee', '/api/zigbee/permit', '/api/lan'].includes(p) || (p === '/api/ha' && m === 'POST'))) return send(res, 404, { error: 'hosted' });
+  if (p === '/api/hello') { const u = userOf(req); return send(res, 200, { users: hasUsers(), hosted: HOSTED, cloud: !!(req.socket && req.socket.isRelay), padmin: !!(u && u.padmin), user: u ? u.name : null, version: VERSION, demo: !!hkMock, readonly: READONLY && !HEAT_VIA, via: !!HEAT_VIA, lang: (u && u.lang) || getS('lang', 'de'), lan: isLan(req), lanOn: !!LAN_URL }); }
+  if (p === '/api/register' && m === 'POST') {
+    if (hasUsers()) return send(res, 403, { error: 'exists' });
+    const b = await readBody(req);
+    if (!b.name || String(b.pass || '').length < 8) return send(res, 400, { error: 'pass8' });
+    db.prepare('INSERT INTO users (name, pass) VALUES (?,?)').run(String(b.name).slice(0, 40), hash(String(b.pass)));
+    return login(res, String(b.name));
+  }
+  if (p === '/api/login' && m === 'POST') {
+    const ip = ipOf(req); const f = (fails.get(ip) || []).filter(t => Date.now() - t < 15 * 60000);
+    if (f.length >= 10) return send(res, 429, { error: 'wait' });
+    const b = await readBody(req);
+    // name without case and spaces (phones write "Anna" on their own)
+    let u = db.prepare('SELECT * FROM users WHERE lower(name)=lower(?)').get(String(b.name || '').trim());
+    if (!u || !check(String(b.pass || ''), u.pass)) {
+      u = await legacyLogin(String(b.pass || ''));   // the passwords of a previous panel keep working (owner's house)
+      if (!u) { f.push(Date.now()); fails.set(ip, f); return send(res, 401, { error: 'wrong' }); }
+    }
+    return login(res, u.name);
+  }
+  // forgot password: a 6-digit code goes as push to the phones of that account (no e-mail needed) and into the server log
+  // (docker logs / pm2 logs) for whoever runs the machine. 15 minutes, 5 tries, the answer never says whether the name exists.
+  if (p === '/api/forgot' && m === 'POST' && !PUBLIC_DEMO) {
+    const ip = ipOf(req); const f = (forgotHits.get(ip) || []).filter(t => Date.now() - t < 3600000);
+    if (f.length >= 5) return send(res, 429, { error: 'wait' }); f.push(Date.now()); forgotHits.set(ip, f);
+    const b = await readBody(req); const u = db.prepare('SELECT * FROM users WHERE lower(name)=lower(?)').get(String(b.name || '').trim());
+    if (u) {
+      const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+      db.prepare('DELETE FROM pw_resets WHERE user_id=?').run(u.id);
+      db.prepare('INSERT INTO pw_resets (user_id, hash, exp, tries) VALUES (?,?,?,0)').run(u.id, sha(code), Date.now() + 15 * 60000);
+      console.log(`[forgot] password reset code for "${u.name}": ${code} (15 min)`);
+      await pushUser(u.id, { de: 'Passwort zurücksetzen', en: 'Reset password', ro: 'Resetare parola' }, { de: `Code: ${code}. Gilt 15 Minuten. Nicht angefragt? Einfach ignorieren.`, en: `Code: ${code}. Valid for 15 minutes. Not you? Just ignore it.`, ro: `Cod: ${code}. Valabil 15 minute. Nu ai cerut? Ignora mesajul.` });
+    }
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/forgot/reset' && m === 'POST' && !PUBLIC_DEMO) {
+    const b = await readBody(req); const u = db.prepare('SELECT * FROM users WHERE lower(name)=lower(?)').get(String(b.name || '').trim());
+    const r = u && db.prepare('SELECT * FROM pw_resets WHERE user_id=?').get(u.id);
+    if (!r || r.exp < Date.now() || r.tries >= 5) return send(res, 400, { error: 'code' });
+    db.prepare('UPDATE pw_resets SET tries=tries+1 WHERE user_id=?').run(u.id);
+    const got = Buffer.from(sha(String(b.code || '').trim())), want = Buffer.from(r.hash);
+    if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return send(res, 400, { error: 'code' });
+    if (String(b.pass || '').length < 8) return send(res, 400, { error: 'pass8' });
+    db.prepare('UPDATE users SET pass=? WHERE id=?').run(hash(String(b.pass)), u.id);
+    db.prepare('DELETE FROM pw_resets WHERE user_id=?').run(u.id); db.prepare('DELETE FROM sessions WHERE user_id=?').run(u.id); db.prepare('DELETE FROM lan_tickets WHERE user_id=?').run(u.id);
+    return login(res, u.name);
+  }
+  const user = PUBLIC_DEMO ? { id: 0, name: 'Demo', role: 'demo' } : userOf(req);
+  if (!user) return send(res, 401, { error: 'login' });
+  // family accounts: may change temperatures, air rooms, mark windows, set away, get notifications; nothing else
+  const FAMILY_OK = ['/api/lan', '/api/lang', '/api/things/act', '/api/logout', '/api/set', '/api/resume', '/api/vent', '/api/boost', '/api/geo', '/api/window', '/api/away', '/api/push', '/api/password'];
+  // home-network link: a ticket that logs this person in on the LAN address (only accepted there), so the app
+  // still opens on the home Wi-Fi when the internet is down. Renewed by the app, the old one is dropped.
+  if (p === '/api/lan' && m === 'POST') {
+    if (!LAN_URL || isLan(req) || !user.id) return send(res, 200, { url: null });
+    const b = await readBody(req).catch(() => ({}));
+    if (b.old) db.prepare('DELETE FROM lan_tickets WHERE hash=? AND user_id=?').run(sha(b.old), user.id);
+    db.prepare('DELETE FROM lan_tickets WHERE exp < ?').run(Date.now());
+    const tk = crypto.randomBytes(24).toString('hex');
+    db.prepare('INSERT INTO lan_tickets VALUES (?,?,?)').run(sha(tk), user.id, Date.now() + 180 * 86400000);
+    return send(res, 200, { url: LAN_URL + '/lan?t=' + tk, base: LAN_URL });
+  }
+  if (user.role === 'family' && m === 'POST' && !FAMILY_OK.includes(p)) return send(res, 403, { error: 'family' });
+  // full family access: everything except inviting people and pairing/unpairing the thermostats (main user only)
+  if (user.role === 'family_full' && (p === '/api/users' || (m === 'POST' && ['/api/setup/pair', '/api/setup/unpair', '/api/register'].includes(p)))) return send(res, 403, { error: 'family' });
+  // with HEAT_VIA the other controller runs airing, boost, away and the care rules: refuse instead of pretending
+  if (HEAT_VIA && m === 'POST' && ['/api/vent', '/api/boost', '/api/away', '/api/care', '/api/limits', '/api/zone'].concat(houseOn() ? [] : ['/api/plan', '/api/copy-plan', '/api/energy/apply']).includes(p)) return send(res, 409, { error: 'via' });   // with the house engine the plan is edited there
+  if (p === '/api/lang' && m === 'POST') {   // the person's own language, kept on the account so every phone shows the same
+    const b = await readBody(req); if (!['de', 'en', 'ro'].includes(b.lang)) return send(res, 400, { error: 'lang' });
+    db.prepare('UPDATE users SET lang=? WHERE id=?').run(b.lang, user.id); return send(res, 200, { ok: true });
+  }
+  if (p === '/api/cloud' && !CLOUD_ON) return send(res, 404, { error: 'off' });
+  if (p === '/api/cloud') {   // remote access through home.jurma.site: link with a code from the portal, unlink
+    if (user.role !== 'admin' && user.role != null) return send(res, 403, { error: 'family' });
+    const c = getS('cloud', null);
+    if (m === 'GET') return send(res, 200, { url: (c && c.url) || CLOUD_URL, linked: !!(c && c.key), name: c && c.name, at: c && c.at, ...cloudAgent.status() });
+    const b = await readBody(req);
+    if (b.unlink) { await cloudAgent.unlink(c); setS('cloud', null); return send(res, 200, { ok: true }); }
+    let what;
+    if (b.email) { if (!b.pass) return send(res, 400, { error: 'wrong' }); what = { email: String(b.email).slice(0, 200), pass: String(b.pass).slice(0, 200), name: String(b.name || getS('homeName', '') || '').slice(0, 40) }; }
+    else { if (!/^[A-Za-z0-9 -]{8,12}$/.test(String(b.code || ''))) return send(res, 400, { error: 'code' }); what = String(b.code); }
+    try { const nc = await cloudAgent.link(CLOUD_URL, what); setS('cloud', nc); cloudAgent.loop(() => getS('cloud', null), VERSION); return send(res, 200, { ok: true, name: nc.name }); }
+    catch (e) { return send(res, 400, { error: ['code', 'wrong', 'unverified', 'wait', 'max'].includes(e.code) ? e.code : 'net' }); }
+  }
+  if (p === '/api/users' && m === 'GET') { if (/^family/.test(user.role || '')) return send(res, 403, { error: 'family' }); return send(res, 200, { users: db.prepare('SELECT id, name, role FROM users ORDER BY id').all(), max: FAMILY_MAX }); }
+  if (p === '/api/users' && m === 'POST') {
+    if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' });
+    const b = await readBody(req); const nm = String(b.name || '').trim().slice(0, 40);
+    if (b.op === 'add') {
+      if (db.prepare("SELECT COUNT(*) n FROM users WHERE role LIKE 'family%'").get().n >= FAMILY_MAX) return send(res, 409, { error: 'fammax', max: FAMILY_MAX });
+      if (!nm) return send(res, 400, { error: 'name' }); if (String(b.pass || '').length < 8) return send(res, 400, { error: 'pass8' });
+      if (db.prepare('SELECT 1 FROM users WHERE name=?').get(nm)) return send(res, 409, { error: 'exists' });
+      db.prepare('INSERT INTO users (name, pass, role) VALUES (?,?,?)').run(nm, hash(String(b.pass)), b.full ? 'family_full' : 'family'); return send(res, 200, { ok: true });
+    }
+    if (b.op === 'role') { const u = db.prepare('SELECT * FROM users WHERE id=?').get(Number(b.id)); if (!u || !/^family/.test(u.role || '')) return send(res, 400, { error: 'user' }); db.prepare('UPDATE users SET role=? WHERE id=?').run(b.full ? 'family_full' : 'family', u.id); return send(res, 200, { ok: true }); }
+    if (b.op === 'pass') { const u = db.prepare('SELECT * FROM users WHERE id=?').get(Number(b.id)); if (!u || !/^family/.test(u.role || '')) return send(res, 404, { error: 'nf' }); if (String(b.pass || '').length < 8) return send(res, 400, { error: 'pass8' }); db.prepare('UPDATE users SET pass=? WHERE id=?').run(hash(String(b.pass)), u.id); db.prepare('DELETE FROM sessions WHERE user_id=?').run(u.id); db.prepare('DELETE FROM lan_tickets WHERE user_id=?').run(u.id); return send(res, 200, { ok: true }); }
+    if (b.op === 'del') { const u = db.prepare('SELECT * FROM users WHERE id=?').get(Number(b.id)); if (!u || !/^family/.test(u.role || '')) return send(res, 400, { error: 'user' }); db.prepare('DELETE FROM sessions WHERE user_id=?').run(u.id); db.prepare('DELETE FROM lan_tickets WHERE user_id=?').run(u.id); db.prepare('DELETE FROM users WHERE id=?').run(u.id); return send(res, 200, { ok: true }); }
+    return send(res, 400, { error: 'op' });
+  }
+  if (p === '/api/logout' && m === 'POST') { db.prepare('DELETE FROM sessions WHERE token=?').run(cookies(req).tl_s); return send(res, 200, { ok: true }, { 'Set-Cookie': 'tl_s=; Path=/; Max-Age=0' }); }
+
+
+  // ── devices beyond the heating: cameras now, more kinds follow (app/things) ──
+  if (p === '/api/things' && m === 'GET') {
+    const rows = db.prepare('SELECT t.*, r.name room FROM things t LEFT JOIN rooms r ON r.id = t.room_id ORDER BY t.sort, t.id').all();
+    const admin = !/^family$/.test(user.role || '');
+    let hk = [];     // HomeKit accessories of every pairing (lights, plugs, purifiers, sensors, covers, locks ...)
+    if (DRV.homekit) { try { hk = (await DRV.homekit.things()).things.filter(x => x.kind !== 'error' || admin).map(x => ({ ...x, id: 'h:' + x.key, hk: true })); } catch (e) { if (!/ECONNREFUSED|not found/.test(e.message)) console.error('hk things', e.message); } }
+    if (hkMock && hkMock.things) hk = hkMock.things().map(x => ({ ...x, id: 'h:' + x.key, hk: true }));
+    let casa = [];   // CASA_URL: devices run by another local engine (owner's house: purifier, dishwasher, Alexa lights)
+    if (CASA_URL) { try { const r = await fetch(CASA_URL + '/things', { signal: AbortSignal.timeout(5000) }); if (r.ok) casa = (await r.json()).things.map(x => ({ ...x, id: 'c:' + x.id, ext: true })); } catch (e) { console.error('casa', e.message); } }
+    // Shelly, Hue, Tasmota, WLED: asked live (local network, a few ms), shown like HomeKit accessories
+    const loc = (await Promise.all(rows.filter(r => things.KINDS[r.kind] && things.KINDS[r.kind].multi).map(async r => {
+      try { return (await Promise.race([things.KINDS[r.kind].items(JSON.parse(r.cfg || '{}')), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 7000))])).map(x => ({ ...x, id: `d:${r.id}:${x.key}`, room: r.room })); }
+      catch (e) { return admin ? [{ id: `d:${r.id}:`, key: '', kind: 'error', name: r.name, error: e.message }] : []; }
+    }))).flat();
+    hk = hk.concat(loc);
+    if (DRV.fritz && DRV.fritz.things) { try { hk = hk.concat((await DRV.fritz.things()).map(x => ({ ...x, id: 'f:' + x.key }))); } catch (e) { if (admin) hk.push({ id: 'f:', key: '', kind: 'error', name: 'FRITZ!Box', error: e.message }); } }
+    if (DRV.zigbee && DRV.zigbee.things) { try { hk = hk.concat((await DRV.zigbee.things()).map(x => ({ ...x, id: 'z:' + x.key }))); } catch (e) { if (admin) hk.push({ id: 'z:', key: '', kind: 'error', name: 'Zigbee', error: e.message }); } }
+    if (DRV.matter) { try { hk = hk.concat((await DRV.matter.things()).map(x => ({ ...x, id: 'm:' + x.key }))); } catch (e) { if (admin) hk.push({ id: 'm:', key: '', kind: 'error', name: 'Matter', error: e.message }); } }
+    return send(res, 200, { kinds: things.kinds(), admin, casaPanel: casaOn(), ext: casa, hk, hkOn: !!(DRV.homekit || hkMock), matterOn: !!DRV.matter, setup: admin ? getS('setup', null) : null, cloudLinked: !!(getS('cloud', null) || {}).key, things: rows.map(r => ({ id: r.id, kind: r.kind, name: r.name, room_id: r.room_id, room: r.room, at: r.at, state: JSON.parse(r.state || 'null'), cfg: admin ? things.publicCfg(r.kind, JSON.parse(r.cfg || '{}')) : undefined })) });
+  }
+  if (p === '/api/things' && m === 'POST') {
+    if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' });
+    const b = await readBody(req);
+    if (b.op === 'del') { db.prepare('DELETE FROM things WHERE id=?').run(Number(b.id)); return send(res, 200, { ok: true }); }
+    const old = b.id ? db.prepare('SELECT * FROM things WHERE id=?').get(Number(b.id)) : null;
+    if (b.id && !old) return send(res, 404, { error: 'thing' });
+    const kind = old ? old.kind : String(b.kind || ''); const K = things.KINDS[kind]; if (!K) return send(res, 400, { error: 'kind' });
+    let cfg; try { cfg = things.cleanCfg(kind, b.cfg || {}, old ? JSON.parse(old.cfg || '{}') : {}); } catch (e) { return send(res, 400, { error: e.message }); }
+    const name = String(b.name || '').trim().slice(0, 60) || K.label[getS('lang', 'de')] || K.label.de;
+    const rid = b.room_id && db.prepare('SELECT id FROM rooms WHERE id=?').get(Number(b.room_id)) ? Number(b.room_id) : null;
+    let state; try { if (K.prepare) cfg = await K.prepare(cfg); state = { ...(await K.poll(cfg)), error: null }; } catch (e) { state = { ok: false, error: String(e.message).slice(0, 120) }; }
+    if (b.test) return send(res, 200, { state });
+    if (K.prepare && !state.ok && state.error === 'link') return send(res, 200, { state });   // Hue: nothing saved until the bridge button was pressed
+    let id = old ? old.id : null;
+    if (old) db.prepare('UPDATE things SET name=?, room_id=?, cfg=?, state=?, at=? WHERE id=?').run(name, rid, JSON.stringify(cfg), JSON.stringify(state), Date.now(), id);
+    else id = Number(db.prepare('INSERT INTO things (kind, name, room_id, cfg, state, at, sort) VALUES (?,?,?,?,?,?,(SELECT COALESCE(MAX(sort),-1)+1 FROM things))').run(kind, name, rid, JSON.stringify(cfg), JSON.stringify(state), Date.now()).lastInsertRowid);
+    return send(res, 200, { id, state });
+  }
+  if (p === '/api/things/act' && m === 'POST') {
+    const b = await readBody(req); const id = String(b.id || '');
+    if (id.startsWith('f:')) { if (!DRV.fritz) return send(res, 404, { error: 'thing' }); if (!((b.prop === 'on' && typeof b.value === 'boolean') || (b.prop === 'brightness' && typeof b.value === 'number' && Number.isFinite(b.value)))) return send(res, 400, { error: 'value' }); try { await DRV.fritz.thing(id.slice(2), b.prop, b.value); return send(res, 200, { ok: true }); } catch (e) { return send(res, 400, { error: e.message }); } }
+    if (id.startsWith('m:')) {   // Matter device
+      if (!DRV.matter) return send(res, 404, { error: 'thing' }); const prop = String(b.prop || ''); const v = b.value;
+      if (!/^[a-zA-Z]{1,20}$/.test(prop) || !(typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)))) return send(res, 400, { error: 'value' });
+      try { await DRV.matter.thing(id.slice(2), prop, v); return send(res, 200, { ok: true }); } catch (e) { return send(res, 400, { error: e.message }); }
+    }
+    if (id.startsWith('z:')) {   // Zigbee light / plug via zigbee2mqtt
+      if (!DRV.zigbee || !DRV.zigbee.thing) return send(res, 404, { error: 'thing' });
+      if (!((b.prop === 'on' && typeof b.value === 'boolean') || (b.prop === 'brightness' && typeof b.value === 'number' && Number.isFinite(b.value)))) return send(res, 400, { error: 'value' });
+      try { await DRV.zigbee.thing(id.slice(2), b.prop, b.value); return send(res, 200, { ok: true }); } catch (e) { return send(res, 400, { error: e.message }); }
+    }
+    if (id.startsWith('d:')) {   // Shelly / Hue / Tasmota / WLED
+      const mm = /^d:(\d+):([\w:.-]{1,80})$/.exec(id); const prop = String(b.prop || ''); const v = b.value;
+      const r = mm && db.prepare('SELECT * FROM things WHERE id=?').get(Number(mm[1])); const K = r && things.KINDS[r.kind];
+      if (!K || !K.act) return send(res, 404, { error: 'thing' });
+      if (!/^[a-zA-Z]{1,20}$/.test(prop) || !(typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)))) return send(res, 400, { error: 'value' });
+      try { await K.act(JSON.parse(r.cfg || '{}'), mm[2], prop, v); return send(res, 200, { ok: true }); } catch (e) { return send(res, 400, { error: e.message }); }
+    }
+    if (id.startsWith('h:')) {   // HomeKit accessory: one property at a time
+      const prop = String(b.prop || ''); if (!/^[a-zA-Z]{1,20}$/.test(prop)) return send(res, 400, { error: 'prop' });
+      const v = b.value; if (!(typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)))) return send(res, 400, { error: 'value' });
+      try { if (hkMock && hkMock.thing) hkMock.thing(id.slice(2), prop, v); else if (DRV.homekit) await DRV.homekit.thing(id.slice(2), prop, v); else return send(res, 404, { error: 'thing' }); return send(res, 200, { ok: true }); }
+      catch (e) { return send(res, 400, { error: e.message }); }
+    }
+    if (PUBLIC_DEMO || !CASA_URL) return send(res, 403, { error: 'demo' });
+    if (!id.startsWith('c:')) return send(res, 400, { error: 'thing' });
+    const body = { id: id.slice(2) }; for (const k of ['on', 'fan', 'level', 'program', 'delayMin']) if (b[k] != null) body[k] = b[k]; if (b.auto === true) body.auto = true; if (b.startAt === 2 || b.startAt === 3) body.startAt = b.startAt; if (b.stop === true) body.stop = true; if (b.opts && typeof b.opts === 'object') body.opts = { HalfLoad: b.opts.HalfLoad === true, IntensivZone: b.opts.IntensivZone === true, VarioSpeedPlus: b.opts.VarioSpeedPlus === true };
+    try { const r = await fetch(CASA_URL + '/things/act', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) }); const j = await r.json().catch(() => ({})); return send(res, r.ok ? 200 : 400, r.ok ? { ok: true } : { error: j.error || 'HTTP ' + r.status }); }
+    catch (e) { return send(res, 502, { error: e.message }); }
+  }
+  if ((p === '/api/things/snap' || p === '/api/things/live') && m === 'GET') {
+    const r = db.prepare('SELECT * FROM things WHERE id=?').get(Number(url.searchParams.get('id'))); const K = r && things.KINDS[r.kind];
+    if (!K || !K.snap) return send(res, 404, { error: 'thing' });
+    const cfg = JSON.parse(r.cfg || '{}');
+    try {
+      if (p === '/api/things/live') { if (await K.live(cfg, res)) return; return send(res, 404, { error: 'nolive' }); }
+      const c = snapCache.get(r.id); let s = c && Date.now() - c.at < 900 ? c.s : null;
+      if (!s) { s = await K.snap(cfg); snapCache.set(r.id, { at: Date.now(), s }); }
+      res.writeHead(200, { 'Content-Type': s.type, 'Cache-Control': 'no-store', 'Content-Length': s.buf.length, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" });
+      return res.end(s.buf);
+    } catch (e) { if (!res.headersSent) return send(res, 502, { error: String(e.message).slice(0, 120) }); return; }
+  }
+  if (p === '/api/weekly') return send(res, 200, weekly());
+  if (p === '/api/push' && m === 'GET') {
+    const ep = url.searchParams.get('endpoint'); const s = ep && db.prepare('SELECT topics FROM push_subs WHERE endpoint=?').get(ep);
+    return send(res, 200, { key: vapid().publicKey, topics: TOPICS, subscribed: !!s, mine: s ? JSON.parse(s.topics) : null, devices: db.prepare('SELECT COUNT(*) n FROM push_subs').get().n });
+  }
+  if (p === '/api/push' && m === 'POST') {
+    if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' });
+    const b = await readBody(req);
+    if (b.op === 'test') return send(res, 200, { sent: await notify('test', TK('heat'), TK('pushTest'), 'test') });
+    const sub = b.sub || {}; if (!/^https:\/\//.test(String(sub.endpoint || '')) || !sub.keys || !sub.keys.p256dh || !sub.keys.auth) return send(res, 400, { error: 'sub' });
+    if (b.op === 'off') { db.prepare('DELETE FROM push_subs WHERE endpoint=?').run(sub.endpoint); return send(res, 200, { ok: true }); }
+    const topics = (Array.isArray(b.topics) ? b.topics : TOPICS).filter(x => TOPICS.includes(x));
+    db.prepare('INSERT INTO push_subs (endpoint, p256dh, auth, user_id, topics, created, lang) VALUES (?,?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET p256dh=excluded.p256dh, auth=excluded.auth, topics=excluded.topics, lang=excluded.lang').run(String(sub.endpoint), String(sub.keys.p256dh), String(sub.keys.auth), user.id, JSON.stringify(topics), Date.now(), ['de', 'en', 'ro'].includes(b.lang) ? b.lang : null);
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/rooms' && m === 'POST') {
+    const b = await readBody(req); const nm = x => String(x || '').trim().slice(0, 40);
+    const maxSort = () => (db.prepare('SELECT MAX(sort) m FROM rooms').get().m ?? -1) + 1;
+    if (b.op === 'rename') { if (!nm(b.name)) return send(res, 400, { error: 'name' }); db.prepare('UPDATE rooms SET name=? WHERE id=?').run(nm(b.name), Number(b.id)); }
+    else if (b.op === 'move') {
+      const list = db.prepare('SELECT id FROM rooms ORDER BY sort, id').all().map(r => r.id); const i = list.indexOf(Number(b.id)); const j = i + (b.dir < 0 ? -1 : 1);
+      if (i >= 0 && j >= 0 && j < list.length) { [list[i], list[j]] = [list[j], list[i]]; list.forEach((id, k) => db.prepare('UPDATE rooms SET sort=? WHERE id=?').run(k, id)); }
+    } else if (b.op === 'assign') {           // move a thermostat into a room (existing id, or a new room with name)
+      const aid = String(b.aid); const z = db.prepare('SELECT * FROM zones WHERE aid=?').get(aid); if (!z) return send(res, 404, { error: 'device' });
+      let rid = Number(b.room);
+      if (b.room === 'new') { if (!nm(b.name)) return send(res, 400, { error: 'name' }); rid = Number(db.prepare('INSERT INTO rooms (name, sort) VALUES (?,?)').run(nm(b.name), maxSort()).lastInsertRowid); }
+      else if (!db.prepare('SELECT 1 FROM rooms WHERE id=?').get(rid)) return send(res, 404, { error: 'room' });
+      const lead = db.prepare('SELECT * FROM zones WHERE room_id=? AND aid<>? ORDER BY sort, aid').get(rid, aid);
+      db.prepare('UPDATE zones SET room_id=? WHERE aid=?').run(rid, aid);
+      if (lead) {                              // joins a room: takes over its schedule
+        db.prepare('UPDATE zones SET sched_on=? WHERE aid=?').run(lead.sched_on, aid);
+        db.prepare('DELETE FROM blocks WHERE aid=?').run(aid);
+        db.prepare('INSERT INTO blocks SELECT ?, day, min, temp FROM blocks WHERE aid=?').run(aid, lead.aid);
+        delete st.sent[aid]; delete st.override[aid];
+      }
+      ensureRooms(); setTimeout(scheduleTick, 50);
+    } else if (b.op === 'device') { if (!nm(b.name)) return send(res, 400, { error: 'name' }); db.prepare('UPDATE zones SET name=? WHERE aid=?').run(nm(b.name), String(b.aid)); }
+    else if (b.op === 'delete') {             // its thermostats get their own rooms again
+      db.prepare('UPDATE zones SET room_id=NULL WHERE room_id=?').run(Number(b.id)); db.prepare('DELETE FROM rooms WHERE id=?').run(Number(b.id)); ensureRooms();
+    } else return send(res, 400, { error: 'op' });
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/state') {
+    const zones = roomsView();
+    const devices = db.prepare('SELECT z.aid, z.name, z.room_id, r.name room FROM zones z LEFT JOIN rooms r ON r.id = z.room_id ORDER BY r.sort, z.sort, z.aid').all().map(d => { const l = live.zones.find(x => x.aid === d.aid) || {}; return { ...d, driver: d.aid.split(':')[0], model: l.model || null, temp: l.temp ?? null, battery: l.battery ?? null, batteryLow: l.batteryLow === 1 || l.batteryLow === true, online: !!l.aid }; });
+    const rooms = db.prepare('SELECT id, name, sort FROM rooms ORDER BY sort, id').all();
+    return send(res, 200, { boostMin: careCfg().boostMin, hum: { min: careCfg().humMin, max: careCfg().humMax, mould: careCfg().humMould }, links: (() => { const l = getS('latest', null) || {}; return { donate: process.env.DONATE_URL || l.donate || null, support: process.env.SUPPORT_URL || !l.support || /jurma\.site\/\?support=home/.test(l.support) ? SUPPORT_URL : l.support }; })(), gifts: false, role: user.role || 'admin', devices, rooms, license: lic(), presence: presState(), ok: live.ok, at: live.at, paired: live.paired, error: live.error, zones, outdoor: outdoor(), location: getS('location', null) ? getS('location').name : null, away: getS('away', null), dayType: dayType(new Date()), readonly: READONLY && !HEAT_VIA, via: !!HEAT_VIA, demo: !!hkMock });
+  }
+  if (p === '/api/set' && m === 'POST') {
+    const b = await readBody(req); const aid = String(b.aid);
+    let t = Math.round(Math.max(5, Math.min(25, Number(b.target))) * 2) / 2;
+    if (!Number.isFinite(t)) return send(res, 400, { error: 'temp' });
+    t = clampRoom(aid, t);
+    if (HEAT_VIA) { try { await heatVia(aid, 'set', t, user.name); note(aid, TK('user', { u: user.name, t: Number(t) })); return send(res, 200, { ok: true }); } catch (e) { return send(res, 502, { error: e.message }); } }
+    if (READONLY) return send(res, 409, { error: 'readonly' });
+    await manualSet(aid, t, user.name);
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/resume' && m === 'POST' && HEAT_VIA) { const b = await readBody(req); try { await heatVia(b.aid, 'auto', null, user.name); note(String(b.aid), TK('over')); return send(res, 200, { ok: true }); } catch (e) { return send(res, 502, { error: e.message }); } }
+  if (p === '/api/resume' && m === 'POST') { const b = await readBody(req); for (const a of members(b.aid)) { delete st.override[a]; delete st.sent[a]; } setTimeout(scheduleTick, 50); return send(res, 200, { ok: true }); }
+  if (p === '/api/zone' && m === 'POST') {
+    const b = await readBody(req); const aid = String(b.aid);
+    if (b.name != null) db.prepare('UPDATE zones SET name=? WHERE aid=?').run(String(b.name).slice(0, 40), aid);
+    if (b.sched != null) for (const a of members(aid)) { db.prepare('UPDATE zones SET sched_on=? WHERE aid=?').run(b.sched ? 1 : 0, a); delete st.sent[a]; delete st.override[a]; }
+    return send(res, 200, { ok: true });
+  }
+  const hp = houseOn() ? house.plan[roomOfAid(url.searchParams.get('aid') || '')] : null;
+  if (p === '/api/plan' && m === 'GET' && hp) {
+    const conv = l => (l || []).map(([tm, c]) => ({ min: hm2min(tm), temp: c }));
+    return send(res, 200, { work: conv(hp.work), weekend: conv(hp.weekend), house: { custom: !!hp.custom, night: house.night, local: !!house.local, minTemp: house.minTemp } });
+  }
+  if (p === '/api/house/auto') {
+    if (!houseOn()) return send(res, 404, { error: 'house' });
+    try {
+      if (m === 'GET') { const r = await fetch(CASA_URL + '/house/auto', { signal: AbortSignal.timeout(5000) }); return send(res, r.status, await r.json()); }
+      if (m === 'POST') return send(res, 200, await houseCall('/house/auto', await readBody(req)));
+    } catch (e) { return send(res, 502, { error: e.message }); }
+  }
+  if (p === '/api/house/night' && m === 'POST') {
+    if (!houseOn()) return send(res, 404, { error: 'house' });
+    const b = await readBody(req); const n = x => { const v = Math.round(Number(x) * 2) / 2; return v >= 16 && v <= 25 ? v : null; };
+    if (n(b.temp) == null || n(b.rest) == null) return send(res, 400, { error: 'temp' });
+    const flags = {}; for (const k of ['tv', 'windows', 'leaveWindows']) if (typeof b[k] === 'boolean') flags[k] = b[k];
+    try { return send(res, 200, await houseCall('/house/night', { temp: n(b.temp), rest: n(b.rest), ...flags })); } catch (e) { return send(res, 502, { error: e.message }); }
+  }
+  if (houseOn() && (p === '/api/plan' || p === '/api/copy-plan') && m === 'POST') {
+    const b = await readBody(req);
+    const toRows = l => (Array.isArray(l) ? l : []).map(r => [String(r.time || '').slice(0, 5), Number(r.temp)]);
+    try {
+      if (p === '/api/plan') { const room = roomOfAid(b.aid); if (!house.plan[room]) return send(res, 404, { error: 'room' }); await houseCall('/house/plan', { room, work: toRows(b.work), weekend: toRows(b.weekend), reset: !!b.reset, who: user.name }); }
+      else { const src = house.plan[roomOfAid(b.from)]; if (!src) return send(res, 404, { error: 'room' }); for (const to of [...new Set((b.to || []).map(roomOfAid))]) if (to && to !== roomOfAid(b.from) && house.plan[to]) await houseCall('/house/plan', { room: to, work: src.work, weekend: src.weekend, who: user.name }); }
+      return send(res, 200, { ok: true });
+    } catch (e) { return send(res, 400, { error: e.message }); }
+  }
+  if (p === '/api/plan' && m === 'GET') {
+    const aid = String(url.searchParams.get('aid'));
+    return send(res, 200, { work: planFor(aid, 'work'), weekend: planFor(aid, 'weekend') });
+  }
+  if (p === '/api/plan' && m === 'POST') {
+    const b = await readBody(req); const aid = String(b.aid);
+    for (const day of ['work', 'weekend']) {
+      if (!Array.isArray(b[day])) continue;
+      const rows = sched.clean(b[day]);
+      if (rows.error) return send(res, 400, { error: rows.error });
+      db.exec('BEGIN');
+      for (const a of members(aid)) {
+        db.prepare('DELETE FROM blocks WHERE aid=? AND day=?').run(a, day);
+        const ins = db.prepare('INSERT INTO blocks VALUES (?,?,?,?)');
+        for (const r of rows) ins.run(a, day, r.min, r.temp);
+      }
+      db.exec('COMMIT');
+    }
+    for (const a of members(aid)) delete st.sent[a]; setTimeout(scheduleTick, 50);
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/copy-plan' && m === 'POST') {
+    const b = await readBody(req); const from = String(b.from);
+    const src = db.prepare('SELECT day, min, temp FROM blocks WHERE aid=?').all(from);
+    for (const to of [...new Set((b.to || []).flatMap(x => members(x)))]) {
+      if (to === from) continue;
+      db.prepare('DELETE FROM blocks WHERE aid=?').run(to);
+      const ins = db.prepare('INSERT INTO blocks VALUES (?,?,?,?)'); for (const r of src) ins.run(to, r.day, r.min, r.temp);
+      delete st.sent[to];
+    }
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/away' && m === 'POST') {
+    const b = await readBody(req);
+    if (!b.on) setS('away', null); else setS('away', { temp: Math.max(5, Math.min(21, Number(b.temp) || 17)), until: b.until ? Number(b.until) : null, at: Date.now() });
+    Object.keys(st.sent).forEach(k => delete st.sent[k]); setTimeout(scheduleTick, 50);
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/stats') {
+    const aid = String(url.searchParams.get('aid')); const range = String(url.searchParams.get('range') || 'day');
+    if (!insights.RANGES[range]) return send(res, 400, { error: 'range' });
+    const span = insights.RANGES[range].span * 2 + 31 * 86400000;
+    const rows = db.prepare('SELECT at, temp, hum, target, heating FROM samples WHERE aid=? AND at > ? ORDER BY at').all(aid, Date.now() - span);
+    const out = db.prepare("SELECT at, temp, hum FROM samples WHERE aid='out' AND at > ? ORDER BY at").all(Date.now() - insights.RANGES[range].span);
+    const r = insights.stats(rows, range);
+    r.outAvg = out.length ? Math.round(out.reduce((a, x) => a + x.temp, 0) / out.length * 10) / 10 : null;
+    return send(res, 200, r);
+  }
+  if (p === '/api/presence' && m === 'GET') {
+    const phones = db.prepare('SELECT p.mac, p.name, n.last_seen, n.host, n.vendor FROM phones p LEFT JOIN netdev n ON n.mac=p.mac').all().map(x => ({ ...x, home: x.last_seen && Date.now() - x.last_seen < presCfg().awayAfter * 60000 }));
+    const devices = db.prepare('SELECT * FROM netdev WHERE mac NOT IN (SELECT mac FROM phones) ORDER BY last_seen DESC').all().map(d => ({ ...d, phone: presence.looksLikePhone(d) }));
+    return send(res, 200, { cfg: presCfg(), state: presState(), phones, devices, rules: getS('devRules', {}) || {}, demo: !!hkMock });
+  }
+  if (p === '/api/ics' && m === 'GET') return send(res, 200, { cfg: getS('icsCfg', null), cache: getS('icsCache', null) });
+  if (p === '/api/ics' && m === 'POST') {
+    if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' });
+    const b = await readBody(req);
+    if (!b.url) { setS('icsCfg', null); setS('icsCache', null); return send(res, 200, { ok: true }); }
+    try { new URL(String(b.url).replace(/^webcal:/i, 'https:')); } catch { return send(res, 400, { error: 'url' }); }
+    const match = String(b.match || '').trim().slice(0, 200); if (match) { try { new RegExp(match); } catch { return send(res, 400, { error: 'match' }); } }
+    setS('icsCfg', { url: String(b.url).slice(0, 1000), match: match || null }); await icsTick(true); Object.keys(st.sent).forEach(k => delete st.sent[k]);
+    return send(res, 200, { ok: true, cache: getS('icsCache', null) });
+  }
+  if (p === '/api/devrule' && m === 'POST') {
+    const b = await readBody(req); const R = getS('devRules', {}) || {}; const id = Number(b.room);
+    if (!db.prepare('SELECT 1 FROM rooms WHERE id=?').get(id)) return send(res, 404, { error: 'room' });
+    if (!b.mac) delete R[id];
+    else { const tm = x => /^([01]\d|2[0-3]):[0-5]\d$|^24:00$/.test(String(x)) ? String(x) : null; R[id] = { mac: String(b.mac).toLowerCase().slice(0, 17), temp: Math.max(5, Math.min(25, Number(b.temp) || 21)), from: tm(b.from) || '06:00', to: tm(b.to) || '23:00' }; }
+    setS('devRules', R); Object.keys(st.sent).forEach(k => delete st.sent[k]); presTick(true).then(() => scheduleTick()).catch(() => {});
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/setup' && m === 'POST') {   // setup plan on the Devices page: hide it when done
+    if (user.role === 'family') return send(res, 403, { error: 'role' });
+    const b = await readBody(req); const cur = getS('setup', null) || { devices: [] };
+    setS('setup', { ...cur, devices: Array.isArray(b.devices) ? b.devices.filter(d => typeof d === 'string').slice(0, 12) : cur.devices, remote: typeof b.remote === 'boolean' ? b.remote : cur.remote !== false, done: !!b.done }); return send(res, 200, { ok: true });
+  }
+  if (p === '/api/doctor') {   // self-check: last result, run now
+    if (user.role === 'family') return send(res, 403, { error: 'family' });
+    if (m === 'POST') { if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' }); await doctor.run(); }
+    const d = doctor.state; return send(res, 200, { at: d.at, running: d.running, checks: d.checks, repairs: d.repairs, linked: !!(getS('cloud', null) || {}).key });
+  }
+  if (p === '/api/network') {   // every device on the home Wi-Fi, what it is, add to Home (main user and full family)
+    if (user.role === 'family') return send(res, 403, { error: 'family' });
+    if (m === 'POST') {
+      const b = await readBody(req); const mac = String(b.mac || '').toLowerCase(); if (!/^[0-9a-f:]{17}$/.test(mac)) return send(res, 400, { error: 'mac' });
+      const nm = getS('netNames', {}) || {}; const v = String(b.name || '').trim().slice(0, 40); if (v) nm[mac] = v; else delete nm[mac]; setS('netNames', nm);
+      return send(res, 200, { ok: true });
+    }
+    const last = db.prepare('SELECT MAX(last_seen) t FROM netdev').get().t || 0;
+    let scanning = netScan.running;   // the nmap scan takes up to half a minute: in the background, the page asks again
+    if (!scanning && (new URL(req.url, 'http://x').searchParams.get('scan') === '1' || Date.now() - last > 3 * 60000)) { netScan.running = scanning = true; presAt = 0; presTick(true).catch(() => {}).finally(() => { netScan.running = false; }); }
+    const devices = await netlist.list({ rows: db.prepare('SELECT * FROM netdev').all(), things: db.prepare('SELECT * FROM things').all(), phones: db.prepare('SELECT * FROM phones').all(), names: getS('netNames', {}) || {}, looksLikePhone: presence.looksLikePhone });
+    let hk = [];
+    if (DRV.homekit && DRV.homekit.discover) {
+      try {
+        const mine = new Set(((await DRV.homekit.pairings()).pairings || []).map(x => String(x.id || '').toLowerCase()));
+        hk = (await DRV.homekit.discover()).map(x => ({ id: x.id, name: x.name, model: x.model, inHome: mine.has(String(x.id).toLowerCase()), elsewhere: x.paired && !mine.has(String(x.id).toLowerCase()) }));
+      } catch {}
+    }
+    return send(res, 200, { devices, homekit: hk, scanning, scannedAt: db.prepare('SELECT MAX(last_seen) t FROM netdev').get().t || null });
+  }
+  if (p === '/api/presence/scan' && m === 'POST') { await presTick(true); return send(res, 200, { ok: true }); }
+  if (p === '/api/presence/phone' && m === 'POST') {
+    if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' });
+    const b = await readBody(req); const mac = String(b.mac || '').toLowerCase(); if (!/^[0-9a-f:]{17}$/.test(mac)) return send(res, 400, { error: 'mac' });
+    if (b.on) db.prepare('INSERT INTO phones VALUES (?,?) ON CONFLICT(mac) DO UPDATE SET name=excluded.name').run(mac, String(b.name || 'Handy').slice(0, 30)); else db.prepare('DELETE FROM phones WHERE mac=?').run(mac);
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/presence/cfg' && m === 'POST') {
+    if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' });
+    const b = await readBody(req);
+    setS('presenceCfg', { on: !!b.on, awayAfter: Math.max(5, Math.min(240, Number(b.awayAfter) || 20)), awayTemp: Math.max(5, Math.min(21, Number(b.awayTemp) || 17)), vacAfter: Math.max(6, Math.min(168, Number(b.vacAfter) || 24)), vacTemp: Math.max(5, Math.min(19, Number(b.vacTemp) || 15)) });
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/demo-presence' && m === 'POST') {
+    if (!hkMock) return send(res, 403, { error: 'demo only' });
+    const b = await readBody(req); demoPres.gone = !!b.gone;
+    if (b.gone) db.prepare("UPDATE netdev SET last_seen = ? WHERE host IN ('Annas-iPhone','Pixel-8-Tom')").run(Date.now() - 60 * 60000);   // demo: pretend they left an hour ago
+    await presTick(true); setTimeout(scheduleTick, 50); setTimeout(poll, 1500);
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/tariff' && m === 'POST') {
+    const b = await readBody(req); const n = (x, lo, hi) => { const v = Number(String(x ?? '').replace(',', '.')); return v >= lo && v <= hi ? v : null; };
+    const fuel = prices.RANGE[b.fuel] ? b.fuel : 'gas';
+    const tr = { fuel, auto: !!b.auto, price: b.auto ? null : n(b.price, ...prices.RANGE[fuel]), kwhYear: n(b.kwhYear, 100, 200000), area: n(b.area, 10, 2000) };
+    if (!tr.auto && !tr.price) return send(res, 400, { error: 'price' });
+    setS('tariff', tr); return send(res, 200, { ok: true });
+  }
+  if (p === '/api/energy' && m === 'GET') {
+    const out = db.prepare("SELECT at, temp FROM samples WHERE aid='out' AND at > ? ORDER BY at").all(Date.now() - 31 * 86400000);
+    const rooms = db.prepare('SELECT * FROM zones ORDER BY sort, aid').all().map(zr => {
+      const samples = db.prepare('SELECT at, temp, heating FROM samples WHERE aid=? AND at > ? ORDER BY at').all(zr.aid, Date.now() - 30 * 86400000);
+      const r = energy.roomPlan({ name: zr.name, samples, out, work: planFor(zr.aid, 'work'), weekend: planFor(zr.aid, 'weekend'), dayType, floor: houseFloor(zr.aid) });
+      return { aid: zr.aid, name: members(zr.aid).length > 1 ? roomName(zr.aid) + ' · ' + zr.name : roomName(zr.aid), sched: !!zr.sched_on || !!(houseOn() && house.plan[roomOfAid(zr.aid)]), work: planFor(zr.aid, 'work'), weekend: planFor(zr.aid, 'weekend'), ...r };
+    });
+    return send(res, 200, { rooms, hasOutdoor: out.length > 24, tariff: getS('tariff', null), money: energy.money(tariffNow(), rooms), eff: tariffNow(), std: prices.standard(getS('priceFeed', null)) });
+  }
+  if (p === '/api/balance' && m === 'GET') {
+    const out = db.prepare("SELECT at, temp FROM samples WHERE aid='out' AND at > ? ORDER BY at").all(Date.now() - 31 * 86400000);
+    const rows = db.prepare('SELECT * FROM zones ORDER BY sort, aid').all().map(zr => {
+      const samples = db.prepare('SELECT at, temp, heating FROM samples WHERE aid=? AND at > ? ORDER BY at').all(zr.aid, Date.now() - 30 * 86400000);
+      const lr = learnedRate(zr.aid);
+      return { aid: zr.aid, name: members(zr.aid).length > 1 ? roomName(zr.aid) + ' · ' + zr.name : roomName(zr.aid), rate: lr ?? warmRate(zr.aid), learned: lr != null, k: energy.lossK(samples, out) };
+    });
+    const b = energy.balance(rows);
+    if (url.searchParams.get('format') === 'html') {
+      const lg = String(url.searchParams.get('lang') || getS('lang', 'de')); const X = (k, v) => R(TK(k, v), lg);
+      const e = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+      const tr = b.rooms.map(r => `<tr><td>${e(roomTr(r.name, lg))}</td><td>${r.learned ? r.rate.toFixed(2) : '--'}</td><td>${r.k != null ? r.k.toFixed(3) : '--'}</td><td>${r.rel != null ? Math.round(r.rel * 100) + ' %' : '--'}</td><td>${r.verdict ? e(X('bal_' + r.verdict)) : '--'}</td></tr>`).join('');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(`<!DOCTYPE html><html lang="${e(lg)}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(X('balT'))}</title><style>body{font:15px/1.5 system-ui,sans-serif;max-width:760px;margin:24px auto;padding:0 16px;color:#1d1d1f}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:6px 4px;text-align:left}small{color:#666}.w{overflow-x:auto}table{font-size:14px}@media (max-width:520px){table{font-size:12.5px}td,th{padding:5px 3px}}@media print{button{display:none}}</style>
+<h1>${e(X('balT'))}</h1><p>${e(new Date().toLocaleDateString(lg))} · ${e(X('balP'))}</p>
+<div class="w"><table><tr><th>${e(X('balRoom'))}</th><th>K/h</th><th>k (1/h·K)</th><th>${e(X('balRel'))}</th><th>${e(X('balVerdict'))}</th></tr>${tr}</table></div>
+${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}<p><small>${e(X('balNote'))}</small></p><button onclick="print()">${e(X('balPrint'))}</button></html>`);
+    }
+    return send(res, 200, b);
+  }
+  if (p === '/api/energy/apply' && m === 'POST') {
+    const b = await readBody(req); const aid = String(b.aid);
+    const zr = db.prepare('SELECT * FROM zones WHERE aid=?').get(aid); if (!zr) return send(res, 404, { error: 'room' });
+    const out = db.prepare("SELECT at, temp FROM samples WHERE aid='out' AND at > ? ORDER BY at").all(Date.now() - 31 * 86400000);
+    const samples = db.prepare('SELECT at, temp, heating FROM samples WHERE aid=? AND at > ? ORDER BY at').all(aid, Date.now() - 30 * 86400000);
+    const r = energy.roomPlan({ name: zr.name, samples, out, work: planFor(aid, 'work'), weekend: planFor(aid, 'weekend'), dayType, floor: houseFloor(aid) });
+    if (houseOn() && house.plan[roomOfAid(aid)]) {   // owner's house: the proposal becomes the house plan of this room
+      const rows = d => r.eco[d].map(x => [String(Math.floor(x.min / 60)).padStart(2, '0') + ':' + String(x.min % 60).padStart(2, '0'), x.temp]);
+      try { await houseCall('/house/plan', { room: roomOfAid(aid), work: rows('work'), weekend: rows('weekend'), who: user.name }); note(aid, TK('ecoApplied', { t: r.savingPct ?? 0 })); return send(res, 200, { ok: true, savingPct: r.savingPct }); } catch (e) { return send(res, 400, { error: e.message }); }
+    }
+    db.exec('BEGIN');
+    for (const a of members(aid)) { db.prepare('DELETE FROM blocks WHERE aid=?').run(a); const ins = db.prepare('INSERT INTO blocks VALUES (?,?,?,?)'); for (const d of ['work', 'weekend']) for (const x of r.eco[d]) ins.run(a, d, x.min, x.temp); delete st.sent[a]; }
+    db.exec('COMMIT'); note(aid, TK('ecoApplied', { t: r.savingPct ?? 0 })); setTimeout(scheduleTick, 50);
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/window' && m === 'POST') {
+    const b = await readBody(req); const aid = String(b.aid); let any = false;
+    for (const a of members(aid)) { const w = st.win[a]; if (!w) continue; any = true; delete st.win[a]; st.ring[a] = []; if (!w.restored) await restoreAfter(a, w.prev); }
+    if (any) { note(aid, TK('winUser')); setTimeout(scheduleTick, 50); setTimeout(poll, 1500); }
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/demo-window' && m === 'POST') {
+    if (!hkMock) return send(res, 403, { error: 'demo only' });
+    const b = await readBody(req); hkMock.openWindow(String(b.aid).split(':')[1], 10); return send(res, 200, { ok: true });
+  }
+  if (p === '/api/boost' && m === 'POST') {
+    const b = await readBody(req); const aid = String(b.aid);
+    if (b.stop) { for (const a of members(aid)) if (st.boost[a]) st.boost[a].until = 0; setTimeout(scheduleTick, 50); return send(res, 200, { ok: true }); }
+    if (!live.zones.find(x => x.aid === aid)) return send(res, 404, { error: 'room' });
+    if (READONLY) return send(res, 409, { error: 'readonly' });
+    const minutes = Math.max(5, Math.min(120, Number(b.minutes) || careCfg().boostMin || 30)); const L = limitsOf(aid); const temp = Math.min(L.max || 25, 25);
+    for (const a of members(aid)) { const z = live.zones.find(x => x.aid === a); if (!z) continue; st.boost[a] = { until: Date.now() + minutes * 60000, temp, prev: { target: z.target, mode: z.mode } }; delete st.vent[a]; try { await setZone(a, temp, 1); } catch {} }
+    note(aid, TK('boostStart', { t: minutes })); setTimeout(poll, 1500);
+    return send(res, 200, { ok: true, minutes });
+  }
+  if (p === '/api/limits' && m === 'POST') {
+    const b = await readBody(req); const id = Number(b.room); if (!db.prepare('SELECT 1 FROM rooms WHERE id=?').get(id)) return send(res, 404, { error: 'room' });
+    const n = (x, lo, hi) => { const v = Number(x); return Number.isFinite(v) && v >= lo && v <= hi ? Math.round(v * 2) / 2 : null; };
+    const R = getS('roomLimits', {}) || {}; const L = { min: n(b.min, 5, 25), max: n(b.max, 5, 30), lock: !!b.lock, quiet: !!b.quiet };
+    if (L.min && L.max && L.min > L.max) return send(res, 400, { error: 'minmax' });
+    R[id] = L; setS('roomLimits', R);
+    // child lock goes to the thermostats that have one (Zigbee); HomeKit radiators have no lock to switch
+    for (const z of db.prepare('SELECT aid FROM zones WHERE room_id=?').all(id)) { const [d, dev] = drvOf(z.aid); if (d && d.lock && !READONLY) { try { await d.lock(dev, L.lock); } catch {} } }
+    Object.keys(st.sent).forEach(k => delete st.sent[k]); setTimeout(scheduleTick, 50);
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/geo' && m === 'GET') {
+    const hooks = getS('geoHooks', {}) || {}; let k = Object.keys(hooks).find(x => hooks[x].uid === user.id);
+    if (!k) { k = crypto.randomBytes(18).toString('base64url'); hooks[k] = { uid: user.id, name: user.name, state: null, at: 0 }; setS('geoHooks', hooks); }
+    return send(res, 200, { key: k, state: hooks[k].state, people: Object.values(hooks).map(x => ({ name: x.name, state: x.state, at: x.at })) });
+  }
+  if (p === '/api/geo' && m === 'POST') {   // new link (the old one stops working)
+    const hooks = getS('geoHooks', {}) || {}; for (const x of Object.keys(hooks)) if (hooks[x].uid === user.id) delete hooks[x]; setS('geoHooks', hooks); return send(res, 200, { ok: true });
+  }
+  if (p === '/api/sensors' && m === 'GET') {
+    const all = getS('roomSensors', {}) || {};
+    return send(res, 200, { sensors: (live.sensors || []).map(x => ({ id: x.id, name: x.name, model: x.model || '', temp: x.temp ?? null, hum: x.hum ?? null, contact: x.contact ?? null, battery: x.battery ?? null, at: x.at || null })), rooms: all });
+  }
+  if (p === '/api/sensors' && m === 'POST') {
+    const b = await readBody(req); const id = Number(b.room); if (!db.prepare('SELECT 1 FROM rooms WHERE id=?').get(id)) return send(res, 404, { error: 'room' });
+    const ids = new Set((live.sensors || []).map(x => x.id)); const all = getS('roomSensors', {}) || {};
+    all[id] = { temp: b.temp && ids.has(String(b.temp)) ? String(b.temp) : null, contacts: (Array.isArray(b.contacts) ? b.contacts : []).map(String).filter(x => ids.has(x)).slice(0, 8) };
+    setS('roomSensors', all); await poll(); calTick().catch(() => {}); return send(res, 200, { ok: true });
+  }
+  if (p === '/api/health' && m === 'GET') {
+    const devs = live.zones.map(z => { const zr = db.prepare('SELECT room_id FROM zones WHERE aid=?').get(z.aid); const r = zr && db.prepare('SELECT name FROM rooms WHERE id=?').get(zr.room_id);
+      return { kind: 'trv', id: z.aid, name: z.name, room: r ? r.name : '', model: z.model || '', driver: z.driver, battery: z.battery ?? null, batteryLow: z.batteryLow === 1 || z.batteryLow === true, online: z.online !== false, lastSeen: z.lastSeen || null, valve: z.valve ?? null, temp: z.temp, trvTemp: z.trvTemp ?? null, offset: st.off[z.aid] || 0, fail: !!(st.fail[z.aid] && st.fail[z.aid].alerted), stuck: !!(st.stuck[z.aid] && st.stuck[z.aid].alerted) }; });
+    const sens = (live.sensors || []).map(x => ({ kind: 'sensor', id: x.id, name: x.name, model: x.model || '', battery: x.battery ?? null, batteryLow: x.battery != null && x.battery <= 15, online: Date.now() - (x.at || 0) < SENS_FRESH, temp: x.temp ?? null, contact: x.contact ?? null }));
+    return send(res, 200, { ok: live.ok, at: live.at, devices: [...devs, ...sens] });
+  }
+  if (p === '/api/ha' && m === 'GET') { const c = getS('haBridge', null) || { on: false, url: process.env.MQTT_URL || 'mqtt://127.0.0.1:1883' }; return send(res, 200, { ...c, url: String(c.url || '').replace(/:\/\/([^:@/]+):[^@/]+@/, '://$1:***@'), info: HA ? HA.info() : null }); }
+  if (p === '/api/ha' && m === 'POST') {
+    if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' });
+    const b = await readBody(req); let u = String(b.url || '').trim(); const old = (getS('haBridge', null) || {}).url || '';
+    if (u.includes(':***@')) { const pw = (old.match(/:\/\/[^:@/]+:([^@/]+)@/) || [])[1]; u = u.replace(':***@', ':' + (pw || '') + '@'); }
+    if (b.on && !/^mqtt:\/\/[^\s]+$/.test(u)) return send(res, 400, { error: 'url' });
+    setS('haBridge', { on: !!b.on, url: u.slice(0, 200) }); haTick(); setTimeout(haTick, 2000); return send(res, 200, { ok: true });
+  }
+  if (p === '/api/care' && m === 'GET') return send(res, 200, { ...careCfg(), dynNow: dynNow(), summer: summerNow(), limits: getS('roomLimits', {}) || {} });
+  if (p === '/api/care' && m === 'POST') {
+    const b = await readBody(req); const c = careCfg();
+    if (b.frost != null) c.frost = Math.max(5, Math.min(12, Number(b.frost) || 7));
+    if (b.summerOn != null) c.summerOn = !!b.summerOn; if (b.summerAbove != null) c.summerAbove = Math.max(12, Math.min(24, Number(b.summerAbove) || 17));
+    if (b.exercise != null) c.exercise = !!b.exercise; if (b.hp != null) c.hp = !!b.hp;
+    const hr = v => Math.max(0, Math.min(23, Math.round(Number(v)))); if (b.quietFrom != null && Number.isFinite(Number(b.quietFrom))) c.quietFrom = hr(b.quietFrom); if (b.quietTo != null && Number.isFinite(Number(b.quietTo))) c.quietTo = hr(b.quietTo);
+    const dy = v => Math.max(0, Math.min(6, Math.round(Number(v)))); for (const k of ['exDay', 'weekDay']) if (b[k] != null && Number.isFinite(Number(b[k]))) c[k] = dy(b[k]); for (const k of ['exHour', 'weekHour']) if (b[k] != null && Number.isFinite(Number(b[k]))) c[k] = hr(b[k]);
+    const pc = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v))));
+    if (Number.isFinite(Number(b.humMin)) && b.humMin != null) c.humMin = pc(b.humMin, 20, 60); if (Number.isFinite(Number(b.humMax)) && b.humMax != null) c.humMax = pc(b.humMax, 40, 80); if (Number.isFinite(Number(b.humMould)) && b.humMould != null) c.humMould = pc(b.humMould, 55, 90);
+    if (c.humMax <= c.humMin) c.humMax = c.humMin + 5; if (c.humMould <= c.humMax) c.humMould = c.humMax + 5;
+    if (b.boostMin != null) c.boostMin = [15, 30, 45, 60, 90, 120].includes(Number(b.boostMin)) ? Number(b.boostMin) : c.boostMin;
+    if (b.dyn != null) { c.dyn = !!b.dyn; dynAt = 0; if (c.dyn) setTimeout(() => dynTick().catch(() => {}), 100); } if (b.dynShift != null) c.dynShift = Math.max(0.5, Math.min(2, Number(b.dynShift) || 1));
+    setS('care', c); Object.keys(st.sent).forEach(k => delete st.sent[k]); setTimeout(scheduleTick, 50); return send(res, 200, { ok: true });
+  }
+  if (p === '/api/vent' && m === 'POST') {
+    const b = await readBody(req); const aid = String(b.aid);
+    if (b.stop) { for (const a of members(aid)) if (st.vent[a]) st.vent[a].until = 0; setTimeout(scheduleTick, 50); return send(res, 200, { ok: true }); }
+    if (!live.zones.find(x => x.aid === aid)) return send(res, 404, { error: 'room' });
+    const minutes = Math.max(2, Math.min(60, Number(b.minutes) || insights.ventMinutes(outdoor() && outdoor().temp)));
+    for (const a of members(aid)) { const z = live.zones.find(x => x.aid === a); if (z) st.vent[a] = { until: Date.now() + minutes * 60000, prev: { target: z.target, mode: z.mode } }; }
+    note(aid, TK('ventStart', { t: minutes }));
+    setTimeout(scheduleTick, 50);
+    return send(res, 200, { ok: true, minutes });
+  }
+  if (p === '/api/geocode') { if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' }); return send(res, 200, { results: await weather.geocode(String(url.searchParams.get('q') || '').slice(0, 80), getS('lang', 'de')) }); }
+  if (p === '/api/history') {
+    const aid = String(url.searchParams.get('aid')); const days = Math.min(400, Number(url.searchParams.get('days')) || 1);
+    const rows = db.prepare('SELECT at, temp, hum, target, heating FROM samples WHERE aid=? AND at > ? ORDER BY at').all(aid, Date.now() - days * 86400000);
+    return send(res, 200, { rows });
+  }
+  if (p === '/api/log') {
+    const lg = ['de', 'en', 'ro'].includes(url.searchParams.get('lang')) ? url.searchParams.get('lang') : getS('lang', 'de');
+    let rows = db.prepare('SELECT l.at, l.msg, z.name FROM log l LEFT JOIN zones z ON z.aid=l.aid ORDER BY l.at DESC LIMIT 100').all().map(r => ({ ...r, msg: R(r.msg, lg) }));
+    // the house engine's journal (heating, scenes, devices, network) in the same list
+    if (CASA_URL && HEAT_VIA) { try { const r = await fetch(CASA_URL + '/events', { signal: AbortSignal.timeout(4000) }); if (r.ok) rows = rows.concat(((await r.json()).events || []).map(e => ({ at: e.at, msg: String(e.text).replace(/^Comanda din Heizlokal: (\w+).*$/, (x, id) => 'Din Home: ' + ({ purifier: 'purificator', dishwasher: 'masina de spalat vase', lights: 'toate becurile' }[id] || id)), name: null, kind: e.kind }))).sort((a, b) => b.at - a.at).slice(0, 120); } catch {} }
+    return send(res, 200, { rows });
+  }
+  if (p === '/api/settings' && m === 'GET') return send(res, 200, { location: getS('location', null), lang: getS('lang', 'de'), weekend: getS('weekend', [0, 6]), holidays: getS('holidays', []), earlyStart: getS('earlyStart', true), window: winCfg() });
+  if (p === '/api/settings' && m === 'POST') {
+    const b = await readBody(req);
+    if (['de', 'en', 'ro'].includes(b.lang)) { setS('lang', b.lang); db.prepare('UPDATE users SET lang=? WHERE id=?').run(b.lang, user.id); }
+    if (Array.isArray(b.weekend)) setS('weekend', b.weekend.map(Number).filter(d => d >= 0 && d <= 6));
+    if (Array.isArray(b.holidays)) setS('holidays', b.holidays.filter(d => /^\d{4}-\d\d-\d\d$/.test(d)).slice(0, 200));
+    if (b.earlyStart != null) setS('earlyStart', !!b.earlyStart);
+    if (b.window && typeof b.window === 'object') setS('window', { on: !!b.window.on, sens: ['low', 'mid', 'high'].includes(b.window.sens) ? b.window.sens : 'mid', remind: Math.max(5, Math.min(120, Number(b.window.remind) || 15)), max: Math.max(10, Math.min(180, Number(b.window.max) || 45)), cool: [0, 0.5, 0.8, 1].includes(Number(b.window.cool)) ? Number(b.window.cool) : winCfg().cool });
+    if (b.window && typeof b.window === 'object' && CASA_URL) fetch(CASA_URL + '/window-cool', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cool: winCfg().cool }), signal: AbortSignal.timeout(5000) }).catch(e => console.error('casa window-cool', e.message));   // the house engine does it there
+    if (b.location === null) { setS('location', null); setS('weather', null); }
+    else if (b.location && Number.isFinite(Number(b.location.lat)) && Number.isFinite(Number(b.location.lon))) { setS('location', { name: String(b.location.name || '').slice(0, 80), lat: Number(b.location.lat), lon: Number(b.location.lon) }); wxAt = 0; wxTick(); }
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/password' && m === 'POST') {
+    const b = await readBody(req); const u = db.prepare('SELECT * FROM users WHERE id=?').get(user.id);
+    if (!check(String(b.old || ''), u.pass)) return send(res, 401, { error: 'wrong' });
+    if (String(b.pass || '').length < 8) return send(res, 400, { error: 'pass8' });
+    db.prepare('UPDATE users SET pass=? WHERE id=?').run(hash(String(b.pass)), user.id);
+    db.prepare('DELETE FROM sessions WHERE user_id=? AND token<>?').run(user.id, cookies(req).tl_s); db.prepare('DELETE FROM lan_tickets WHERE user_id=?').run(user.id);
+    return send(res, 200, { ok: true });
+  }
+  // setup wizard
+  if (p === '/api/zigbee' && m === 'GET') return send(res, 200, DRV.zigbee ? { on: true, ...DRV.zigbee.info(), devices: await DRV.zigbee.discover() } : { on: false });
+  if (p === '/api/zigbee/permit' && m === 'POST') { if (!DRV.zigbee) return send(res, 404, { error: 'nozigbee' }); if (READONLY) return send(res, 409, { error: 'readonly' }); return send(res, 200, await DRV.zigbee.pair()); }
+  if (p === '/api/fritz' && m === 'GET') { const c = getS('fritz', null) || {}; let info = {}; if (DRV.fritz) { try { info = await DRV.fritz.test(); } catch (e) { info = { error: e.message }; } } return send(res, 200, { on: !!DRV.fritz, url: c.url || '', user: c.user || '', ...info }); }
+  if (p === '/api/fritz' && m === 'POST') {
+    if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' }); if (READONLY) return send(res, 409, { error: 'readonly' });
+    const b = await readBody(req);
+    if (b.off) { delete DRV.fritz; setS('fritz', null); db.prepare("DELETE FROM zones WHERE aid LIKE 'fritz:%'").run(); await poll(); return send(res, 200, { ok: true }); }
+    const old = getS('fritz', null) || {}; const url = String(b.url || 'http://fritz.box').trim().replace(/\/+$/, '');
+    try { const u = new URL(url); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { return send(res, 400, { error: 'url' }); }
+    const cfg = { url, user: String(b.user || '').trim().slice(0, 60), pass: b.pass === '••••••' ? old.pass || '' : String(b.pass || '').slice(0, 120) };
+    const d = fritzDrv.create(cfg); let info; try { info = await d.test(); } catch (e) { return send(res, 400, { error: e.message }); }
+    setS('fritz', cfg); DRV.fritz = d; await poll(); return send(res, 200, { ok: true, ...info });
+  }
+  // Matter: pair with the device's code (or a code from Apple Home / Google Home / Alexa "pairing mode"), list, remove
+  if (p === '/api/matter' && m === 'GET') { if (!DRV.matter) return send(res, 200, { on: false, nodes: [] }); return send(res, 200, { on: true, ...DRV.matter.info(), nodes: DRV.matter.nodes(), job: matterJob }); }
+  if (p === '/api/matter' && m === 'POST') {
+    if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' }); if (!DRV.matter) return send(res, 404, { error: 'nomatter' });
+    const b = await readBody(req);
+    try {
+      if (b.op === 'pair') {   // runs in the background (up to 3 minutes; the remote relay answers after 18 s), the app asks GET /api/matter
+        const code = String(b.code || '').trim(); if (!/^MT:[0-9A-Z.\-]{10,}$/.test(code) && !/^\d{11}(\d{10})?$/.test(code.replace(/[\s-]/g, ''))) return send(res, 400, { error: 'code' });
+        if (matterJob && matterJob.running) return send(res, 409, { error: 'busy' });
+        matterJob = { running: true, at: Date.now() }; const job = matterJob;
+        DRV.matter.pair(code).then(r => { job.running = false; job.ok = true; job.node = r.node; note(null, TK('logMatterPair', {})); })
+          .catch(e => { job.running = false; job.error = /commission|timeout/i.test(e.message) ? 'pairfail' : String(e.message).slice(0, 160); });
+        return send(res, 200, { started: true });
+      }
+      if (b.op === 'remove') return send(res, 200, await DRV.matter.remove(Number(b.id)));
+      if (b.op === 'wifi') { if (!b.ssid) return send(res, 400, { error: 'ssid' }); return send(res, 200, await DRV.matter.wifi(String(b.ssid).slice(0, 64), String(b.pass || '').slice(0, 128))); }
+    } catch (e) { return send(res, 400, { error: e.message }); }
+    return send(res, 400, { error: 'op' });
+  }
+  if (p === '/api/hk/pairings' && m === 'GET') { if (!DRV.homekit) return send(res, 200, { pairings: [] }); try { return send(res, 200, await DRV.homekit.pairings()); } catch (e) { return send(res, 502, { error: e.message }); } }
+  if (p === '/api/hk/unpair' && m === 'POST') { if (READONLY) return send(res, 409, { error: 'readonly' }); if (!DRV.homekit) return send(res, 404, { error: 'nohk' }); const b = await readBody(req); const al = String(b.alias || ''); if (!/^[\w-]{1,40}$/.test(al)) return send(res, 400, { error: 'alias' }); const r = await DRV.homekit.unpair(al); if (al === 'tado') db.prepare("DELETE FROM zones WHERE aid LIKE 'homekit:%' AND aid NOT LIKE '%/%'").run(); else db.prepare("DELETE FROM zones WHERE aid LIKE ?").run('homekit:' + al + '/%'); await poll(); return send(res, 200, r); }
+  if (p === '/api/setup/discover') return send(res, 200, { devices: await main().discover() });
+  if (p === '/api/setup/pair' && m === 'POST') { if (READONLY) return send(res, 409, { error: 'readonly' }); const b = await readBody(req); const r = await main().pair(b.id, b.pin); await poll(); return send(res, 200, r); }
+  if (p === '/api/setup/unpair' && m === 'POST') { if (READONLY) return send(res, 409, { error: 'readonly' }); const r = await main().unpair(); db.prepare("DELETE FROM zones WHERE aid LIKE ?").run(main().name + ':%'); await poll(); return send(res, 200, r); }
+  return send(res, 404, { error: 'not found' });
+}
+// LEGACY_LOGIN: local URL that answers {role: 'owner'|'family'|null} for a password of the previous panel
+async function legacyLogin(pass) {
+  const url = process.env.LEGACY_LOGIN; if (!url || !pass) return null;
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pass }), signal: AbortSignal.timeout(8000) });
+    const role = r.ok ? (await r.json()).role : null;
+    if (role === 'owner') return db.prepare("SELECT * FROM users WHERE role='admin' OR role IS NULL ORDER BY id LIMIT 1").get() || null;
+    if (role === 'family') {
+      let u = db.prepare("SELECT * FROM users WHERE role LIKE 'family%' ORDER BY id LIMIT 1").get();
+      if (!u) { db.prepare("INSERT INTO users (name, pass, role) VALUES ('Familie', ?, 'family')").run(hash(crypto.randomBytes(24).toString('hex'))); u = db.prepare("SELECT * FROM users WHERE name='Familie'").get(); }
+      return u;
+    }
+  } catch (e) { console.error('legacy login', e.message); }
+  return null;
+}
+function login(res, name) {
+  const u = db.prepare('SELECT id FROM users WHERE name=?').get(name);
+  const t = crypto.randomBytes(32).toString('hex');
+  db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(t, u.id, Date.now() + 180 * 86400000);
+  db.prepare('DELETE FROM sessions WHERE exp < ?').run(Date.now());
+  return send(res, 200, { ok: true }, { 'Set-Cookie': `tl_s=${t}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${180 * 86400}` });
+}
+
+// ── sales page (only on the public demo / product website, never in a customer install) ──
+const SITE = PUBLIC_DEMO || process.env.SITE === '1';
+const SITE_DIR = path.join(__dirname, '..', 'site');
+function site(req, res, url) {
+  const dl = process.env.DOWNLOAD_URL || '', give = process.env.DONATE_URL || '';
+  const fill = h => h.replaceAll('{{V}}', VERSION).replaceAll('{{DL}}', dl || '#preis').replaceAll('{{DLATTR}}', dl ? 'rel="noopener"' : 'aria-disabled="true"').replaceAll('{{DLTEXT}}', dl ? 'Herunterladen und installieren' : 'Download: in Kürze').replaceAll('{{GIVE}}', give ? `<p class="small">Freiwillig: <a href="${give.replace(/["<>]/g, '')}" rel="noopener">Projekt unterstützen</a>. Es schaltet nichts frei.</p>` : '');
+  const page = { '/kaufen': 'kaufen.html', '/site/impressum': 'impressum', '/site/datenschutz': 'datenschutz' }[url.pathname];
+  if (page && page.endsWith('.html')) { res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache', ...SEC }); return res.end(fill(fs.readFileSync(path.join(SITE_DIR, page), 'utf8'))); }
+  if (page) {   // legal pages: the owner's details live in site/<name>.local.html (not in git)
+    const f = path.join(SITE_DIR, page + '.local.html');
+    if (page === 'impressum' && !fs.existsSync(f) && CLOUD_URL) { res.writeHead(302, { Location: CLOUD_URL.replace(/\/$/, '') + '/impressum' }); return res.end(); }   // one Impressum: the portal's
+    const body = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '<p>Angaben folgen in Kürze.</p>';
+    res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache', ...SEC });
+    return res.end(`<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Home - ${page === 'impressum' ? 'Impressum' : 'Datenschutz'}</title><link rel="stylesheet" href="/site/site.css?v=${VERSION}"></head><body><nav class="bar"><a class="logo" href="/kaufen"><span class="dot"></span>Home</a></nav><main class="wrap legal"><h1>${page === 'impressum' ? 'Impressum' : 'Datenschutz'}</h1>${body}</main></body></html>`);
+  }
+  const f = path.normalize(path.join(SITE_DIR, url.pathname.slice(6)));
+  if (!f.startsWith(SITE_DIR + path.sep) || !fs.existsSync(f) || fs.statSync(f).isDirectory() || f.endsWith('.html')) return send(res, 404, { error: 'not found' });
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'max-age=86400', ...SEC });
+  fs.createReadStream(f).pipe(res);
+}
+// ── the house engine (owner's house, casa/): its pages at /casa/, its API forwarded with the Home login ──
+const CASA_BASE = CASA_URL.replace(/\/internal$/, '');
+const CASA_KEY = process.env.CASA_KEY || '';
+const CASA_PUB = path.join(__dirname, '..', 'casa', 'public');
+const casaOn = () => !!(CASA_BASE && CASA_KEY && !PUBLIC_DEMO);
+function casaForward(req, res, target, user, raw) {
+  const h = { ...req.headers };
+  // the Home session cookie stays here; Amazon's own cookies (Alexa login pages) go through
+  h.cookie = (h.cookie || '').split(';').map(c => c.trim()).filter(c => c && !c.startsWith('tl_s=')).join('; ');
+  if (!h.cookie || !raw) delete h.cookie;
+  delete h.origin; delete h['x-home-key']; delete h['x-home-role'];
+  h['x-home-key'] = CASA_KEY; h['x-home-role'] = user.role === 'family' ? 'family' : 'owner';
+  const u = new URL(target, CASA_BASE);
+  const pr = http.request({ host: u.hostname, port: u.port, method: req.method, path: u.pathname + u.search, headers: h, timeout: 60000 }, r => {
+    const rh = { ...r.headers }; if (!raw) delete rh['set-cookie'];
+    res.writeHead(r.statusCode, rh); r.pipe(res);
+  });
+  pr.on('timeout', () => pr.destroy(new Error('timeout')));
+  pr.on('error', e => { if (!res.headersSent) send(res, 502, { error: 'Motorul casei nu raspunde (' + e.message + ')' }); else res.end(); });
+  req.pipe(pr);
+}
+let alexaAsk = { at: 0, on: false };
+async function alexaLogin() {   // while an Alexa login is open, Amazon's pages come through this site (casa/alexa.js)
+  if (Date.now() - alexaAsk.at < 5000) return alexaAsk.on;
+  try { const r = await fetch(CASA_URL + '/alexa-login', { signal: AbortSignal.timeout(2000) }); alexaAsk = { at: Date.now(), on: !!(await r.json()).login }; } catch { alexaAsk = { at: Date.now(), on: false }; }
+  return alexaAsk.on;
+}
+const CASA_CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+async function casa(req, res, url) {
+  const user = userOf(req);
+  const p = url.pathname;
+  if (p.startsWith('/casa/api/')) {
+    if (!user) return send(res, 401, { error: 'login' });
+    if (req.method !== 'GET' && req.headers.origin && req.headers.origin !== 'https://' + req.headers.host && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.origin)) return send(res, 403, { error: 'origin' });
+    return casaForward(req, res, p.slice(5) + url.search, user, false);
+  }
+  if (!user) { res.writeHead(302, { Location: '/' }); return res.end(); }
+  let f = p === '/casa' || p === '/casa/' ? '/index.html' : p.slice(5);
+  if (f === '/perete') f = '/index.html';
+  f = path.normalize(path.join(CASA_PUB, f));
+  if (!f.startsWith(CASA_PUB + path.sep) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return send(res, 404, { error: 'not found' });
+  if (f.endsWith('.html')) {
+    res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache', ...SEC, 'Content-Security-Policy': CASA_CSP });
+    return res.end(fs.readFileSync(f, 'utf8').replace(/(\/casa\/(?:app\.js|extra\.js|style\.css))"/g, `$1?v=${VERSION}"`));
+  }
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'max-age=86400', ...SEC, 'Content-Security-Policy': CASA_CSP });
+  fs.createReadStream(f).pipe(res);
+}
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  try {
+    if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/internal/') || url.pathname.startsWith('/hook/')) return await api(req, res, url);
+    if (url.pathname === '/lan') {   // home-network link from the app: log in here with the ticket, then the app
+      const tk = String(url.searchParams.get('t') || '');
+      const r = isLan(req) && tk.length >= 40 && !userOf(req) && db.prepare('SELECT t.user_id, t.exp FROM lan_tickets t JOIN users u ON u.id=t.user_id WHERE t.hash=?').get(sha(tk));
+      if (r && r.exp > Date.now()) {
+        const st2 = crypto.randomBytes(32).toString('hex');
+        db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(st2, r.user_id, Date.now() + 180 * 86400000);
+        res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store', 'Set-Cookie': `tl_s=${st2}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${180 * 86400}` }); return res.end();
+      }
+      res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' }); return res.end();
+    }
+    if (SITE && url.pathname === '/latest.json') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=600', 'Access-Control-Allow-Origin': '*' }); return res.end(JSON.stringify({ version: VERSION, donate: process.env.DONATE_URL || null, support: SUPPORT_URL })); }   // donate/support links reach every install with the daily update check
+    if (SITE && url.pathname === '/prices.json') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600', 'Access-Control-Allow-Origin': '*' }); return res.end(fs.readFileSync(path.join(__dirname, '..', 'site', 'prices.json'))); }
+    if (SITE && (url.pathname === '/kaufen' || url.pathname.startsWith('/site/'))) return site(req, res, url);
+    if (casaOn() && (url.pathname === '/casa' || url.pathname.startsWith('/casa/'))) return await casa(req, res, url);
+    if (casaOn() && url.pathname !== '/' && (url.pathname === '/alexa-login' || !fs.existsSync(path.join(PUB, path.normalize(url.pathname)))) && userOf(req) && await alexaLogin()) return casaForward(req, res, url.pathname + url.search, userOf(req), true);
+    let f = url.pathname === '/' ? '/index.html' : url.pathname;
+    f = path.normalize(path.join(PUB, f));
+    if (!f.startsWith(PUB + path.sep) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) f = path.join(PUB, 'index.html');
+    if (f.endsWith('.html')) {   // version in the asset links, so a new release is never mixed with cached old files
+      res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache', ...SEC });
+      return res.end(fs.readFileSync(f, 'utf8').replace(/((?:src|href)="\/[\w-]+\.(?:js|css))"/g, `$1?v=${VERSION}"`));   // every script and stylesheet, new files included
+    }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': f.endsWith('sw.js') ? 'no-cache' : 'max-age=86400', ...SEC });
+    fs.createReadStream(f).pipe(res);
+  } catch (e) { if (!res.headersSent) send(res, 500, { error: e.message }); }
+});
+
+// ── public demo: a believable house with plans, a day of history and a few log lines; rebuilt every hour ──
+function seedDemo() {
+  db.exec('DELETE FROM rooms; DELETE FROM zones; DELETE FROM blocks; DELETE FROM samples; DELETE FROM log; DELETE FROM settings; DELETE FROM things;');
+  setS('tariff', { fuel: 'oil', auto: true, price: null, kwhYear: 1000, area: 78 });
+  { const rid = a => (db.prepare('SELECT room_id FROM zones WHERE aid=?').get(a) || {}).room_id; const rs = {}; if (rid('mock:2')) rs[rid('mock:2')] = { temp: 'mock:s1', contacts: [] }; if (rid('mock:4')) rs[rid('mock:4')] = { temp: null, contacts: ['mock:s2'] }; setS('roomSensors', rs); }
+  if (DRV.mock.reset) DRV.mock.reset();
+  for (const k of ['sent', 'override', 'vent', 'win', 'ring']) Object.keys(st[k]).forEach(x => delete st[k][x]);
+  const plans = {
+    2: { work: [[0, 21], [360, 22], [1380, 21]], weekend: [[0, 21], [480, 22.5], [1410, 21]] },   // no real night setback: the saving plan has something to show
+    3: { work: [[0, 17], [450, 20.5], [1080, 18]], weekend: [[0, 17]] },
+    4: { work: [[0, 18], [330, 22], [450, 19], [1200, 21], [1290, 18]], weekend: [[0, 18], [480, 22], [600, 20], [1290, 18]] },
+    5: { work: [[0, 17.5], [1260, 18.5], [1380, 17.5]], weekend: [[0, 17.5], [1290, 18.5], [1410, 17.5]] },
+  };
+  plans[6] = plans[2];
+  const ins = db.prepare('INSERT INTO blocks VALUES (?,?,?,?)'); const zi = db.prepare('INSERT INTO zones (aid, name, sched_on, sort) VALUES (?,?,1,?)');
+  DRV.mock.rooms.forEach((r, i) => { zi.run('mock:' + r.aid, r.name, i); for (const d of ['work', 'weekend']) for (const [mm, t] of plans[r.aid][d]) ins.run('mock:' + r.aid, d, mm, t); });
+  ensureRooms();   // one room per radiator, then the second living-room radiator joins the living room
+  db.prepare("UPDATE zones SET room_id=(SELECT room_id FROM zones WHERE aid='mock:2') WHERE aid='mock:6'").run();
+  db.prepare("UPDATE zones SET name='Heizkörper Wand' WHERE aid='mock:2'").run(); db.prepare("UPDATE zones SET name='Heizkörper Fenster' WHERE aid='mock:6'").run();
+  db.prepare("INSERT INTO things (kind, name, room_id, cfg, state, at) VALUES ('camera', 'Garten', NULL, ?, ?, ?)").run(JSON.stringify({ mode: 'demo' }), JSON.stringify({ ok: true, live: false, error: null }), Date.now());
+  ensureRooms();
+  // a year of history (30 min steps, last 2 days 5 min): seasons, plans, showers in the bathroom
+  const smp = db.prepare('INSERT INTO samples VALUES (?,?,?,?,?,?)'); const now = Date.now();
+  const outT = at => { const d = new Date(at); const doy = (at - new Date(d.getFullYear(), 0, 1).getTime()) / 86400000; const h = d.getHours() + d.getMinutes() / 60; return 10 - 9.5 * Math.cos(2 * Math.PI * (doy - 20) / 365) + 3.5 * Math.sin(2 * Math.PI * (h - 9) / 24) + 2 * Math.sin(at / 3.1e8); };
+  const outH = at => Math.round(78 + 12 * Math.cos(2 * Math.PI * ((at / 86400000) % 365) / 365) - 10 * Math.sin(2 * Math.PI * (new Date(at).getHours() - 9) / 24));
+  const shower = (at, work) => { const d = new Date(at); const m = d.getHours() * 60 + d.getMinutes(); const times = work ? [340, 405] : [540]; let x = 0; for (const tm of times) if (m >= tm) x = Math.max(x, 24 * Math.pow(0.5, (m - tm) / 35)); return x; };
+  db.exec('BEGIN');
+  for (const r of DRV.mock.rooms) {
+    let temp = 19.5, hum = r.humidity;
+    for (let at = now - 365 * 86400000; at < now; at += at < now - 2 * 86400000 ? 1800000 : 300000) {
+      const step = at < now - 2 * 86400000 ? 0.5 : 1 / 12;
+      const d = new Date(at); const m = d.getHours() * 60 + d.getMinutes(); const day = dayType(d);
+      const target = sched.tempAt(plans[r.aid][day].map(([min, temp]) => ({ min, temp })), m);
+      const o = outT(at);
+      const heat = temp < target - 0.1;
+      temp += (heat ? r.power : 0) * step - Math.max(0, temp - o) * r.loss / 12 * step;
+      if (!heat && temp < o) temp += (o - temp) * 0.1 * step;
+      const season = Math.cos(2 * Math.PI * ((at / 86400000) % 365 - 200) / 365);   // +1 summer, -1 winter
+      const baseH = r.humidity + 7 * season + (r.aid === 4 ? shower(at, day === 'work') : 0);
+      hum += (baseH - hum) * Math.min(1, step * 1.5);
+      smp.run(at, 'mock:' + r.aid, Math.round(temp * 10) / 10, Math.round(hum), target, heat ? 1 : 0);
+      if (r.aid === 2 && (at % 3600000) < step * 3600000) smp.run(at, 'out', Math.round(o * 10) / 10, outH(at), null, 0);
+    }
+  }
+  db.exec('COMMIT');
+  { const sr = new Date(now); sr.setHours(8, 5, 0, 0); const ss = new Date(now); ss.setHours(16, 25, 0, 0); const h = new Date(now).getHours(); const tt = Math.round(outT(now) * 10) / 10;
+    setS('weather', { temp: tt, hum: outH(now), feels: Math.round((tt - 2.5) * 10) / 10, code: tt < 1 ? 71 : h % 6 < 2 ? 1 : h % 6 < 4 ? 2 : 3, day: now >= sr.getTime() && now < ss.getTime(), wind: 14, max: Math.round(tt + 3), min: Math.round(tt - 3), rain: 20, sunrise: sr.getTime(), sunset: ss.getTime(), at: now }); }
+  setS('location', { name: 'Frankfurt am Main (Demo)', lat: 50.11, lon: 8.68, demo: true });
+  db.exec('DELETE FROM netdev; DELETE FROM phones;'); demoPres.gone = false;
+  db.prepare("INSERT INTO phones VALUES ('a6:31:8e:20:11:7c', 'Anna'), ('3a:9f:02:5b:c4:e1', 'Tom')").run();
+  presTick(true);
+  const lg = db.prepare('INSERT INTO log VALUES (?,?,?)');
+  lg.run(now - 5.2 * 3600000, 'mock:4', TK('whyT', { w: 'early', t: 22 })); lg.run(now - 3.9 * 3600000, 'mock:2', TK('whyT', { w: 'plan', t: 19 })); lg.run(now - 1.5 * 3600000, 'mock:3', TK('manual', { t: 21 }));
+}
+
+// battery, mould, lost connection, weekly report: checked every minute, each message at most once per period
+let lastOk = Date.now(), offSent = false;
+function weekly(now = Date.now()) {
+  // heating time = time until the next sample while heating (samples are 5 min apart, older demo data 30 min; gaps capped at 30 min)
+  const sum = (from, to) => db.prepare("SELECT aid, SUM(CASE WHEN heating=1 THEN MIN(COALESCE(nx, at + 300000) - at, 1800000) ELSE 0 END) ms FROM (SELECT aid, at, heating, LEAD(at) OVER (PARTITION BY aid ORDER BY at) nx FROM samples WHERE aid<>'out' AND at>=? AND at<?) GROUP BY aid").all(from, to);
+  // radiators of one room: average, not sum (two radiators heating one hour = one hour of heating in that room)
+  const per = rows => { const o = {}, c = {}; for (const r of rows) { const n = roomName(r.aid); o[n] = (o[n] || 0) + r.ms / 3600000; c[n] = (c[n] || 0) + 1; } for (const n in o) o[n] /= c[n]; return o; };
+  const cur = per(sum(now - 7 * 86400000, now)), prev = per(sum(now - 14 * 86400000, now - 7 * 86400000));
+  const tot = o => Object.values(o).reduce((a, b) => a + b, 0);
+  const rooms = Object.keys({ ...cur, ...prev }).map(n => ({ name: n, h: Math.round((cur[n] || 0) * 10) / 10, prev: Math.round((prev[n] || 0) * 10) / 10 })).sort((a, b) => b.h - a.h);
+  const t = tot(cur), p = tot(prev);
+  let eur = null; const tf = tariffNow();
+  if (tf && tf.price > 0) {
+    const out = db.prepare("SELECT at, temp FROM samples WHERE aid='out' AND at > ? ORDER BY at").all(now - 31 * 86400000);
+    const rs = db.prepare('SELECT aid, name FROM zones').all().map(zr => { const smp = db.prepare('SELECT at, temp, heating FROM samples WHERE aid=? AND at > ? ORDER BY at').all(zr.aid, now - 30 * 86400000); const r = energy.roomPlan({ name: zr.name, samples: smp, out, work: planFor(zr.aid, 'work'), weekend: planFor(zr.aid, 'weekend'), dayType, now }); return { aid: zr.aid, heatH: r.heatH, dd: r.dd, insulation: r.insulation }; });
+    // radiators of one room count once (weekly hours are per room too)
+    const byRoom = {}; for (const r of rs) { const k = roomName(r.aid); (byRoom[k] = byRoom[k] || []).push(r); }
+    const rooms2 = Object.values(byRoom).map(l => ({ heatH: l.reduce((a, r) => a + r.heatH, 0) / l.length, dd: Math.max(...l.map(r => r.dd)), insulation: l[0].insulation }));
+    const mo = energy.money(tf, rooms2);
+    if (mo) eur = { now: Math.round(t * mo.kwhPerHour * tf.price * 100) / 100, prev: Math.round(p * mo.kwhPerHour * tf.price * 100) / 100 };
+  }
+  return { eur, hours: Math.round(t * 10) / 10, prevHours: Math.round(p * 10) / 10, pct: p > 0.5 ? Math.round((t - p) / p * 100) : null, rooms };
+}
+// valve does not close: still heating although the room is clearly above the setpoint for an hour
+function stuckCheck(z) {
+  if (z.heating !== 1 && z.heating !== true || z.temp == null || z.target == null || z.mode === 0 || z.temp - z.target < 1) { delete st.stuck[z.aid]; return; }
+  const s0 = st.stuck[z.aid] || (st.stuck[z.aid] = { since: Date.now() });
+  if (!s0.alerted && Date.now() - s0.since > 3600000) { s0.alerted = true; note(z.aid, TK('stuckLog', { t: z.temp, s: z.target })); if (onceEvery('stuck' + z.aid, 24 * 3600000)) notify('device', roomName(z.aid), TK('pushStuck', { t: z.temp, s: z.target }), 'stuck' + z.aid); }
+}
+// heating failure: the radiator is asked for clearly more than the room has, but the room does not warm up
+function failCheck(z) {
+  const busy = st.vent[z.aid] || (st.win[z.aid] && !st.win[z.aid].restored) || z.mode === 0 || z.temp == null || z.target == null;
+  const gap = z.target - z.temp;
+  if (busy || gap < 1.5) { delete st.fail[z.aid]; return; }
+  const f = st.fail[z.aid] || (st.fail[z.aid] = { since: Date.now(), t0: z.temp });
+  if (z.temp - f.t0 >= 0.4) { st.fail[z.aid] = { since: Date.now(), t0: z.temp }; return; }   // it is warming: fine, start over
+  if (!f.alerted && Date.now() - f.since > 2 * 3600000) {
+    f.alerted = true; note(z.aid, TK('failLog', { t: z.temp, s: z.target }));
+    if (onceEvery('fail' + z.aid, 12 * 3600000)) notify('device', roomName(z.aid), TK('pushFail', { t: z.temp, s: z.target }), 'fail' + z.aid);
+  }
+}
+// summer: once a week every valve opens fully for 5 minutes so it does not get stuck (calcification)
+async function exerciseTick() {
+  const c = careCfg(); if (!c.exercise || READONLY || !summerNow()) return;
+  const d = new Date(); if (d.getDay() !== c.exDay || d.getHours() !== c.exHour) return;
+  const wk = d.getFullYear() + '-' + Math.floor((d - new Date(d.getFullYear(), 0, 1)) / 604800000); if (getS('exerciseWeek') === wk) return;
+  setS('exerciseWeek', wk);
+  for (const z of live.zones) { if (st.vent[z.aid] || st.boost[z.aid]) continue; st.boost[z.aid] = { until: Date.now() + 5 * 60000, temp: 25, silent: true, prev: { target: z.target, mode: z.mode } }; try { await setZone(z.aid, 25, 1); } catch {} }
+  note(null, TK('exercise'));
+}
+async function alertsTick() {
+  if (live.ok) { if (offSent) { offSent = false; notify('device', TK('heat'), TK('pushOn'), 'conn'); } lastOk = Date.now(); }
+  else if (!offSent && Date.now() - lastOk > 15 * 60000) { offSent = true; notify('device', TK('heat'), TK('pushOff', { t: Math.round((Date.now() - lastOk) / 60000) }), 'conn'); }
+  for (const z of live.zones) {
+    if ((z.batteryLow === 1 || z.batteryLow === true) && onceEvery('batt' + z.aid, 24 * 3600000)) notify('battery', TK('heat'), TK('pushBatt', { n: roomName(z.aid) }), 'batt' + z.aid);
+    if (z.humidity >= careCfg().humMould && z.temp != null && onceEvery('air' + z.aid, 6 * 3600000)) notify('air', roomName(z.aid), TK('mould', { t: Math.round(z.humidity) }), 'air' + z.aid);
+    if (z.temp != null && z.temp < 5 && onceEvery('frost' + z.aid, 6 * 3600000)) notify('device', roomName(z.aid), TK('pushFrost', { t: z.temp }), 'frost' + z.aid);
+    failCheck(z); stuckCheck(z);
+  }
+  exerciseTick().catch(() => {});
+  const d = new Date(); const wk = d.getFullYear() + '-' + Math.floor((d - new Date(d.getFullYear(), 0, 1)) / 604800000);
+  if (d.getDay() === careCfg().weekDay && d.getHours() === careCfg().weekHour && getS('weeklySent') !== wk) {
+    setS('weeklySent', wk); const w = weekly();
+    if (w.hours > 0) notify('report', TK('pushWeekT'), TK('pushWeek', { t: Number(w.hours), p: w.pct == null ? '--' : (w.pct > 0 ? '+' : '') + w.pct + '%', n: w.rooms[0] ? w.rooms[0].name : '-' }), 'week');
+  }
+}
+let latestAt = 0;
+async function latestTick() {
+  if (Date.now() - latestAt < 24 * 3600000 || process.env.UPDATE_URL === 'off') return; latestAt = Date.now();
+  try { const r = await fetch(process.env.UPDATE_URL || 'https://demo-heizung.jurma.site/latest.json', { signal: AbortSignal.timeout(15000) }); const j = await r.json(); if (/^\d+\.\d+\.\d+$/.test(j.version || '')) setS('latest', { version: j.version, at: Date.now(), donate: /^https:\/\//.test(j.donate || '') ? String(j.donate).slice(0, 300) : null, support: /^https:\/\//.test(j.support || '') ? String(j.support).slice(0, 300) : null }); } catch {}
+}
+let priceAt = 0;
+async function priceTick(force) {
+  if (!force && Date.now() - priceAt < 24 * 3600000) return; priceAt = Date.now();
+  if (PRICES_URL === 'off') return;
+  try { setS('priceFeed', { ...(await prices.fetchFeed(PRICES_URL)), at: Date.now() }); } catch (e) { console.error('prices', e.message); priceAt = Date.now() - 24 * 3600000 + 15 * 60000; }   // retry in 15 min
+}
+const tariffNow = () => prices.effective(getS('tariff', null), getS('priceFeed', null));
+let icsAt = 0;
+async function icsTick(force) {
+  const c = getS('icsCfg', null); if (!c || !c.url) return;
+  if (!force && Date.now() - icsAt < 6 * 3600000) return; icsAt = Date.now();
+  try { const ev = await ics.load(c.url, c.match || undefined); setS('icsCache', { at: Date.now(), events: ev.filter(e => e.to > Date.now() - 86400000).slice(0, 200) }); }
+  catch (e) { setS('icsCache', { ...(getS('icsCache', {}) || {}), error: e.message, at: Date.now() }); }
+}
+async function loop() { try { haTick(); } catch (e) { console.error('ha', e.message); } dynTick().catch(() => {}); calTick().catch(e => console.error('cal', e)); icsTick().catch(() => {}); priceTick().catch(() => {}); latestTick().catch(() => {}); await poll(); sample(); alertsTick().catch(e => console.error('alerts', e)); await wxTick(); await presTick().catch(e => console.error('presence', e)); await scheduleTick().catch(e => console.error('tick', e)); }
+{ const fz = getS('fritz', null); if (fz && fz.url && HK_URL !== 'mock') DRV.fritz = fritzDrv.create(fz); }   // FRITZ!Box set up in the app
+// self-check with repairs (app/doctor.js): stateless HTTP drivers are created again, the rest keeps its connection
+const doctor = doctorLib.create({ db, DRV, live, things, netlist, getS, setS, note, VERSION, dataDir: DATA,
+  poll, thingsTick, reloadDrivers: () => {
+    if (DRV.homekit && HK_URL !== 'mock' && HK_URL !== 'off') DRV.homekit = require('./drivers/homekit').create(HK_URL);
+    const fz = getS('fritz', null); if (DRV.fritz && fz && fz.url) DRV.fritz = fritzDrv.create(fz);
+  },
+  cloud: () => getS('cloud', null), cloudStatus: () => cloudAgent.status(), cloudRestart: () => cloudAgent.loop(() => getS('cloud', null), VERSION) });
+if (require.main === module) {
+  server.listen(PORT, HOST, () => console.log(`Home ${VERSION} on ${HOST}:${PORT}, drivers ${Object.keys(DRV).join(', ')}${READONLY ? ', READONLY' : ''}`));
+  if (PUBLIC_DEMO) { seedDemo(); setInterval(seedDemo, 3600000); }
+  if (!PUBLIC_DEMO) { setTimeout(() => doctor.run().catch(e => console.error('doctor', e.message)), 90000); setInterval(() => doctor.run().catch(e => console.error('doctor', e.message)), 5 * 60000); }
+  if (process.env.SETUP && !getS('setup', null)) {   // answers from the setup wizard on home.jurma.site (lang:devices:run:remote), applied once
+    const [lg, dv, run, rm] = String(process.env.SETUP).split(':');
+    const DEV = ['heat', 'light', 'plug', 'contact', 'smoke', 'vacuum', 'camera', 'apple', 'fritz', 'other'];
+    setS('setup', { devices: String(dv || '').split(',').filter(d => DEV.includes(d)), run: ['server', 'pi', 'linux', 'nas'].includes(run) ? run : '', remote: rm !== 'l', done: false, at: Date.now() });
+    if (['de', 'en', 'ro'].includes(lg)) setS('lang', lg);
+  }
+  if (HOSTED && process.env.CLOUD_SEED) { try { const c = JSON.parse(process.env.CLOUD_SEED); if (c && c.key) setS('cloud', { url: CLOUD_URL, house: c.house, name: c.name, key: c.key, at: Date.now() }); } catch {} }   // started by the portal, already linked
+  if (!PUBLIC_DEMO) cloudAgent.startInner(server).then(() => { if ((getS('cloud', null) || {}).key) cloudAgent.loop(() => getS('cloud', null), VERSION); });
+  if (LAN_LISTEN) {   // second address on the home network; retried while the network is not up yet
+    const i = LAN_LISTEN.lastIndexOf(':'), lh = LAN_LISTEN.slice(0, i), lp = Number(LAN_LISTEN.slice(i + 1));
+    const lan = () => { const ls = http.createServer((q, r) => server.emit('request', q, r)); ls.on('connection', so => { so.isLan = true; }); ls.on('error', e => { console.error('lan listen', e.code); setTimeout(lan, 60000); }); ls.listen(lp, lh, () => console.log(`home network: ${LAN_URL}`)); };
+    lan();
+  }
+  loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
+}
+module.exports = { alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };
