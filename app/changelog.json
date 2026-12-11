@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.51.1",
+  "date": "2026-12-11",
+  "de": [
+   "Vorheizen lernt, wie schnell jeder Raum bei welcher Außentemperatur warm wird: an kalten Tagen beginnt es früher, an milden später"
+  ],
+  "en": [
+   "Preheating learns how fast each room warms up at which outside temperature: on cold days it starts earlier, on mild days later"
+  ],
+  "ro": [
+   "Pornirea anticipata invata cat de repede se incalzeste fiecare camera la ce temperatura de afara: in zilele reci porneste mai devreme, in cele blande mai tarziu"
+  ]
+ },
+ {
   "v": "0.51.0",
   "date": "2026-12-11",
   "de": [

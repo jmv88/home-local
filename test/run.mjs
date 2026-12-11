@@ -77,6 +77,13 @@ if (m > 60 && m < 1380) {
   app.setS('earlyOff', false); app.setS('earlyOffDip', 0.5); app.setS('weather', null); app.kCache.clear(); zz.temp = t0;
   ok('early switch-off: lowers before a cooler block while the room stays within the allowed dip (setting)');
 }
+{ // warm-up speed follows the outside temperature: 20 heating hours, outside from -6 to +12, rate 0.6 + 0.05 x outside
+  const sm = app.db.prepare('INSERT INTO samples (at, aid, temp, heating) VALUES (?,?,?,?)'); const base0 = Date.now() - 5 * 86400000;
+  for (let i = 0; i < 20; i++) { const at = base0 + i * 4 * 3600000, o = -6 + i * 0.95, r = 0.6 + 0.05 * o + 0.6; sm.run(at - 600000, 'out', o, 0); sm.run(at, 'wtest', 18, 1); sm.run(at + 1800000, 'wtest', 18 + r / 2, 1); sm.run(at + 3600000, 'wtest', 18 + r, 0); }
+  const cold = app.warmRate('wtest', -5), mild = app.warmRate('wtest', 10), med = app.warmRate('wtest');
+  assert.ok(cold < med && med < mild, `cold ${cold} < median ${med} < mild ${mild}`); assert.ok(Math.abs(cold - 0.95) < 0.1, 'cold ' + cold);
+  app.db.prepare("DELETE FROM samples WHERE aid IN ('wtest','out')").run(); ok('preheat speed learned per outside temperature (earlier start on cold days)');
+}
 // HTTP: auth required, register once, no path traversal
 await new Promise(r => app.server.listen(0, '127.0.0.1', r));
 const base = 'http://127.0.0.1:' + app.server.address().port;

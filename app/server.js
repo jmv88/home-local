@@ -426,7 +426,7 @@ function planFor(aid, day) {
 const houseFloor = aid => { if (!houseOn()) return null; const n = house.night || {}; return { min: house.minTemp || 0, night: roomOfAid(aid) === n.bedroom ? n.temp : n.rest }; };
 function dayType(d) { const holidays = getS('holidays', []); const ymd = sched.ymd(d); return (getS('weekend', [0, 6]).includes(d.getDay()) || holidays.includes(ymd)) ? 'weekend' : 'work'; }
 const rateCache = new Map();
-const learnedRate = aid => { const v = warmRateCalc(aid); const n = db.prepare('SELECT COUNT(*) n FROM samples WHERE aid=? AND heating=1 AND at > ?').get(aid, Date.now() - 30 * 86400000).n; return n >= 12 ? v : null; };
+const learnedRate = aid => { const v = warmRateCalc(aid).med; const n = db.prepare('SELECT COUNT(*) n FROM samples WHERE aid=? AND heating=1 AND at > ?').get(aid, Date.now() - 30 * 86400000).n; return n >= 12 ? v : null; };
 // the room's cooling constant (per hour and degree of inside-outside difference), from the last 30 days, cached 6 h
 const kCache = new Map();
 function lossKOf(aid) {
@@ -435,26 +435,37 @@ function lossKOf(aid) {
   const v = energy.lossK(db.prepare('SELECT at, temp, heating FROM samples WHERE aid=? AND at > ? ORDER BY at').all(aid, Date.now() - 30 * 86400000), out);
   kCache.set(aid, { at: Date.now(), v }); return v;
 }
-function warmRate(aid) {
-  const c = rateCache.get(aid); if (c && Date.now() - c.at < 10 * 60000) return c.v;
-  const v = warmRateCalc(aid); rateCache.set(aid, { at: Date.now(), v }); return v;
+// degrees per hour while heating. With the outside temperature known (setting-free, automatic once there is enough
+// data: 12 measurements over at least 5 K of outside range) the rate follows a line rate = a + b * outside, so on cold
+// days preheating starts earlier; otherwise the 30-day median, default 1.5
+function warmRate(aid, outT) {
+  let c = rateCache.get(aid); if (!c || Date.now() - c.at >= 10 * 60000) { c = { at: Date.now(), v: warmRateCalc(aid) }; rateCache.set(aid, c); }
+  const v = c.v; if (outT == null || !v.fit) return v.med;
+  const r = v.fit.a + v.fit.b * outT; return Math.round(Math.max(v.med * 0.4, Math.min(v.med * 2, r)) * 100) / 100;
 }
 function warmRateCalc(aid) {
-  // degrees per hour while heating, learned from the last 30 days (median), default 1.5
   const rows = db.prepare('SELECT at, temp, heating FROM samples WHERE aid=? AND at > ? ORDER BY at').all(aid, Date.now() - 30 * 86400000);
-  const rates = [];
+  const out = db.prepare("SELECT at, temp FROM samples WHERE aid='out' AND at > ? ORDER BY at").all(Date.now() - 31 * 86400000);
+  let k = 0; const outAt = at => { while (k + 1 < out.length && out[k + 1].at <= at) k++; return out.length && Math.abs(out[k].at - at) < 3 * 3600000 ? out[k].temp : null; };
+  const rates = [], pairs = [];
   for (let i = 0; i < rows.length; i++) {
     if (!rows[i].heating || rows[i].temp == null) continue;
     for (let j = i + 1; j < rows.length; j++) {
       const dt = (rows[j].at - rows[i].at) / 3600000;
       if (dt > 0.75) break;
       if (!rows[j].heating) break;
-      if (dt >= 0.25 && rows[j].temp != null) { const r = (rows[j].temp - rows[i].temp) / dt; if (r > 0.1 && r < 8) rates.push(r); break; }
+      if (dt >= 0.25 && rows[j].temp != null) { const r = (rows[j].temp - rows[i].temp) / dt; if (r > 0.1 && r < 8) { rates.push(r); const o = outAt(rows[i].at); if (o != null) pairs.push([o, r]); } break; }
     }
   }
-  if (rates.length < 5) return 1.5;   // not learned yet (see learnedRate)
-  rates.sort((a, b) => a - b);
-  return Math.round(rates[rates.length >> 1] * 100) / 100;
+  if (rates.length < 5) return { med: 1.5, fit: null };   // not learned yet (see learnedRate)
+  rates.sort((a, b) => a - b); const med = Math.round(rates[rates.length >> 1] * 100) / 100;
+  let fit = null;
+  if (pairs.length >= 12) {
+    const xs = pairs.map(p => p[0]), n = pairs.length, mx = xs.reduce((s, x) => s + x, 0) / n, my = pairs.reduce((s, p) => s + p[1], 0) / n;
+    const sxx = pairs.reduce((s, p) => s + (p[0] - mx) ** 2, 0), sxy = pairs.reduce((s, p) => s + (p[0] - mx) * (p[1] - my), 0);
+    if (Math.max(...xs) - Math.min(...xs) >= 5 && sxx > 0) { const b = sxy / sxx; if (b > 0) fit = { a: my - b * mx, b }; }   // colder outside -> slower warm-up
+  }
+  return { med, fit };
 }
 function geoApply(name, sv) {
   const hooks = Object.values(getS('geoHooks', {}) || {}).filter(x => x.state); const away = getS('away', null);
@@ -506,7 +517,7 @@ function wanted(aid, now = new Date()) {
   const z = live.zones.find(x => x.aid === aid);
   if (nx && nx.temp > temp && getS('earlyStart', true)) {
     const cur = z && z.temp != null ? z.temp : temp;
-    const lead = Math.min(careCfg().hp ? 300 : 150, Math.max(0, (nx.temp - cur) / warmRate(aid) * 60));
+    const o = outdoor(); const lead = Math.min(careCfg().hp ? 300 : 150, Math.max(0, (nx.temp - cur) / warmRate(aid, o && o.temp) * 60));
     if (nx.min - m <= lead) { temp = nx.temp; why = 'early'; }
   }
   // early switch-off (setting, default off): before a lower block, lower already while the room stays within the allowed dip;
