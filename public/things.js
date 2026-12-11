@@ -409,7 +409,7 @@ async function netSheet(scan) {
   const kindLabel = k => { const K = TH && TH.kinds.find(x => x.kind === k); return K ? (K.label[lang] || K.label.de) : k; };
   const row = d => `<div class="dev"><b data-ren="${esc(d.mac)}" data-n="${esc(d.name)}" class="ptr">${esc(d.name)}</b>
     <small>${esc(d.kind ? kindLabel(d.kind) : t('ty_' + d.type))} · ${esc(d.ip)}${d.vendor ? ' · ' + esc(d.vendor) : ''}${d.isNew ? ' · <b>' + t('netNew') + '</b>' : ''}${d.online ? '' : ' · ' + t('netOff')}${d.phone ? ' · ' + t('netPhone') : ''}</small>
-    ${d.kind && !d.inHome ? `<button class="btn small primary" data-nadd="${esc(d.mac)}">${t('netAdd')}</button>` : ''}</div>`;
+    ${d.kind && !d.inHome ? `<button class="btn small primary" data-nadd="${esc(d.mac)}">${t('netAdd')}</button>` : ''}${!d.kind && !d.inHome && !d.phone && ['smart', 'heating', 'appliance', 'camera', 'speaker', 'tv', 'other'].includes(d.type) ? `<button class="lnk small13" data-rep="${esc(d.mac)}">${t('repBtn')}</button>` : ''}</div>`;
   const load = async q => {
     let r; try { r = await api('/api/network' + (q ? '?scan=1' : '')); } catch (x) { if (alive()) c.querySelector('#netl').innerHTML = `<p class="err">${esc(x.message)}</p>`; return; }
     if (!alive()) return;
@@ -422,6 +422,7 @@ async function netSheet(scan) {
       + (!r.devices.length && !r.homekit.length && !r.scanning ? `<p class="muted">${t('netNone')}</p>` : '');
     c.querySelectorAll('[data-nadd]').forEach(b => b.onclick = () => { const d = r.devices.find(x => x.mac === b.dataset.nadd); thForm(null, d.kind, { url: 'http://' + d.ip }, d.name); });
     c.querySelectorAll('[data-hk]').forEach(b => b.onclick = () => hkPairSheet());
+    c.querySelectorAll('[data-rep]').forEach(b => b.onclick = () => reportSheet(b.dataset.rep));
     c.querySelectorAll('[data-ren]').forEach(b => b.onclick = async () => { const n = prompt(t('netRename'), b.dataset.n); if (n === null) return; await api('/api/network', { mac: b.dataset.ren, name: n }); load(); });
     clearTimeout(timer); timer = setTimeout(() => { if (alive()) load(); }, r.scanning ? 5000 : 120000);
   };
@@ -438,3 +439,23 @@ Object.assign(L.de, { xo_HalfLoad: 'Halbe Beladung', xo_HalfLoadP: 'Weniger Wass
 Object.assign(L.en, { xo_HalfLoad: 'Half load', xo_HalfLoadP: 'Less water and power when the machine is only half full', xo_IntensivZone: 'IntensiveZone', xo_IntensivZoneP: 'Stronger lower basket, for pots and pans', xo_VarioSpeedPlus: 'VarioSpeed Plus', xo_VarioSpeedPlusP: 'Up to three times faster, uses a bit more power', xStop: 'Stop programme', xStopQ: 'Really stop the programme?', xStopped: 'Stopped', xSalt: 'Salt nearly empty: please refill.', xRinse: 'Rinse aid nearly empty: please refill.', xSaltS: 'refill salt', xRinseS: 'refill rinse aid' });
 Object.assign(L.ro, { xo_HalfLoad: 'Jumatate de incarcatura', xo_HalfLoadP: 'Mai putina apa si curent cand masina e doar pe jumatate plina', xo_IntensivZone: 'IntensivZone', xo_IntensivZoneP: 'Cosul de jos spala mai tare, pentru oale si tigai', xo_VarioSpeedPlus: 'VarioSpeed Plus', xo_VarioSpeedPlusP: 'Pana la de trei ori mai repede, consuma putin mai mult curent', xStop: 'Opreste programul', xStopQ: 'Sigur opresti programul?', xStopped: 'Oprit', xSalt: 'Sarea e pe terminate: pune sare.', xRinse: 'Agentul de clatire e pe terminate: completeaza.', xSaltS: 'pune sare', xRinseS: 'pune agent de clatire' });
 Object.assign(L.de, { xStartAt: 'Auto schaltet ein bei' }); Object.assign(L.en, { xStartAt: 'Auto switches on at' }); Object.assign(L.ro, { xStartAt: 'Auto porneste la aer' });
+
+// "my device is not supported": anonymous description (maker, type, open ports, web page answer) as a GitHub issue,
+// shown first so the person sees exactly what goes out; nothing is sent by Home itself
+async function reportSheet(mac) {
+  const c = openSheet(`<h2>${t('repT')}</h2><p class="muted">${t('repP')}</p><div id="repb"><p class="muted">${t('repWait')}</p></div>`);
+  let f; try { f = await api('/api/network/report?mac=' + encodeURIComponent(mac)); } catch (e) { c.querySelector('#repb').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  const body = ['**Device not supported yet**', '', `- Maker (from the network card): ${f.vendor || 'unknown'}`, `- Home's guess: ${f.type || 'unknown'}`,
+    `- Open ports: ${f.ports.length ? f.ports.join(', ') : 'none of the usual'}`,
+    f.http ? `- Web answer: HTTP ${f.http.status}${f.http.server ? ', server "' + f.http.server + '"' : ''}${f.http.title ? ', title "' + f.http.title + '"' : ''}${f.http.redirect ? ', redirect to ' + f.http.redirect : ''}` : '- Web answer: none',
+    `- Home version: ${f.version}`, '', '**Brand and model** (please fill in): ', '', '**App it normally uses** (e.g. Tuya Smart, Mi Home): ', ''].join('\n');
+  const title = 'Device support: ' + (f.vendor || 'unknown maker') + (f.type && f.type !== 'other' ? ' (' + f.type + ')' : '');
+  const gh = 'https://github.com/jmv88/home-local/issues/new?labels=device&title=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(body);
+  c.querySelector('#repb').innerHTML = `<textarea id="rept" rows="11" readonly>${esc(body)}</textarea>
+    <div class="row2"><a class="btn primary" href="${esc(gh)}" target="_blank" rel="noopener">${t('repGh')}</a><button class="btn" id="repc">${t('repCopy')}</button></div><p class="muted small13">${t('repNote')}</p>`;
+  c.querySelector('#repc').onclick = async () => { try { await navigator.clipboard.writeText(body); c.querySelector('#repc').textContent = t('repCopied'); } catch { c.querySelector('#rept').select(); } };
+}
+Object.assign(L.de, { repBtn: 'Nicht unterstützt? Melden', repT: 'Gerät melden', repP: 'Home schaut, was das Gerät im Netz zeigt, und schreibt daraus eine Meldung für die Entwickler. Ohne Adressen, ohne Namen: du siehst den Text, bevor er rausgeht.', repWait: 'Gerät wird angeschaut (bis 10 Sekunden) ...', repGh: 'Auf GitHub melden', repCopy: 'Text kopieren', repCopied: 'Kopiert', repNote: 'GitHub braucht ein kostenloses Konto. Ohne Konto: Text kopieren und im Support-Chat unter Optionen schicken. Marke und Modell bitte ergänzen.' });
+Object.assign(L.en, { repBtn: 'Not supported? Report it', repT: 'Report a device', repP: 'Home looks at what the device shows on the network and writes a report for the developers from it. No addresses, no names: you see the text before it goes out.', repWait: 'Looking at the device (up to 10 seconds) ...', repGh: 'Report on GitHub', repCopy: 'Copy text', repCopied: 'Copied', repNote: 'GitHub needs a free account. Without one: copy the text and send it in the support chat under Settings. Please add brand and model.' });
+Object.assign(L.ro, { repBtn: 'Nu e suportat? Raporteaza', repT: 'Raporteaza un aparat', repP: 'Home se uita ce arata aparatul in retea si scrie din asta un raport pentru dezvoltatori. Fara adrese, fara nume: vezi textul inainte sa plece.', repWait: 'Ma uit la aparat (pana la 10 secunde) ...', repGh: 'Raporteaza pe GitHub', repCopy: 'Copiaza textul', repCopied: 'Copiat', repNote: 'GitHub cere un cont gratuit. Fara cont: copiaza textul si trimite-l in chatul de suport de la Setari. Completeaza te rog marca si modelul.' });
+

@@ -54,4 +54,25 @@ async function list({ rows, things, phones, names, looksLikePhone }) {
       isNew: Date.now() - d.first_seen < 86400000, inHome: !!th, thing: th ? th.id : null, phone: !!ph };
   }).sort((a, b) => (b.kind ? 1 : 0) - (a.kind ? 1 : 0) || (a.inHome ? 1 : 0) - (b.inHome ? 1 : 0) || String(a.name).localeCompare(String(b.name)));
 }
-module.exports = { list, probe, guess };
+// "not supported yet" report: what the device shows on the network, without anything personal (no IP, MAC, host name)
+const PORTS = [[80, 'http'], [443, 'https'], [8080, 'http-alt'], [8081, 'http-alt'], [8443, 'https-alt'], [1883, 'mqtt'], [8883, 'mqtts'], [554, 'rtsp'], [5000, 'upnp/api'],
+  [6668, 'tuya'], [55443, 'yeelight'], [9999, 'tp-link kasa'], [4387, 'lifx?'], [5683, 'coap'], [8008, 'cast'], [8009, 'cast'], [1400, 'sonos'], [3232, 'esphome-ota'], [6053, 'esphome-api'], [7000, 'airplay'], [8060, 'roku']];
+function portOpen(ip, port) {
+  return new Promise(ok => { const so = require('node:net').connect({ host: ip, port, timeout: 800 }); const end = v => { so.destroy(); ok(v); }; so.on('connect', () => end(true)); so.on('timeout', () => end(false)); so.on('error', () => end(false)); });
+}
+const scrub = (t, d) => String(t || '').replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, '<ip>').replace(/\b([0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b/gi, '<mac>').split(d.host || '\u0000').join('<name>').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 120);
+async function fingerprint(d) {
+  if (process.env.HOSTED === '1') return null;
+  const open = []; for (let i = 0; i < PORTS.length; i += 7) { const part = PORTS.slice(i, i + 7); const r = await Promise.all(part.map(([pt]) => portOpen(d.ip, pt))); part.forEach(([pt, n], j) => { if (r[j]) open.push(pt + ' ' + n); }); }
+  let http = null;
+  for (const proto of ['http', 'https']) {
+    if (!open.some(x => x.startsWith(proto === 'http' ? '80 ' : '443 '))) continue;
+    try {
+      const r = await fetch(`${proto}://${d.ip}/`, { signal: AbortSignal.timeout(2500), redirect: 'manual' });
+      const body = (await r.text()).slice(0, 20000); const title = (/<title[^>]*>([^<]*)/i.exec(body) || [])[1];
+      http = { status: r.status, server: scrub(r.headers.get('server'), d), title: scrub(title, d), redirect: r.headers.get('location') ? scrub(new URL(r.headers.get('location'), 'http://x').pathname, d) : '' }; break;
+    } catch {}
+  }
+  return { vendor: d.vendor || '', type: d.type || '', ports: open, http };
+}
+module.exports = { list, probe, guess, fingerprint };

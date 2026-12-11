@@ -1109,6 +1109,12 @@ async function api(req, res, url) {
     if (m === 'POST') { if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' }); await doctor.run(); }
     const d = doctor.state; return send(res, 200, { at: d.at, running: d.running, checks: d.checks, repairs: d.repairs, linked: !!(getS('cloud', null) || {}).key });
   }
+  if (p === '/api/network/report' && m === 'GET') {   // "not supported yet": anonymous fingerprint for a GitHub issue
+    if (user.role === 'family') return send(res, 403, { error: 'family' });
+    const mac = String(url.searchParams.get('mac') || '').toLowerCase(); const d = db.prepare('SELECT * FROM netdev WHERE mac=?').get(mac); if (!d) return send(res, 404, { error: 'device' });
+    const one = (await netlist.list({ rows: [d], things: [], phones: [], names: {}, looksLikePhone: presence.looksLikePhone }))[0] || {};
+    return send(res, 200, { version: VERSION, ...(await netlist.fingerprint({ ...d, type: one.type })) });
+  }
   if (p === '/api/network') {   // every device on the home Wi-Fi, what it is, add to Home (main user and full family)
     if (user.role === 'family') return send(res, 403, { error: 'family' });
     if (m === 'POST') {

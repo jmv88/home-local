@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.50.1",
+  "date": "2026-12-11",
+  "de": [
+   "Geräte im WLAN: bei unbekannten Geräten \"Nicht unterstützt? Melden\" schreibt eine anonyme Meldung (Hersteller, offene Ports, Web-Antwort) für GitHub oder den Support-Chat"
+  ],
+  "en": [
+   "Devices on the Wi-Fi: for unknown devices \"Not supported? Report it\" writes an anonymous report (maker, open ports, web answer) for GitHub or the support chat"
+  ],
+  "ro": [
+   "Aparate in Wi-Fi: la aparatele necunoscute \"Nu e suportat? Raporteaza\" scrie un raport anonim (producator, porturi deschise, raspuns web) pentru GitHub sau chatul de suport"
+  ]
+ },
+ {
   "v": "0.50.0",
   "date": "2026-12-11",
   "de": [
