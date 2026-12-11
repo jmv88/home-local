@@ -235,9 +235,31 @@ const valetudo = {
   },
 };
 
-for (const K of [shelly, hue, tasmota, wled, valetudo, shellycloud]) {
+// ── ebusd: reads the boiler / heat pump on the eBUS (Vaillant, Wolf, Saunier Duval, Kromschröder ...) through an
+// eBUS adapter and ebusd started with --httpport=8889. Read only: Home shows the values and never writes to the bus.
+const ebusd = {
+  kind: 'ebusd', label: { de: 'Heizung über eBUS (ebusd, nur lesen)', en: 'Heating via eBUS (ebusd, read only)', ro: 'Centrala prin eBUS (ebusd, doar citire)' },
+  fields: [{ k: 'url', type: 'url', req: true }],
+  async items(c) {
+    const j = await getJson(base(c.url) + '/data?maxage=600', c); const out = [];
+    for (const [circ, cv] of Object.entries(j || {})) {
+      if (circ === 'global' || !cv || !cv.messages) continue;
+      for (const [mn, mv] of Object.entries(cv.messages)) {
+        const f = mv && mv.fields || {}; const fk = Object.keys(f).find(k => f[k] && typeof f[k].value === 'number'); if (!fk) continue;
+        const v = f[fk].value, unit = String(f[fk].unit || ''), nm = `${circ} ${mn}`;
+        if (/°C|^C$/i.test(unit) || /temp/i.test(mn + fk)) { if (v > -40 && v < 120) out.push({ key: `${circ}.${mn}`, kind: 'temp', name: nm, values: { temp: v }, writable: [], range: {} }); }
+        else if (/^%$/.test(unit) || /modulation|partload/i.test(mn)) out.push({ key: `${circ}.${mn}`, kind: 'pct', name: nm, values: { pct: v }, writable: [], range: {} });
+        else if (/bar/i.test(unit) || /pressure/i.test(mn)) out.push({ key: `${circ}.${mn}`, kind: 'pressure', name: nm, values: { bar: v }, writable: [], range: {} });
+        if (out.length >= 60) return out;
+      }
+    }
+    return out;
+  },
+};
+
+for (const K of [shelly, hue, tasmota, wled, valetudo, shellycloud, ebusd]) {
   K.multi = true;   // one entry, several devices behind it
   K.poll = async c => { const it = await K.items(c); return { ok: true, n: it.length }; };
   for (const f of ['items', 'act', 'gen', 'api', 'cmd', 'prepare']) if (K[f]) K[f] = K[f].bind(K);
 }
-module.exports = { shelly, hue, tasmota, wled, valetudo, shellycloud };
+module.exports = { shelly, hue, tasmota, wled, valetudo, shellycloud, ebusd };

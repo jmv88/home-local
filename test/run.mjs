@@ -968,6 +968,12 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   assert.throws(() => er.clean({ meter: { src: 'evcc', url: 'ftp://x' } }));
   const r = await fetch(base + '/api/erules', { headers: { cookie } }); assert.equal(r.status, 200); const j = await r.json(); assert.ok(j.cfg && j.live && Array.isArray(j.items));
   const hp = await (await fetch(base + '/api/hpcheck', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ start: true, flow: 55 }) })).json(); assert.ok(hp.test.from && hp.test.flow === 55);
+  { // ebusd /data: temperatures, modulation, pressure; read only
+    const http = await import('node:http'); const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'application/json'); r.end(JSON.stringify({ global: { version: '23.2' }, bai: { messages: { FlowTemp: { fields: { temp: { value: 47.5, unit: '°C' }, sensor: { value: 'ok' } } }, PartloadHcKW: { fields: { '0': { value: 38, unit: '' } } }, WaterPressure: { fields: { press: { value: 1.6, unit: 'bar' } } }, Status01: { fields: { '0': { value: 'on' } } } } } })); }).listen(0, '127.0.0.1');
+    await new Promise(r => srv.once('listening', r));
+    const K = rq('../app/things/index.js').KINDS.ebusd; const it = await K.items({ url: 'http://127.0.0.1:' + srv.address().port });
+    srv.close(); assert.deepEqual(it.map(x => [x.kind, Object.values(x.values)[0]]), [['temp', 47.5], ['pct', 38], ['pressure', 1.6]]); assert.ok(it.every(x => !x.writable.length) && !K.act);
+  }
   ok('electricity rules: solar surplus with hysteresis and minimum time, hand-off hold, § 14a tiers and gain, SG-Ready pause limit, heat pump flow test');
 }
 app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });

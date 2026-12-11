@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.77.0",
+  "date": "2026-12-11",
+  "de": [
+   "Geräte: Heizung über eBUS (ebusd) lesen: Vorlauf, Rücklauf, Modulation, Druck (Vaillant, Wolf, Saunier Duval ...)",
+   "Stromzähler am Hausanschluss als Kachel: Einspeisung oder Bezug in Watt"
+  ],
+  "en": [
+   "Devices: read the heating via eBUS (ebusd): flow, return, modulation, pressure (Vaillant, Wolf, Saunier Duval ...)",
+   "Grid meter as a tile: feed-in or draw in watts"
+  ],
+  "ro": [
+   "Dispozitive: citeste centrala prin eBUS (ebusd): tur, retur, modulatie, presiune (Vaillant, Wolf, Saunier Duval ...)",
+   "Contorul de la bransament ca dala: curent trimis sau luat din retea, in wati"
+  ]
+ },
+ {
   "v": "0.76.0",
   "date": "2026-12-11",
   "de": [

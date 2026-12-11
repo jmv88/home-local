@@ -199,6 +199,9 @@ function hkLine0(x) {
     case 'air': return (t('vAirQ')[v.airQuality] || '') + (v.pm25 != null ? ' · PM2,5 ' + Math.round(v.pm25) : '') + (v.co2 != null ? ' · CO2 ' + Math.round(v.co2) : '');
     case 'temp': return v.temp != null ? d(v.temp) + '°' : '--';
     case 'hum': return v.hum != null ? Math.round(v.hum) + '%' : '--';
+    case 'meter': return v.power == null ? '--' : v.power < 0 ? t('vFeed', { w: Math.round(-v.power) }) : t('vDraw', { w: Math.round(v.power) });
+    case 'pct': return v.pct != null ? Math.round(v.pct) + '%' : '--';
+    case 'pressure': return v.bar != null ? d(v.bar) + ' bar' : '--';
     case 'contact': return v.contact == null ? '--' : v.contact === 0 ? t('vClosed') : t('vOpen');
     case 'motion': return v.motion ? t('vMotion') : t('vNoMotion');
     case 'occupancy': return v.occupancy ? t('vPresent') : t('vAbsent');
