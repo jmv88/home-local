@@ -944,6 +944,32 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   app.setS('heater', null); app.setS('hkv', null);
   ok('comparison features: heating check due dates, mould levels, bedtime, two controllers, tenant and oil entries, installer report');
 }
+{ // electricity rules: surplus with hysteresis, hand-off hold, cheap hours of § 14a module 3, SG-Ready limits
+  const { createRequire } = await import('node:module'); const rq = createRequire(import.meta.url);
+  const ER = rq('../app/energyrules.js'); const store = {}; const acts = []; let grid = 0; const dev = { 'd:1:switch:0': false, 'd:2:switch:0': false, 'd:2:switch:1': false };
+  const er = ER.create({ getS: (k, d) => (k in store ? store[k] : d), setS: (k, v) => { store[k] = v; }, note: () => {}, TK: k => k, dynNow: () => null, fetchJson: async () => ({ result: { gridPower: grid } }),
+    deviceItems: async () => [{ id: 'd:9:em:0', kind: 'meter', name: 'EM', values: { power: grid } }, ...Object.entries(dev).map(([id, on]) => ({ id, kind: 'outlet', name: id, values: { on } }))],
+    thingAct: async (id, prop, v) => { acts.push([id, v]); dev[id] = v; } });
+  er.clean({ meter: { src: 'thing', id: 'd:9:em:0' }, rules: [{ id: 'd:1:switch:0', mode: 'surplus', minW: 300, minOn: 10 }] });
+  let T = new Date(2027, 4, 10, 12, 0).getTime(); const at = () => new Date(T += 60000);
+  grid = -500; await er.tick(at()); await er.tick(at()); assert.equal(dev['d:1:switch:0'], false, 'needs 3 readings'); await er.tick(at()); assert.equal(dev['d:1:switch:0'], true, 'surplus -> on');
+  grid = 50; for (let i = 0; i < 4; i++) await er.tick(at()); assert.equal(dev['d:1:switch:0'], true, 'small import is fine');
+  grid = 400; for (let i = 0; i < 3; i++) await er.tick(at()); assert.equal(dev['d:1:switch:0'], true, 'minOn 10 min'); for (let i = 0; i < 6; i++) await er.tick(at()); assert.equal(dev['d:1:switch:0'], false, 'import -> off');
+  grid = -800; for (let i = 0; i < 3; i++) await er.tick(at()); assert.equal(dev['d:1:switch:0'], true); dev['d:1:switch:0'] = false; for (let i = 0; i < 5; i++) await er.tick(at()); assert.equal(dev['d:1:switch:0'], false, 'off by hand: 3 h hold');
+  acts.length = 0; dev['d:3:x'] = true; // a plug switched on by hand is never switched off by a rule
+  er.clean({ meter: null, rules: [{ id: 'd:3:x', mode: 'cheap' }], m14a: { nt: [['22:00', '06:00']], ht: [['17:00', '20:00']], ct: { nt: 5, st: 10, ht: 15 } }, hpKwh: 4000 });
+  T = new Date(2027, 4, 10, 12, 0).getTime(); await er.tick(at()); assert.equal(dev['d:3:x'], true); assert.equal(er.tier(new Date(2027, 4, 10, 23, 0)), 'nt'); assert.equal(er.tier(new Date(2027, 4, 10, 18, 0)), 'ht'); assert.equal(er.tier(new Date(2027, 4, 10, 12, 0)), 'st');
+  assert.equal(er.m14aGain(4000), 33);
+  // SG-Ready: dear hour -> pause at most 2 h, then normal
+  er.clean({ rules: [], sg: { r1: 'd:2:switch:0', r2: 'd:2:switch:1', block: true, cheap: true }, m14a: { nt: [['22:00', '06:00']], ht: [['17:00', '20:00']] } });
+  T = new Date(2027, 4, 10, 17, 0).getTime(); await er.tick(at()); assert.deepEqual([dev['d:2:switch:0'], dev['d:2:switch:1']], [false, true], 'pause in the high tier');
+  T += 125 * 60000; await er.tick(at()); assert.deepEqual([dev['d:2:switch:0'], dev['d:2:switch:1']], [false, false], 'pause at most 2 h');
+  T = new Date(2027, 4, 10, 23, 0).getTime(); await er.tick(at()); assert.deepEqual([dev['d:2:switch:0'], dev['d:2:switch:1']], [true, false], 'run more in the low tier');
+  assert.throws(() => er.clean({ meter: { src: 'evcc', url: 'ftp://x' } }));
+  const r = await fetch(base + '/api/erules', { headers: { cookie } }); assert.equal(r.status, 200); const j = await r.json(); assert.ok(j.cfg && j.live && Array.isArray(j.items));
+  const hp = await (await fetch(base + '/api/hpcheck', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ start: true, flow: 55 }) })).json(); assert.ok(hp.test.from && hp.test.flow === 55);
+  ok('electricity rules: solar surplus with hysteresis and minimum time, hand-off hold, § 14a tiers and gain, SG-Ready pause limit, heat pump flow test');
+}
 app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
 { // house engine (CASA_URL + HEAT_VIA): its plan drives the rooms and is edited through Home; proposals keep the house rule
   const http = await import('node:http'); const { spawn } = await import('node:child_process'); const posted = [];

@@ -1,5 +1,27 @@
 [
  {
+  "v": "0.76.0",
+  "date": "2026-12-11",
+  "de": [
+   "Sparen > Strom: Steckdosen bei Solarüberschuss oder in günstigen Stunden schalten (Shelly 3EM/EM, Tasmota-Lesekopf oder evcc)",
+   "Wärmepumpe mit SG-Ready: mehr laufen bei Überschuss, Pause in teuren Stunden",
+   "§ 14a EnWG Modul 3: Zeitfenster des Netzbetreibers und grobe Ersparnis",
+   "Bereit für eine Wärmepumpe? Heizlast aus dem Verbrauch und Vorlauftest, auch im Bericht für den Installateur"
+  ],
+  "en": [
+   "Saving > Electricity: switch plugs on solar surplus or in cheap hours (Shelly 3EM/EM, Tasmota reading head or evcc)",
+   "Heat pump with SG-Ready: run more on surplus, pause in dear hours",
+   "§ 14a EnWG module 3: the grid operator's time windows and a rough saving",
+   "Ready for a heat pump? Heat load from consumption and a flow test, also in the report for the installer"
+  ],
+  "ro": [
+   "Economie > Curent: porneste prize la surplus solar sau in orele ieftine (Shelly 3EM/EM, cap de citire Tasmota sau evcc)",
+   "Pompa de caldura cu SG-Ready: merge mai mult la surplus, pauza in orele scumpe",
+   "§ 14a EnWG Modul 3: intervalele operatorului de retea si o economie aproximativa",
+   "Pregatit pentru o pompa de caldura? Sarcina termica din consum si test de tur, si in raportul pentru instalator"
+  ]
+ },
+ {
   "v": "0.75.0",
   "date": "2026-12-11",
   "de": [

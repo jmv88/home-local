@@ -138,10 +138,39 @@ function create(ctx) {
     return Object.entries(by).filter(([, l]) => l.length >= 3).map(([aid, l]) => ({ aid, kind: 'fight', n: l.length, t: l[l.length - 1].temp, s: l[l.length - 1].sent }));
   }
 
+  // ── heat pump readiness ──
+  // heat load from the yearly heat use (meter readings, normal year) / 2000 full-load hours (VDI 4650 style rule of
+  // thumb for Germany; 1800..2400 as the range), and the flow temperature test: turn the boiler down to 55 °C on cold
+  // days (curve or max flow) and let Home record which rooms still reach their temperature.
+  const hpCfg = () => ({ from: null, to: null, flow: 55, ...(getS('hpTest', {}) || {}) });
+  function hpTest(now = Date.now()) {
+    const c = hpCfg(); if (!c.from) return { ...c, rooms: [] };
+    const to = c.to || now; const rooms = [];
+    for (const z of db.prepare("SELECT DISTINCT aid FROM samples WHERE at BETWEEN ? AND ? AND aid NOT IN ('out', 'sun') AND aid NOT LIKE 'th:%'").all(c.from, to)) {
+      const S = db.prepare('SELECT at, temp, target FROM samples WHERE aid=? AND at BETWEEN ? AND ? ORDER BY at').all(z.aid, c.from, to);
+      let rose = 0, prev = null, n = 0, cold = 0, gap = 0;
+      for (const x of S) { if (prev != null && x.target != null && x.target > prev + 0.4) rose = x.at; prev = x.target; if (x.target == null || x.temp == null || x.target < 18 || x.at - rose < 2 * 3600000) continue; n++; const d = x.target - x.temp; if (d > 0.7) { cold++; gap += d; } }
+      if (n >= 12) rooms.push({ aid: z.aid, name: roomName(z.aid) || z.aid, share: Math.round(cold / n * 100), gap: cold ? Math.round(gap / cold * 10) / 10 : 0, ok: cold / n < 0.1 });
+    }
+    return { ...c, rooms, cold: (() => { const o = db.prepare("SELECT MIN(temp) t FROM samples WHERE aid='out' AND at BETWEEN ? AND ?").get(c.from, to); return o && o.t != null ? Math.round(o.t * 10) / 10 : null; })() };
+  }
+  function hpView() {
+    const mt = meterNow ? meterNow() : null, h = heaterCfg();
+    const eff = { oil: 0.85, gas: 0.9, pellet: 0.85 }[h.kind] || 0.9;   // useful heat from the fuel
+    const kwh = mt && mt.use && mt.use.year ? mt.use.year * eff : null;
+    return { kwhHeat: kwh != null ? Math.round(kwh) : null, loadKw: kwh ? Math.round(kwh / 2000 * 10) / 10 : null, loadLo: kwh ? Math.round(kwh / 2400 * 10) / 10 : null, loadHi: kwh ? Math.round(kwh / 1800 * 10) / 10 : null, test: hpTest() };
+  }
+
   // ── API ──
   async function api(req, res, p, m, user, readBody, send) {
     const admin = user.role === 'admin' || user.role == null || user.role === 'demo';
-    if (p === '/api/plus' && m === 'GET') return send(res, 200, { fuel: (getS('tariff', null) || {}).fuel || null, heater: { ...heaterCfg(), due: heaterDue() }, hkv: hkvView(), oil: oilView(), yoy: yoy() });
+    if (p === '/api/plus' && m === 'GET') return send(res, 200, { fuel: (getS('tariff', null) || {}).fuel || null, hp: hpView(), heater: { ...heaterCfg(), due: heaterDue() }, hkv: hkvView(), oil: oilView(), yoy: yoy() });
+    if (p === '/api/hpcheck') {
+      if (m === 'GET') return send(res, 200, hpView());
+      if (!admin) return send(res, 403, { error: 'family' }); const b = await readBody(req); const c = hpCfg();
+      if (b.start) { c.from = Date.now(); c.to = null; c.flow = num(b.flow, 35, 75) || 55; } else if (b.stop) c.to = Date.now(); else if (b.clear) { c.from = null; c.to = null; }
+      setS('hpTest', c); return send(res, 200, hpView());
+    }
     if (p === '/api/heater' && m === 'POST') {
       if (!admin) return send(res, 403, { error: 'family' }); const b = await readBody(req);
       const kind = ['oil', 'gas', 'hp', 'district', 'pellet', 'other'].includes(b.kind) ? b.kind : null;
@@ -167,8 +196,10 @@ function create(ctx) {
   }
 
   // ── text for the installer report ──
-  function reportHtml(X, e) {
+  function reportHtml(X, e, b) {
     const h = heaterCfg(), d = heaterDue(h), y = yoy(); const parts = [];
+    const hp = hpView(); const low = b && b.rooms ? b.rooms.filter(r => r.verdict === 'low') : [];
+    if (hp.loadKw || hp.test.rooms.length || low.length) parts.push(`<h2>${e(X('rpHp'))}</h2>${hp.loadKw ? `<p>${e(X('rpHpLoad', { k: hp.kwhHeat, a: hp.loadLo, b: hp.loadHi }))}</p>` : ''}${hp.test.rooms.length ? `<p>${e(X('rpHpTest', { f: hp.test.flow, o: hp.test.cold ?? '--' }))}</p><div class="w"><table><tr><th>${e(X('rpRoom'))}</th><th>${e(X('rpCold'))}</th><th>K</th></tr>${hp.test.rooms.map(r => `<tr><td>${e(r.name)}</td><td>${r.share} %</td><td>${r.gap}</td></tr>`).join('')}</table></div>` : ''}${low.length ? `<p>${e(X('rpHpLow', { r: low.map(r => r.name).join(', ') }))}</p>` : ''}<p><small>${e(X('rpHpNote'))}</small></p>`);
     if (h.year) parts.push(`<h2>${e(X('rpHeater'))}</h2><p>${e(X('rpHeaterP', { y: h.year, k: X('kind_' + (h.kind || 'other')) }))}${d ? ' · ' + e(d.done ? X('rpChecked', { x: d.checked }) : X('rpDue', { x: d.due })) : ''}</p>`);
     const rows = y.months.filter(r => r.perKd != null).slice(0, 12);
     if (rows.length) parts.push(`<h2>${e(X('rpYoy'))}</h2><div class="w"><table><tr><th>${e(X('rpMonth'))}</th><th>h</th><th>Kd</th><th>h/Kd</th><th>${e(X('rpPrev'))}</th></tr>${rows.map(r => `<tr><td>${e(r.m)}</td><td>${r.hours}</td><td>${r.kd ?? '--'}</td><td>${r.perKd}</td><td>${r.pct != null ? (r.pct > 0 ? '+' : '') + r.pct + ' %' : '--'}</td></tr>`).join('')}</table></div><p><small>${e(X('rpYoyNote'))}</small></p>`);
@@ -180,13 +211,13 @@ function create(ctx) {
 
 // texts the server writes (log, push, report); the app has its own in public/plus.js
 const MSG = {
-  de: { heaterT: 'Heizungsprüfung', heaterDue: 'Die Heizungsprüfung und -optimierung (GModG) ist in {d} Tagen fällig (bis {x}). Jetzt einen Termin mit dem Installateur vereinbaren; den Bericht für den Installateur gibt es unter Sparen.', sleepOn: 'Gute Nacht{n}: alle Räume auf die Nachttemperatur bis zum Morgen', sleepOff: 'Guten Morgen{n}: wieder nach Zeitplan',
+  de: { rpHp: 'Bereit für eine Wärmepumpe?', rpHpLoad: 'Heizwärme im Normaljahr etwa {k} kWh: Heizlast grob {a} bis {b} kW (2400 bis 1800 Volllaststunden).', rpHpTest: 'Vorlauftest mit {f}° (kälteste Stunde draußen {o}°): Anteil der Zeit, in der der Raum mehr als 0,7 K unter dem Soll blieb.', rpRoom: 'Raum', rpCold: 'zu kalt', rpHpLow: 'Diese Räume bekommen im Vergleich wenig Wärme (Heizkörper klein oder schlecht abgeglichen), zuerst prüfen: {r}', rpHpNote: 'Grobe Abschätzung aus Messwerten, ersetzt keine Heizlastberechnung nach DIN EN 12831. Bleiben alle Räume beim Vorlauftest warm, reichen die Heizkörper meist für eine Wärmepumpe.', heaterT: 'Heizungsprüfung', heaterDue: 'Die Heizungsprüfung und -optimierung (GModG) ist in {d} Tagen fällig (bis {x}). Jetzt einen Termin mit dem Installateur vereinbaren; den Bericht für den Installateur gibt es unter Sparen.', sleepOn: 'Gute Nacht{n}: alle Räume auf die Nachttemperatur bis zum Morgen', sleepOff: 'Guten Morgen{n}: wieder nach Zeitplan',
     rpHeater: 'Heizungsanlage', rpHeaterP: 'Baujahr {y}, {k}', rpDue: 'Heizungsprüfung (GModG) fällig bis {x}', rpChecked: 'Heizungsprüfung erledigt am {x}', rpYoy: 'Heizstunden je Gradtag (Vorjahresvergleich)', rpMonth: 'Monat', rpPrev: 'gegenüber Vorjahr', rpYoyNote: 'Heizstunden = Summe der Zeit, in der die Thermostate geheizt haben (je Raum gemittelt); Gradtage nach VDI 4710 (20/15) aus der gemessenen Außentemperatur. Weniger Stunden je Gradtag = sparsamer bei gleichem Wetter.',
     kind_oil: 'Ölheizung', kind_gas: 'Gasheizung', kind_hp: 'Wärmepumpe', kind_district: 'Fernwärme', kind_pellet: 'Pellets', kind_other: 'Heizung', hl_fight: '{t}° wurde 3-mal kurz nach Home wieder umgestellt: steuert noch eine andere App oder Automation (Apple Home, tado-App, anderer Hub) diesen Heizkörper?' },
-  en: { heaterT: 'Heating check', heaterDue: 'The heating check and optimisation (GModG) is due in {d} days (by {x}). Book the installer now; the report for the installer is under Saving.', sleepOn: 'Good night{n}: all rooms at the night temperature until the morning', sleepOff: 'Good morning{n}: back on the schedule',
+  en: { rpHp: 'Ready for a heat pump?', rpHpLoad: 'Heat in a normal year about {k} kWh: heat load roughly {a} to {b} kW (2400 to 1800 full-load hours).', rpHpTest: 'Flow test at {f}° (coldest hour outside {o}°): share of the time the room stayed more than 0.7 K below its target.', rpRoom: 'Room', rpCold: 'too cold', rpHpLow: 'These rooms get little heat compared with the rest (radiator small or poorly balanced), check them first: {r}', rpHpNote: 'Rough estimate from measurements, not a heat load calculation per DIN EN 12831. If every room stays warm in the flow test, the radiators are usually enough for a heat pump.', heaterT: 'Heating check', heaterDue: 'The heating check and optimisation (GModG) is due in {d} days (by {x}). Book the installer now; the report for the installer is under Saving.', sleepOn: 'Good night{n}: all rooms at the night temperature until the morning', sleepOff: 'Good morning{n}: back on the schedule',
     rpHeater: 'Heating system', rpHeaterP: 'Built {y}, {k}', rpDue: 'Heating check (GModG) due by {x}', rpChecked: 'Heating check done on {x}', rpYoy: 'Heating hours per degree day (year on year)', rpMonth: 'Month', rpPrev: 'vs last year', rpYoyNote: 'Heating hours = time the thermostats were heating (averaged per room); degree days per VDI 4710 (20/15) from the measured outside temperature. Fewer hours per degree day = more economical in the same weather.',
     kind_oil: 'oil heating', kind_gas: 'gas heating', kind_hp: 'heat pump', kind_district: 'district heating', kind_pellet: 'pellets', kind_other: 'heating', hl_fight: 'Changed 3 times right after Home set it (now {t}°): is another app or automation (Apple Home, tado app, another hub) also controlling this radiator?' },
-  ro: { heaterT: 'Verificarea incalzirii', heaterDue: 'Verificarea si optimizarea incalzirii (GModG) e scadenta in {d} zile (pana la {x}). Programeaza instalatorul acum; raportul pentru instalator e la Economii.', sleepOn: 'Noapte buna{n}: toate camerele la temperatura de noapte pana dimineata', sleepOff: 'Buna dimineata{n}: din nou dupa program',
+  ro: { rpHp: 'Pregatit pentru o pompa de caldura?', rpHpLoad: 'Caldura intr-un an normal cam {k} kWh: sarcina termica aproximativ {a} pana la {b} kW (2400 pana la 1800 ore la plina sarcina).', rpHpTest: 'Test de tur la {f}° (cea mai rece ora afara {o}°): cat din timp camera a ramas cu peste 0,7 K sub temperatura dorita.', rpRoom: 'Camera', rpCold: 'prea rece', rpHpLow: 'Aceste camere primesc putina caldura fata de restul (calorifer mic sau prost echilibrat), verifica-le intai: {r}', rpHpNote: 'Estimare aproximativa din masuratori, nu inlocuieste calculul sarcinii termice dupa DIN EN 12831. Daca toate camerele raman calde la testul de tur, caloriferele ajung de obicei pentru o pompa de caldura.', heaterT: 'Verificarea incalzirii', heaterDue: 'Verificarea si optimizarea incalzirii (GModG) e scadenta in {d} zile (pana la {x}). Programeaza instalatorul acum; raportul pentru instalator e la Economii.', sleepOn: 'Noapte buna{n}: toate camerele la temperatura de noapte pana dimineata', sleepOff: 'Buna dimineata{n}: din nou dupa program',
     rpHeater: 'Instalatia de incalzire', rpHeaterP: 'Construita in {y}, {k}', rpDue: 'Verificarea (GModG) scadenta pana la {x}', rpChecked: 'Verificarea facuta pe {x}', rpYoy: 'Ore de incalzire pe grad-zi (fata de anul trecut)', rpMonth: 'Luna', rpPrev: 'fata de anul trecut', rpYoyNote: 'Ore de incalzire = timpul in care termostatele au incalzit (media pe camera); grade-zile dupa VDI 4710 (20/15) din temperatura masurata afara. Mai putine ore pe grad-zi = mai economic la aceeasi vreme.',
     kind_oil: 'centrala pe motorina', kind_gas: 'centrala pe gaz', kind_hp: 'pompa de caldura', kind_district: 'termoficare', kind_pellet: 'peleti', kind_other: 'incalzire', hl_fight: 'Schimbat de 3 ori imediat dupa ce Home l-a setat (acum {t}°): mai controleaza alta aplicatie sau automatizare (Apple Home, aplicatia tado, alt hub) acest calorifer?' },
 };

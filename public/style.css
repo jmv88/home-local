@@ -616,3 +616,4 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 .tbl th, .tbl td { text-align: left; padding: 5px 4px; border-bottom: 1px solid rgba(0, 0, 0, .08); white-space: nowrap; }
 .tbl th { font-weight: 600; color: var(--muted, #666); font-size: 12.5px; }
 .tbl td.ok { color: #1b7f3b; } .tbl td.warn { color: #b25e00; }
+.row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }

@@ -208,7 +208,10 @@ const MSG = {
 // bedtime, two controllers fighting): app/plus.js; its texts join the table above
 const plus = require('./plus').create({ db: { prepare: (...a) => db.prepare(...a) }, getS: (...a) => getS(...a), setS: (...a) => setS(...a), notify: (...a) => notify(...a), note: (...a) => note(...a), TK: (...a) => TK(...a),
   roomName: a => roomName(a), live: null, planFor: (...a) => planFor(...a), dayType: d => dayType(d), tankForecast: () => tankForecast(), meterNow: () => meterNow(), esat: x => esat(x), onceEvery: (...a) => onceEvery(...a), KWH_PER_L: prices.KWH_PER_L });
-for (const lg of ['de', 'en', 'ro']) Object.assign(MSG[lg], require('./plus').MSG[lg]);
+for (const lg of ['de', 'en', 'ro']) Object.assign(MSG[lg], require('./plus').MSG[lg], require('./energyrules').MSG[lg]);
+// electricity rules: solar surplus, cheap hours, SG-Ready heat pump, evcc, § 14a module 3 (app/energyrules.js)
+const erules = require('./energyrules').create({ getS: (...a) => getS(...a), setS: (...a) => setS(...a), note: (...a) => note(...a), TK: (...a) => TK(...a), deviceItems: () => deviceItems(), thingAct: (...a) => thingAct(...a), dynNow: t => dynNow(t),
+  fetchJson: async u => { const r = await require('./things/http.js').req(u, { timeout: 5000 }); if (r.status !== 200) throw new Error('HTTP ' + r.status); return JSON.parse(r.buf.toString()); } });
 const deg = v => getS('lang', 'de') === 'en' ? String(v) : String(v).replace('.', ',');
 const T = (k, v = {}) => TL(getS('lang', 'de'), k, v);
 // texts in any language: numbers get the language's decimal sign
@@ -1048,7 +1051,12 @@ async function api(req, res, url) {
   }
   if (user.role === 'family' && m === 'POST' && !FAMILY_OK.includes(p)) return send(res, 403, { error: 'family' });
   if (p === '/api/sleep' && m === 'POST') { const b = await readBody(req); plus.sleepSet(b.on ? 'sleep' : 'wake', user.name); Object.keys(st.sent).forEach(k => delete st.sent[k]); setTimeout(scheduleTick, 50); return send(res, 200, { sleep: plus.sleepOn() }); }
-  if (['/api/plus', '/api/heater', '/api/hkv', '/api/oil'].includes(p)) { const r = await plus.api(req, res, p, m, user, readBody, send); if (r != null) return; }
+  if (p === '/api/erules') {
+    if (m === 'GET') { let items = []; try { items = (await deviceItems()).filter(x => ['outlet', 'meter', 'light'].includes(x.kind)).map(x => ({ id: x.id, kind: x.kind, name: x.name, on: x.values && x.values.on, power: x.values && x.values.power })); } catch {} return send(res, 200, { ...erules.view(), items, gain: erules.m14aGain(Number((getS('erules', {}) || {}).hpKwh) || null) }); }
+    if (user.role === 'family') return send(res, 403, { error: 'family' }); if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' });
+    try { const c = erules.clean(await readBody(req)); setTimeout(() => erules.tick().catch(() => {}), 50); return send(res, 200, { ...erules.view(), cfg: c }); } catch (e) { return send(res, 400, { error: e.code || 'erules' }); }
+  }
+  if (['/api/plus', '/api/heater', '/api/hkv', '/api/oil', '/api/hpcheck'].includes(p)) { const r = await plus.api(req, res, p, m, user, readBody, send); if (r != null) return; }
   // full family access: everything except inviting people and pairing/unpairing the thermostats (main user only)
   if (user.role === 'family_full' && (p === '/api/users' || (m === 'POST' && ['/api/setup/pair', '/api/setup/unpair', '/api/register'].includes(p)))) return send(res, 403, { error: 'family' });
   // with HEAT_VIA the other controller runs airing, boost, away and the care rules: refuse instead of pretending
@@ -1538,7 +1546,7 @@ async function api(req, res, url) {
       return res.end(`<!DOCTYPE html><html lang="${e(lg)}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(X('balT'))}</title><style>body{font:15px/1.5 system-ui,sans-serif;max-width:760px;margin:24px auto;padding:0 16px;color:#1d1d1f}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:6px 4px;text-align:left}small{color:#666}.w{overflow-x:auto}table{font-size:14px}@media (max-width:520px){table{font-size:12.5px}td,th{padding:5px 3px}}@media print{button{display:none}}</style>
 <h1>${e(X('balT'))}</h1><p>${e(new Date().toLocaleDateString(lg))} · ${e(X('balP'))}</p>
 <div class="w"><table><tr><th>${e(X('balRoom'))}</th><th>K/h</th><th>k (1/h·K)</th><th>${e(X('balRel'))}</th><th>${e(X('balVerdict'))}</th></tr>${tr}</table></div>
-${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}${plus.reportHtml(X, e)}<p><small>${e(X('balNote'))}</small></p><button onclick="print()">${e(X('balPrint'))}</button></html>`);
+${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}${plus.reportHtml(X, e, b)}<p><small>${e(X('balNote'))}</small></p><button onclick="print()">${e(X('balPrint'))}</button></html>`);
     }
     return send(res, 200, b);
   }
@@ -2317,7 +2325,7 @@ function autoBackup() {
     for (const f of listBackups().slice(4)) fs.rmSync(path.join(dir, f), { force: true });
   } catch (e) { console.error('auto backup', e.message); }
 }
-async function loop() { try { autoBackup(); autoUpdate(); } catch {} meterWx().catch(() => {}); tankTick().catch(e => console.error('tank', e.message)); thingAtTick().catch(e => console.error('thingAt', e.message)); try { haTick(); } catch (e) { console.error('ha', e.message); } dynTick().catch(() => {}); calTick().catch(e => console.error('cal', e)); icsTick().catch(() => {}); priceTick().catch(() => {}); latestTick().catch(() => {}); await poll(); sample(); alertsTick().catch(e => console.error('alerts', e)); await wxTick(); await presTick().catch(e => console.error('presence', e)); await scheduleTick().catch(e => console.error('tick', e)); }
+async function loop() { try { autoBackup(); autoUpdate(); } catch {} meterWx().catch(() => {}); tankTick().catch(e => console.error('tank', e.message)); thingAtTick().catch(e => console.error('thingAt', e.message)); erules.tick().catch(e => console.error('erules', e.message)); try { haTick(); } catch (e) { console.error('ha', e.message); } dynTick().catch(() => {}); calTick().catch(e => console.error('cal', e)); icsTick().catch(() => {}); priceTick().catch(() => {}); latestTick().catch(() => {}); await poll(); sample(); alertsTick().catch(e => console.error('alerts', e)); await wxTick(); await presTick().catch(e => console.error('presence', e)); await scheduleTick().catch(e => console.error('tick', e)); }
 { const fz = getS('fritz', null); if (fz && fz.url && HK_URL !== 'mock') DRV.fritz = fritzDrv.create(fz); }   // FRITZ!Box set up in the app
 // self-check with repairs (app/doctor.js): stateless HTTP drivers are created again, the rest keeps its connection
 const doctor = doctorLib.create({ db, DRV, live, things, netlist, getS, setS, note, VERSION, dataDir: DATA,
@@ -2345,4 +2353,4 @@ if (require.main === module) {
   }
   loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
 }
-module.exports = { plus, R, TK, summerNow, shadeTick, shadeCfg, mouldRisk, arriveLog, usualArrival, comingSoon, dayType, calHome, awayLimit, manualLog, learnSuggest, learnRows, learnApply, health, healthSlow, healthCache: () => healthCache, review, smartCount, rateCache, flowAdvice, sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };
+module.exports = { plus, erules, R, TK, summerNow, shadeTick, shadeCfg, mouldRisk, arriveLog, usualArrival, comingSoon, dayType, calHome, awayLimit, manualLog, learnSuggest, learnRows, learnApply, health, healthSlow, healthCache: () => healthCache, review, smartCount, rateCache, flowAdvice, sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };

@@ -26,6 +26,9 @@ function shellyGen2(st, cf, devName) {
         if (type === 'switch') out.push({ key: k, kind: 'outlet', name, values: { on: !!v.output, power: num(v.apower), energy: v.aenergy ? num(v.aenergy.total) : null }, writable: ['on'], range: {} });
         else if (type === 'light') out.push({ key: k, kind: 'light', name, values: { on: !!v.output, brightness: num(v.brightness) }, writable: ['on', 'brightness'], range: pct });
         else if (type === 'cover') out.push({ key: k, kind: 'cover', name, values: { position: num(v.current_pos), targetPosition: num(v.target_pos ?? v.current_pos), power: num(v.apower) }, writable: ['targetPosition'], range: { targetPosition: [0, 100, 1] } });
+        // Pro 3EM / Pro EM / EM Gen3 at the house connection: power drawn from the grid, negative = fed in (solar surplus)
+        else if (type === 'em') out.push({ key: k, kind: 'meter', name, values: { power: num(v.total_act_power) }, writable: [], range: {} });
+        else if (type === 'em1') out.push({ key: k, kind: 'meter', name, values: { power: num(v.act_power) }, writable: [], range: {} });
         else if (type === 'temperature') out.push({ key: k, kind: 'temp', name, values: { temp: num(v.tC) }, writable: [], range: {} });
         else if (type === 'humidity') out.push({ key: k, kind: 'hum', name, values: { hum: num(v.rh) }, writable: [], range: {} });
         else if (type === 'smoke') out.push({ key: k, kind: 'smoke', name, values: { smoke: !!v.alarm }, writable: [], range: {} });   // Plus Smoke
@@ -40,6 +43,8 @@ function shellyGen1(st, se, devName) {
       if (se.mode !== 'roller') (st.relays || []).forEach((r, i) => out.push({ key: 'relay:' + i, kind: 'outlet', name: nm(se.relays, i), values: { on: !!r.ison, power: num(((st.meters || st.emeters || [])[i] || {}).power) }, writable: ['on'], range: {} }));
       (st.lights || []).forEach((l, i) => out.push({ key: 'light:' + i, kind: 'light', name: nm(se.lights, i), values: { on: !!l.ison, brightness: num(l.brightness) }, writable: ['on', 'brightness'], range: pct }));
       (st.rollers || []).forEach((r, i) => out.push({ key: 'roller:' + i, kind: 'cover', name: nm(se.rollers, i), values: { position: num(r.current_pos), targetPosition: num(r.current_pos), power: num(r.power) }, writable: ['targetPosition'], range: { targetPosition: [0, 100, 1] } }));
+      // Shelly 3EM / EM (Gen1): the phases together, negative = fed in
+      if (Array.isArray(st.emeters) && st.emeters.length && !(st.relays || []).length) out.push({ key: 'emeters', kind: 'meter', name: dev, values: { power: num(st.emeters.reduce((a, e) => a + (Number(e.power) || 0), 0)) }, writable: [], range: {} });
       const bat = st.bat && st.bat.value != null ? num(st.bat.value) : null;
       if (st.sensor && st.sensor.state) out.push({ key: 'sensor', kind: 'contact', name: dev, values: { contact: st.sensor.state === 'open' ? 1 : 0, battery: bat }, writable: [], range: {} });   // Door/Window 1+2
       if (typeof st.flood === 'boolean') out.push({ key: 'flood', kind: 'leak', name: dev, values: { leak: st.flood, battery: bat }, writable: [], range: {} });
@@ -138,6 +143,8 @@ const tasmota = {
       const dim = sts.Dimmer != null && i === 0;
       out.push({ key: k, kind: dim ? 'light' : 'outlet', name: names[i] || `${names[0]} ${i + 1}`, values: { on: sts[k] === 'ON', brightness: dim ? num(sts.Dimmer) : null, power: i === 0 ? power : null }, writable: dim ? ['on', 'brightness'] : ['on'], range: pct });
     });
+    // reading head on the electricity meter (Tasmota SML script): current power, negative = fed in
+    for (const [s0, v] of Object.entries(sns)) { if (!v || typeof v !== 'object' || s0 === 'ENERGY') continue; const pk = Object.keys(v).find(k => /^(Power_curr|power_curr|Power_cur|16_7_0|Leistung|Power)$/.test(k)); if (pk && Number.isFinite(Number(v[pk])) && !keys.length) out.push({ key: 'sml:' + s0, kind: 'meter', name: `${names[0]} ${s0}`, values: { power: num(v[pk]) }, writable: [], range: {} }); }
     for (const [s, v] of Object.entries(sns)) {
       if (!v || typeof v !== 'object' || s === 'ENERGY') continue;
       if (v.Temperature != null) out.push({ key: s + ':t', kind: 'temp', name: `${names[0]} ${s}`, values: { temp: num(v.Temperature) }, writable: [], range: {} });

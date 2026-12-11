@@ -122,4 +122,110 @@ async function plusCards(anchor) {
     }
   };
   draw();
+  const more = document.createElement('div'); box.after(more); hpCard(more, P.hp); erulesCard(more);
+}
+
+// ── electricity rules (app/energyrules.js) and heat pump readiness ──
+Object.assign(L.de, {
+  erT: 'Strom: Solarüberschuss und günstige Stunden', erP: 'Steckdosen und Relais schalten, wenn die Solaranlage Strom ins Netz schickt oder der Strom günstig ist. Home schaltet nur zurück, was es selbst eingeschaltet hat; schaltest du von Hand aus, wartet die Regel 3 Stunden.',
+  erMeter: 'Zähler am Hausanschluss', erMeterNone: 'keiner (nur günstige Stunden)', erEvcc: 'evcc (Adresse)', erLive: 'Jetzt: {w} W Überschuss', erLiveImp: 'Jetzt: {w} W aus dem Netz', erLiveErr: 'Zähler nicht lesbar: {e}', erRule: 'Regel', erDev: 'Gerät', erMode: 'Wann', er_surplus: 'bei Überschuss', er_cheap: 'in günstigen Stunden', er_both: 'Überschuss oder günstig', erMinW: 'ab Überschuss (W)', erMinOn: 'mindestens an (Min.)', erAdd: 'Regel hinzufügen', erDel: 'entfernen', erNoDev: 'Keine schaltbare Steckdose gefunden. Shelly, Tasmota, FRITZ!DECT, Zigbee oder HomeKit-Steckdose unter Geräte hinzufügen.',
+  sgT: 'Wärmepumpe (SG-Ready)', sgP: 'Zwei Relais (z. B. Shelly Pro 2) an den SG-Ready-Klemmen: Relais 1 = "mehr laufen" bei Überschuss oder günstigem Strom (mindestens 30 Minuten), Relais 2 = Pause in teuren Stunden (höchstens 2 Stunden, 3-mal am Tag). Die Klemmen schließt der Installateur an.', sgR1: 'Relais 1 (mehr laufen)', sgR2: 'Relais 2 (Pause, optional)', sgMinW: 'mehr laufen ab Überschuss (W, leer = nie)', sgCheap: 'Mehr laufen in günstigen Stunden', sgBlock: 'Pause in teuren Stunden', sgState: 'Zustand: {s}', sgs_normal: 'normal', sgs_boost: 'mehr laufen', sgs_block: 'Pause',
+  m14T: '§ 14a EnWG Modul 3 (zeitvariable Netzentgelte)', m14P: 'Seit April 2025 bieten die Netzbetreiber für Wärmepumpen und Wallboxen mit Smart Meter drei Preisstufen an. Trag die Zeitfenster aus dem Preisblatt deines Netzbetreibers ein: Home zählt die Niedrig-Stunden als günstig (für die Regeln oben und die SG-Ready-Wärmepumpe) und die Hoch-Stunden als teuer.', m14Nt: 'Niedrig (z. B. 00:00-06:00)', m14Ht: 'Hoch (z. B. 17:00-20:00)', m14Q: 'Gilt in den Quartalen (leer = immer)', m14Ct: 'Netzentgelt ct/kWh: niedrig / standard / hoch', m14Kwh: 'Strom der Wärmepumpe im Jahr (kWh)', m14Gain: 'Grob {e} € im Jahr, wenn die Regeln etwa die Hälfte des Stroms in die Niedrig-Stunden legen.', m14Now: 'Jetzt: Stufe {t}', m14_nt: 'niedrig', m14_st: 'standard', m14_ht: 'hoch',
+  hpT: 'Bereit für eine Wärmepumpe?', hpP: 'Aus deinem Verbrauch schätzt Home die Heizlast. Der Vorlauftest zeigt, ob die Heizkörper reichen: an kalten Tagen am Kessel die Vorlauftemperatur auf 55° begrenzen, Test starten, nach ein paar Tagen stoppen.', hpLoad: 'Heizlast grob {a} bis {b} kW (aus {k} kWh Heizwärme im Normaljahr)', hpNoLoad: 'Für die Heizlast braucht Home Zählerstände (Sparen > Zählerstände).', hpStart: 'Vorlauftest starten', hpStop: 'Test beenden', hpClear: 'Test löschen', hpFlow: 'Vorlauf beim Test (°)', hpRun: 'Test läuft seit {x}', hpRes: '{r}: {s} % der Zeit zu kalt', hpAllOk: 'Alle Räume blieben warm: gute Voraussetzung.',
+});
+Object.assign(L.en, {
+  erT: 'Electricity: solar surplus and cheap hours', erP: 'Switch plugs and relays when the solar system feeds power into the grid or power is cheap. Home only switches back what it switched on itself; if you switch it off by hand, the rule waits 3 hours.',
+  erMeter: 'Meter at the house connection', erMeterNone: 'none (cheap hours only)', erEvcc: 'evcc (address)', erLive: 'Now: {w} W surplus', erLiveImp: 'Now: {w} W from the grid', erLiveErr: 'Meter not readable: {e}', erRule: 'Rule', erDev: 'Device', erMode: 'When', er_surplus: 'on surplus', er_cheap: 'in cheap hours', er_both: 'surplus or cheap', erMinW: 'from surplus (W)', erMinOn: 'at least on (min)', erAdd: 'Add rule', erDel: 'remove', erNoDev: 'No switchable plug found. Add a Shelly, Tasmota, FRITZ!DECT, Zigbee or HomeKit plug under Devices.',
+  sgT: 'Heat pump (SG-Ready)', sgP: 'Two relays (e.g. Shelly Pro 2) on the SG-Ready terminals: relay 1 = "run more" on surplus or cheap power (at least 30 minutes), relay 2 = pause in dear hours (at most 2 hours, 3 times a day). The installer connects the terminals.', sgR1: 'Relay 1 (run more)', sgR2: 'Relay 2 (pause, optional)', sgMinW: 'run more from surplus (W, empty = never)', sgCheap: 'Run more in cheap hours', sgBlock: 'Pause in dear hours', sgState: 'State: {s}', sgs_normal: 'normal', sgs_boost: 'run more', sgs_block: 'pause',
+  m14T: '§ 14a EnWG module 3 (time-variable grid fees)', m14P: 'Since April 2025 grid operators offer three price tiers for heat pumps and wallboxes with a smart meter. Enter the time windows from your grid operator\'s price sheet: Home counts the low hours as cheap (for the rules above and the SG-Ready heat pump) and the high hours as dear.', m14Nt: 'Low (e.g. 00:00-06:00)', m14Ht: 'High (e.g. 17:00-20:00)', m14Q: 'Applies in the quarters (empty = always)', m14Ct: 'Grid fee ct/kWh: low / standard / high', m14Kwh: 'Heat pump power per year (kWh)', m14Gain: 'Roughly {e} € a year if the rules put about half of the power into the low hours.', m14Now: 'Now: tier {t}', m14_nt: 'low', m14_st: 'standard', m14_ht: 'high',
+  hpT: 'Ready for a heat pump?', hpP: 'From your consumption Home estimates the heat load. The flow test shows whether the radiators are enough: on cold days limit the boiler flow temperature to 55°, start the test, stop it after a few days.', hpLoad: 'Heat load roughly {a} to {b} kW (from {k} kWh of heat in a normal year)', hpNoLoad: 'For the heat load Home needs meter readings (Saving > Meter readings).', hpStart: 'Start flow test', hpStop: 'End test', hpClear: 'Delete test', hpFlow: 'Flow during the test (°)', hpRun: 'Test running since {x}', hpRes: '{r}: too cold {s} % of the time', hpAllOk: 'Every room stayed warm: a good sign.',
+});
+Object.assign(L.ro, {
+  erT: 'Curent: surplus solar si ore ieftine', erP: 'Porneste prize si relee cand panourile solare trimit curent in retea sau cand curentul e ieftin. Home opreste doar ce a pornit el; daca opresti de mana, regula asteapta 3 ore.',
+  erMeter: 'Contorul de la bransament', erMeterNone: 'niciunul (doar ore ieftine)', erEvcc: 'evcc (adresa)', erLive: 'Acum: {w} W surplus', erLiveImp: 'Acum: {w} W din retea', erLiveErr: 'Contorul nu poate fi citit: {e}', erRule: 'Regula', erDev: 'Dispozitiv', erMode: 'Cand', er_surplus: 'la surplus', er_cheap: 'in orele ieftine', er_both: 'surplus sau ieftin', erMinW: 'de la surplus (W)', erMinOn: 'pornit minim (min)', erAdd: 'Adauga regula', erDel: 'sterge', erNoDev: 'Nicio priza comandabila gasita. Adauga o priza Shelly, Tasmota, FRITZ!DECT, Zigbee sau HomeKit la Dispozitive.',
+  sgT: 'Pompa de caldura (SG-Ready)', sgP: 'Doua relee (de ex. Shelly Pro 2) pe bornele SG-Ready: releul 1 = "merge mai mult" la surplus sau curent ieftin (minim 30 de minute), releul 2 = pauza in orele scumpe (maxim 2 ore, de 3 ori pe zi). Bornele le leaga instalatorul.', sgR1: 'Releul 1 (merge mai mult)', sgR2: 'Releul 2 (pauza, optional)', sgMinW: 'merge mai mult de la surplus (W, gol = niciodata)', sgCheap: 'Merge mai mult in orele ieftine', sgBlock: 'Pauza in orele scumpe', sgState: 'Stare: {s}', sgs_normal: 'normal', sgs_boost: 'merge mai mult', sgs_block: 'pauza',
+  m14T: '§ 14a EnWG Modul 3 (tarife de retea variabile)', m14P: 'Din aprilie 2025, operatorii de retea ofera trei trepte de pret pentru pompe de caldura si wallbox-uri cu smart meter. Trece intervalele din lista de preturi a operatorului tau: Home socoteste orele mici ca ieftine (pentru regulile de mai sus si pentru pompa SG-Ready) si orele mari ca scumpe.', m14Nt: 'Mic (de ex. 00:00-06:00)', m14Ht: 'Mare (de ex. 17:00-20:00)', m14Q: 'Se aplica in trimestrele (gol = mereu)', m14Ct: 'Tarif de retea ct/kWh: mic / standard / mare', m14Kwh: 'Curentul pompei de caldura pe an (kWh)', m14Gain: 'Cam {e} € pe an, daca regulile muta cam jumatate din curent in orele mici.', m14Now: 'Acum: treapta {t}', m14_nt: 'mica', m14_st: 'standard', m14_ht: 'mare',
+  hpT: 'Pregatit pentru o pompa de caldura?', hpP: 'Din consum, Home estimeaza sarcina termica. Testul de tur arata daca ajung caloriferele: in zilele reci limiteaza temperatura pe tur la centrala la 55°, porneste testul, opreste-l dupa cateva zile.', hpLoad: 'Sarcina termica aproximativ {a} pana la {b} kW (din {k} kWh caldura intr-un an normal)', hpNoLoad: 'Pentru sarcina termica, Home are nevoie de indexuri (Economie > Indexuri).', hpStart: 'Porneste testul de tur', hpStop: 'Opreste testul', hpClear: 'Sterge testul', hpFlow: 'Tur in timpul testului (°)', hpRun: 'Testul merge din {x}', hpRes: '{r}: prea rece {s} % din timp', hpAllOk: 'Toate camerele au ramas calde: semn bun.',
+});
+L.de.guide.push(
+  ['Solarüberschuss und günstige Stunden', 'Sparen > Strom: einen Zähler am Hausanschluss wählen (Shelly Pro 3EM/EM, Tasmota-Lesekopf am Stromzähler) oder die Adresse von evcc eintragen. Dann je Steckdose eine Regel: bei Überschuss ab z. B. 300 W, in günstigen Stunden oder beides.\nGünstig heißt: das untere Viertel der Börsenpreise (dynamischer Tarif) oder die Niedrig-Stufe von § 14a Modul 3.'],
+  ['Wärmepumpe mit SG-Ready', 'Sparen > Strom > Wärmepumpe: zwei Relais an den SG-Ready-Klemmen der Wärmepumpe (Installateur). Relais 1 lässt sie bei Überschuss oder günstigem Strom mehr laufen, Relais 2 pausiert sie in teuren Stunden, höchstens 2 Stunden und 3-mal am Tag.'],
+  ['§ 14a Modul 3', 'Die Zeitfenster stehen im Preisblatt deines Netzbetreibers (Suche: "Netzbetreiber § 14a Modul 3 Zeitfenster"). Eintragen unter Sparen > Strom. Modul 3 gibt es nur zusammen mit Modul 1 und einem Smart Meter.'],
+  ['Bereit für eine Wärmepumpe?', 'Sparen > Wärmepumpe: mit Zählerständen schätzt Home die Heizlast. Für den Vorlauftest an kalten Tagen am Kessel die Vorlauftemperatur auf 55° stellen, Test starten und nach 3 bis 7 Tagen beenden. Home zeigt, welche Räume zu kalt blieben; das Ergebnis steht auch im Bericht für den Installateur.'],
+);
+L.en.guide.push(
+  ['Solar surplus and cheap hours', 'Saving > Electricity: choose a meter at the house connection (Shelly Pro 3EM/EM, Tasmota reading head on the electricity meter) or enter the address of evcc. Then one rule per plug: on surplus from e.g. 300 W, in cheap hours, or both.\nCheap means: the lowest quarter of the exchange prices (dynamic tariff) or the low tier of § 14a module 3.'],
+  ['Heat pump with SG-Ready', 'Saving > Electricity > Heat pump: two relays on the heat pump\'s SG-Ready terminals (installer). Relay 1 makes it run more on surplus or cheap power, relay 2 pauses it in dear hours, at most 2 hours and 3 times a day.'],
+  ['§ 14a module 3', 'The time windows are in your grid operator\'s price sheet (search: "grid operator § 14a Modul 3 Zeitfenster"). Enter them under Saving > Electricity. Module 3 only comes together with module 1 and a smart meter.'],
+  ['Ready for a heat pump?', 'Saving > Heat pump: with meter readings Home estimates the heat load. For the flow test set the boiler flow temperature to 55° on cold days, start the test and end it after 3 to 7 days. Home shows which rooms stayed too cold; the result is also in the report for the installer.'],
+);
+L.ro.guide.push(
+  ['Surplus solar si ore ieftine', 'Economie > Curent: alege un contor la bransament (Shelly Pro 3EM/EM, cap de citire Tasmota pe contorul de curent) sau trece adresa evcc. Apoi cate o regula pe priza: la surplus de la de ex. 300 W, in orele ieftine sau amandoua.\nIeftin inseamna: sfertul de jos al preturilor de la bursa (tarif dinamic) sau treapta mica din § 14a Modul 3.'],
+  ['Pompa de caldura cu SG-Ready', 'Economie > Curent > Pompa de caldura: doua relee pe bornele SG-Ready ale pompei (instalatorul). Releul 1 o face sa mearga mai mult la surplus sau curent ieftin, releul 2 o pune pe pauza in orele scumpe, maxim 2 ore si de 3 ori pe zi.'],
+  ['§ 14a Modul 3', 'Intervalele sunt in lista de preturi a operatorului de retea (cauta: "Netzbetreiber § 14a Modul 3 Zeitfenster"). Le treci la Economie > Curent. Modulul 3 vine doar impreuna cu modulul 1 si un smart meter.'],
+  ['Pregatit pentru o pompa de caldura?', 'Economie > Pompa de caldura: cu indexuri, Home estimeaza sarcina termica. Pentru testul de tur pune la centrala temperatura pe tur la 55° in zilele reci, porneste testul si opreste-l dupa 3 pana la 7 zile. Home arata ce camere au ramas prea reci; rezultatul e si in raportul pentru instalator.'],
+);
+const winTxt = l => (l || []).map(w => w.join('-')).join(', ');
+const winParse = s => String(s || '').split(/[,;]+/).map(x => x.trim()).filter(Boolean).map(x => x.split(/\s*[-–]\s*/)).filter(w => w.length === 2);
+async function erulesCard(box) {
+  let E; try { E = await api('/api/erules'); } catch { return; }
+  const ro = !(S && S.role !== 'family') || (me && me.publicDemo);
+  const el = document.createElement('div'); box.append(el);
+  const draw = () => {
+    const c = E.cfg, lv = E.live, outs = E.items.filter(x => x.kind !== 'meter'), meters = E.items.filter(x => x.kind === 'meter');
+    const opt = (list, sel, empty) => (empty != null ? `<option value="">${esc(empty)}</option>` : '') + list.map(x => `<option value="${esc(x.id)}" ${sel === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+    const msrc = !c.meter ? '' : c.meter.src === 'evcc' ? 'evcc' : c.meter.id;
+    const live = lv.surplus != null ? (lv.surplus >= 0 ? t('erLive', { w: lv.surplus }) : t('erLiveImp', { w: -lv.surplus })) : lv.err ? t('erLiveErr', { e: lv.err }) : '';
+    const rules = c.rules.map((r, i) => `<div class="card" data-ri="${i}"><div class="row2"><label>${t('erDev')}<select name="rid" ${ro ? 'disabled' : ''}>${opt(outs, r.id)}</select></label><label>${t('erMode')}<select name="rmode" ${ro ? 'disabled' : ''}>${['surplus', 'cheap', 'both'].map(k => `<option value="${k}" ${r.mode === k ? 'selected' : ''}>${t('er_' + k)}</option>`).join('')}</select></label></div>
+      <div class="row2"><label>${t('erMinW')}<input type="number" name="rminw" min="50" step="50" value="${r.minW}" ${ro ? 'disabled' : ''}></label><label>${t('erMinOn')}<input type="number" name="rminon" min="1" max="240" value="${r.minOn}" ${ro ? 'disabled' : ''}></label></div>${ro ? '' : `<button type="button" class="lnk" data-rdel="${i}">${t('erDel')}</button>`}</div>`).join('');
+    const sg = c.sg || {}, m = c.m14a || {};
+    el.innerHTML = `<form class="card" id="erf"><h2>${t('erT')}</h2><p class="muted">${t('erP')}</p>
+      <label>${t('erMeter')}<select name="meter" ${ro ? 'disabled' : ''}><option value="">${t('erMeterNone')}</option>${meters.map(x => `<option value="${esc(x.id)}" ${msrc === x.id ? 'selected' : ''}>${esc(x.name)}${x.power != null ? ' · ' + Math.round(x.power) + ' W' : ''}</option>`).join('')}<option value="evcc" ${msrc === 'evcc' ? 'selected' : ''}>evcc</option></select></label>
+      <label id="evccl">${t('erEvcc')}<input type="url" name="evcc" placeholder="http://192.168.178.20:7070" value="${esc(c.meter && c.meter.url || '')}" ${ro ? 'disabled' : ''}></label>
+      ${live ? `<p><b>${esc(live)}</b></p>` : ''}
+      ${outs.length ? rules + (ro ? '' : `<button type="button" class="btn" id="eradd">${t('erAdd')}</button>`) : `<p class="muted">${t('erNoDev')}</p>`}
+      <h3>${t('sgT')}</h3><p class="muted">${t('sgP')}</p>
+      <div class="row2"><label>${t('sgR1')}<select name="sg1" ${ro ? 'disabled' : ''}>${opt(outs, sg.r1, '')}</select></label><label>${t('sgR2')}<select name="sg2" ${ro ? 'disabled' : ''}>${opt(outs, sg.r2, '')}</select></label></div>
+      <label>${t('sgMinW')}<input type="number" name="sgw" min="200" step="100" value="${sg.minW || ''}" ${ro ? 'disabled' : ''}></label>
+      <label class="sw"><input type="checkbox" name="sgc" ${sg.cheap ? 'checked' : ''} ${ro ? 'disabled' : ''}><span><b>${t('sgCheap')}</b></span></label>
+      <label class="sw"><input type="checkbox" name="sgb" ${sg.block ? 'checked' : ''} ${ro ? 'disabled' : ''}><span><b>${t('sgBlock')}</b></span></label>
+      ${lv.sg ? `<p class="muted">${t('sgState', { s: t('sgs_' + lv.sg.state) })}</p>` : ''}
+      <h3>${t('m14T')}</h3><p class="muted">${t('m14P')}</p>
+      <div class="row2"><label>${t('m14Nt')}<input name="nt" value="${esc(winTxt(m.nt))}" placeholder="00:00-06:00" ${ro ? 'disabled' : ''}></label><label>${t('m14Ht')}<input name="ht" value="${esc(winTxt(m.ht))}" placeholder="17:00-20:00" ${ro ? 'disabled' : ''}></label></div>
+      <label>${t('m14Q')}<input name="q" value="${esc((m.quarters || []).join(', '))}" placeholder="1, 4" ${ro ? 'disabled' : ''}></label>
+      <p class="muted"><small>${t('m14Ct')}</small></p><div class="row3">${['nt', 'st', 'ht'].map(k => `<label>${t('m14_' + k)}<input type="number" step="0.01" inputmode="decimal" name="ct${k[0] === 's' ? 's' : k[0] === 'n' ? 'n' : 'h'}" value="${m.ct && m.ct[k] != null ? m.ct[k] : ''}" ${ro ? 'disabled' : ''}></label>`).join('')}</div>
+      <label>${t('m14Kwh')}<input type="number" name="hpkwh" min="0" step="100" value="${c.hpKwh || ''}" ${ro ? 'disabled' : ''}></label>
+      ${E.gain ? `<p>${t('m14Gain', { e: E.gain })}</p>` : ''}${lv.tier ? `<p class="muted">${t('m14Now', { t: t('m14_' + lv.tier) })}</p>` : ''}
+      ${ro ? '' : `<p class="err" id="ererr"></p><button class="btn">${t('save')}</button>`}</form>`;
+    const f = el.querySelector('#erf'); const ev = el.querySelector('#evccl'); const evShow = () => { ev.style.display = f.meter.value === 'evcc' ? '' : 'none'; }; evShow(); if (ro) return;
+    f.meter.onchange = evShow;
+    const collect = () => ({
+      meter: !f.meter.value ? null : f.meter.value === 'evcc' ? { src: 'evcc', url: f.evcc.value } : { src: 'thing', id: f.meter.value },
+      rules: [...el.querySelectorAll('[data-ri]')].map(d => ({ id: d.querySelector('[name=rid]').value, mode: d.querySelector('[name=rmode]').value, minW: Number(d.querySelector('[name=rminw]').value), minOn: Number(d.querySelector('[name=rminon]').value) })),
+      sg: f.sg1.value ? { r1: f.sg1.value, r2: f.sg2.value || null, minW: f.sgw.value ? Number(f.sgw.value) : null, cheap: f.sgc.checked, block: f.sgb.checked } : null,
+      m14a: f.nt.value || f.ht.value ? { nt: winParse(f.nt.value), ht: winParse(f.ht.value), quarters: String(f.q.value).split(/[,\s]+/).filter(Boolean).map(Number), ct: { nt: f.ctn.value === '' ? null : Number(f.ctn.value), st: f.cts.value === '' ? null : Number(f.cts.value), ht: f.cth.value === '' ? null : Number(f.cth.value) } } : null,
+      hpKwh: f.hpkwh.value ? Number(f.hpkwh.value) : null,
+    });
+    const save = async b => { try { await api('/api/erules', b); E = await api('/api/erules'); draw(); el.querySelector('#ererr').textContent = t('saved'); } catch (x) { el.querySelector('#ererr').textContent = x && x.code ? x.code : t('hsFail'); } };
+    f.onsubmit = ev => { ev.preventDefault(); save(collect()); };
+    const add = el.querySelector('#eradd'); if (add) add.onclick = () => { const b = collect(); b.rules.push({ id: outs[0].id, mode: 'surplus', minW: 300, minOn: 10 }); save(b); };
+    el.querySelectorAll('[data-rdel]').forEach(x => x.onclick = () => { const b = collect(); b.rules.splice(Number(x.dataset.rdel), 1); save(b); });
+  };
+  draw();
+}
+function hpCard(box, H) {
+  const ro = !(S && S.role !== 'family') || (me && me.publicDemo);
+  const el = document.createElement('section'); el.className = 'card'; box.append(el);
+  const draw = () => {
+    const tt = H.test;
+    el.innerHTML = `<h2>${t('hpT')}</h2><p class="muted">${t('hpP')}</p>
+      <p>${H.loadKw ? t('hpLoad', { a: tmp(H.loadLo), b: tmp(H.loadHi), k: H.kwhHeat }) : t('hpNoLoad')}</p>
+      ${tt.from ? `<p class="muted">${t('hpRun', { x: new Date(tt.from).toLocaleDateString(lang) })}</p>${tt.rooms.length ? (tt.rooms.every(r => r.ok) ? `<p class="ok">${t('hpAllOk')}</p>` : '') + `<ul>${tt.rooms.map(r => `<li class="${r.ok ? '' : 'warn'}">${esc(t('hpRes', { r: r.name, s: r.share }))}</li>`).join('')}</ul>` : ''}` : ''}
+      ${ro ? '' : `<div class="row2">${!tt.from || tt.to ? `<label>${t('hpFlow')}<input type="number" name="flow" min="35" max="75" value="${tt.flow || 55}"></label><button class="btn" id="hps">${t('hpStart')}</button>` : `<button class="btn" id="hpe">${t('hpStop')}</button>`}${tt.from ? `<button class="btn" id="hpc">${t('hpClear')}</button>` : ''}</div>`}`;
+    const go = async b => { H = await api('/api/hpcheck', b); draw(); };
+    const s = el.querySelector('#hps'); if (s) s.onclick = () => go({ start: true, flow: Number(el.querySelector('[name=flow]').value) });
+    const e = el.querySelector('#hpe'); if (e) e.onclick = () => go({ stop: true });
+    const c = el.querySelector('#hpc'); if (c) c.onclick = () => go({ clear: true });
+  };
+  draw();
 }
