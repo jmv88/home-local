@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.59.2",
+  "date": "2026-12-11",
+  "de": [
+   "Sprache: Texte aus der Haus-Automatik (Gerätenamen, Tintenfarben, Journal, Fehlermeldungen) erscheinen jetzt in der eingestellten Sprache statt auf Rumänisch"
+  ],
+  "en": [
+   "Language: texts from the house automation (device names, ink colours, journal, error messages) now show in the chosen language instead of Romanian"
+  ],
+  "ro": [
+   "Limba: textele din automatizarea casei (nume de aparate, culori de cerneala, jurnal, mesaje de eroare) apar acum in limba aleasa"
+  ]
+ },
+ {
   "v": "0.59.1",
   "date": "2026-12-11",
   "de": [

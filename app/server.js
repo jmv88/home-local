@@ -19,6 +19,7 @@ const doctorLib = require('./doctor');
 const ics = require('./ics');
 const prices = require('./prices');
 const { roomTr } = require('../public/rooms-i18n.js');
+const { casaTr } = require('../public/casa-i18n.js');
 const PRICES_URL = process.env.PRICES_URL || 'https://demo-heizung.jurma.site/prices.json';
 const drivers = require('./drivers');
 const things = require('./things');
@@ -1516,7 +1517,7 @@ ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}<p><small>${e(X('balNot
     const lg = ['de', 'en', 'ro'].includes(url.searchParams.get('lang')) ? url.searchParams.get('lang') : getS('lang', 'de');
     let rows = db.prepare('SELECT l.at, l.msg, z.name FROM log l LEFT JOIN zones z ON z.aid=l.aid ORDER BY l.at DESC LIMIT 100').all().map(r => ({ ...r, msg: R(r.msg, lg) }));
     // the house engine's journal (heating, scenes, devices, network) in the same list
-    if (CASA_URL && HEAT_VIA) { try { const r = await fetch(CASA_URL + '/events', { signal: AbortSignal.timeout(4000) }); if (r.ok) rows = rows.concat(((await r.json()).events || []).map(e => ({ at: e.at, msg: String(e.text).replace(/^Comanda din Heizlokal: (\w+).*$/, (x, id) => 'Din Home: ' + ({ purifier: 'purificator', dishwasher: 'masina de spalat vase', lights: 'toate becurile' }[id] || id)), name: null, kind: e.kind }))).sort((a, b) => b.at - a.at).slice(0, 120); } catch {} }
+    if (CASA_URL && HEAT_VIA) { try { const r = await fetch(CASA_URL + '/events', { signal: AbortSignal.timeout(4000) }); if (r.ok) rows = rows.concat(((await r.json()).events || []).map(e => ({ at: e.at, msg: casaTr(String(e.text), lg), name: null, kind: e.kind })).filter(e => e.msg)).sort((a, b) => b.at - a.at).slice(0, 120); } catch {} }
     return send(res, 200, { rows });
   }
   if (p === '/api/settings' && m === 'GET') return send(res, 200, { location: getS('location', null), lang: getS('lang', 'de'), weekend: getS('weekend', [0, 6]), holidays: getS('holidays', []), earlyStart: getS('earlyStart', true), earlyOff: getS('earlyOff', false), sunAware: getS('sunAware', false), sunRooms: live.zones.map(z => ({ name: z.name, g: sunGainCalc(z.aid) })).filter(x => x.g), earlyOffDip: getS('earlyOffDip', 0.5), window: winCfg() });

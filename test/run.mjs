@@ -176,6 +176,16 @@ if (m > 60 && m < 1380) {
   const zs = await ti.read('tok', fake); assert.equal(zs.length, 1); assert.deepEqual(zs[0].work, pl.work);
   ok('tado schedule import: blocks to Home plans, device login, only heating zones');
 }
+{ // texts from the house engine (Romanian) in the reader's language; unknown lines left out in de/en
+  const { casaTr, casaName, inkName } = require('../public/casa-i18n.js');
+  assert.equal(casaTr('Miscare in curte la 12:13 si nu e nimeni acasa. Vezi inregistrarea.', 'de'), 'Bewegung im Hof um 12:13, niemand zu Hause. Siehe Aufnahme.');
+  assert.equal(casaTr('Dormitor: schimbat de mana la 21,5 °C, ramane asa pana la 14:45', 'en'), 'Bedroom: set by hand to 21,5 °C, stays so until 14:45');
+  assert.equal(casaTr('PC principal: agentul s-a conectat', 'de'), 'Haupt-PC: Agent verbunden');
+  assert.equal(casaTr('Ceva nou si necunoscut', 'de'), null); assert.equal(casaTr('Ceva nou si necunoscut', 'ro'), 'Ceva nou si necunoscut');
+  assert.equal(casaName('Televizor Toshiba', 'de'), 'Fernseher Toshiba'); assert.equal(casaName('Server (acesta)', 'en'), 'Server (this one)'); assert.equal(casaName('Televizor Toshiba', 'ro'), 'Televizor Toshiba');
+  assert.equal(inkName('Negru', 'de'), 'Schwarz');
+  ok('house engine texts translated (journal, device names, inks); untranslated lines hidden in German/English');
+}
 // HTTP: auth required, register once, no path traversal
 await new Promise(r => app.server.listen(0, '127.0.0.1', r));
 const base = 'http://127.0.0.1:' + app.server.address().port;
@@ -820,7 +830,7 @@ app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
   assert.ok([...er.eco.work, ...er.eco.weekend].every(b => b.temp >= 21), 'proposal never below the away minimum ' + JSON.stringify(er.eco));
   assert.ok(er.eco.work.filter(b => b.min < 360).every(b => b.temp >= 22), 'night blocks keep the other-rooms night temperature ' + JSON.stringify(er.eco.work));
   assert.ok(!(er.tips || []).some(t => t.code === 'noSetback'));
-  const lg = await g('/api/log'); assert.ok(lg.rows.some(r => r.msg === 'Din Home: purificator'));
+  const lg = await g('/api/log?lang=de'); const lgr = await g('/api/log?lang=ro'); assert.ok(lgr.rows.some(r => r.msg === 'Din Home: purificator')); assert.ok(lg.rows.some(r => r.msg === 'Von Home: Luftreiniger'));
   // away = the engine's Plec / Am venit; limits are kept by the engine (it writes the temperatures), Home shows them
   assert.equal((await g('/api/state')).awayVia, true); assert.equal((await j('/api/away', { on: true, temp: 15 }, c4)).status, 200);
   assert.deepEqual(posted.filter(x => x.url === '/away').pop().body, { on: true, who: 'Ana' }); let sa = await g('/api/state'); assert.equal(sa.away.via, true); assert.equal(sa.away.temp, 21);
