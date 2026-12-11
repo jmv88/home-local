@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.54.1",
+  "date": "2026-12-11",
+  "de": [
+   "Wenn eine andere Steuerung die Heizung führt: Räume lassen sich trotzdem umbenennen"
+  ],
+  "en": [
+   "When another controller runs the heating: rooms can still be renamed"
+  ],
+  "ro": [
+   "Cand alt motor conduce incalzirea: camerele se pot totusi redenumi"
+  ]
+ },
+ {
   "v": "0.54.0",
   "date": "2026-12-11",
   "de": [

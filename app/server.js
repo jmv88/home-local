@@ -857,7 +857,7 @@ async function api(req, res, url) {
   // full family access: everything except inviting people and pairing/unpairing the thermostats (main user only)
   if (user.role === 'family_full' && (p === '/api/users' || (m === 'POST' && ['/api/setup/pair', '/api/setup/unpair', '/api/register'].includes(p)))) return send(res, 403, { error: 'family' });
   // with HEAT_VIA the other controller runs airing, boost, away and the care rules: refuse instead of pretending
-  if (HEAT_VIA && m === 'POST' && ['/api/away', '/api/care', '/api/limits', '/api/zone'].concat(houseOn() ? [] : ['/api/plan', '/api/copy-plan', '/api/energy/apply']).includes(p)) return send(res, 409, { error: 'via' });   // with the house engine the plan is edited there
+  if (HEAT_VIA && m === 'POST' && ['/api/away', '/api/care', '/api/limits'].concat(houseOn() ? [] : ['/api/plan', '/api/copy-plan', '/api/energy/apply']).includes(p)) return send(res, 409, { error: 'via' });   // with the house engine the plan is edited there
   if (p === '/api/lang' && m === 'POST') {   // the person's own language, kept on the account so every phone shows the same
     const b = await readBody(req); if (!['de', 'en', 'ro'].includes(b.lang)) return send(res, 400, { error: 'lang' });
     db.prepare('UPDATE users SET lang=? WHERE id=?').run(b.lang, user.id); return send(res, 200, { ok: true });
@@ -1052,6 +1052,7 @@ async function api(req, res, url) {
   if (p === '/api/resume' && m === 'POST') { const b = await readBody(req); for (const a of members(b.aid)) { delete st.override[a]; delete st.sent[a]; } setTimeout(scheduleTick, 50); return send(res, 200, { ok: true }); }
   if (p === '/api/zone' && m === 'POST') {
     const b = await readBody(req); const aid = String(b.aid);
+    if (HEAT_VIA && b.sched != null) return send(res, 409, { error: 'via' });   // the other controller runs the plan; a name is only a label here
     if (b.name != null) db.prepare('UPDATE zones SET name=? WHERE aid=?').run(String(b.name).slice(0, 40), aid);
     if (b.sched != null) for (const a of members(aid)) { db.prepare('UPDATE zones SET sched_on=? WHERE aid=?').run(b.sched ? 1 : 0, a); delete st.sent[a]; delete st.override[a]; }
     return send(res, 200, { ok: true });
