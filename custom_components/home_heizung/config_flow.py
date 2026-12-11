@@ -63,7 +63,7 @@ class HeizungOptionsFlow(OptionsFlow):
             self._room = user_input["room"]
             return await self.async_step_room()
         return self.async_show_form(step_id="pick", data_schema=vol.Schema({
-            vol.Required("room"): selector.EntitySelector(selector.EntitySelectorConfig(domain="climate", include_entities=rooms)),
+            vol.Required("room", default=rooms[0] if rooms else vol.UNDEFINED): selector.EntitySelector(selector.EntitySelectorConfig(domain="climate", include_entities=rooms)),
         }))
 
     async def async_step_room(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -100,4 +100,4 @@ class HeizungOptionsFlow(OptionsFlow):
             vol.Required("window_temp", default=float(cur.get("window_temp") or 7)): selector.NumberSelector(selector.NumberSelectorConfig(min=5, max=16, step=0.5, unit_of_measurement="°C", mode=selector.NumberSelectorMode.BOX)),
         })
         return self.async_show_form(step_id="room", data_schema=schema, errors=errors,
-                                    description_placeholders={"room": self._room})
+                                    description_placeholders={"room": (st.name if (st := self.hass.states.get(self._room)) else self._room)})

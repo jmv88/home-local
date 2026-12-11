@@ -64,6 +64,8 @@ Already using Home Assistant? Two ways:
   Integration > Download > restart > Settings > Devices & services > Add integration > Home Heizung.
   Manual: copy `custom_components/home_heizung` into `config/custom_components/`. Tests: `python -m pytest`
   (official HA test kit, same cases as Home's own tests).
+  <p><img src="docs/screenshots/ha-room.png" width="560" alt="Home Heizung: a room in Home Assistant with learned warm-up speed, insulation, preheat time and setpoint">
+  <img src="docs/screenshots/ha-options.png" width="260" alt="Home Heizung: room options with schedule helper, preheating, early lowering and window sensors"></p>
 - **Home next to Home Assistant:** Settings > Home Assistant (MQTT) in Home shows every room in Home Assistant as a
   thermostat that can be set there too.
 
