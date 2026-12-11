@@ -1,0 +1,96 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home Heizung",
+        "description": "Choose the thermostats of your rooms and, if you have one, the outside temperature (weather or sensor). Home Heizung learns from them how fast each room warms up and cools down. It only takes control where you switch it on per room.",
+        "data": {
+          "climates": "Thermostats",
+          "outside": "Outside temperature (weather or sensor)"
+        }
+      }
+    },
+    "error": {
+      "no_climates": "Please choose at least one thermostat."
+    },
+    "abort": {
+      "already_configured": "Home Heizung is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Set up a room",
+        "data": {
+          "room": "Room"
+        }
+      },
+      "room": {
+        "title": "{room}",
+        "description": "Comfort time and what Home Heizung may do in this room. Outside the comfort time the eco temperature applies.",
+        "data": {
+          "control": "Control this room",
+          "start": "Comfort from",
+          "end": "Comfort until",
+          "comfort": "Comfort temperature",
+          "eco": "Eco temperature",
+          "days": "Days with comfort time (eco all day on the others)",
+          "early_start": "Preheat: warm at the start time (learned, depends on outside)",
+          "early_off": "Lower early: turn down before the end while the room stays warm enough",
+          "dip": "May cool down by at most (°C)",
+          "slow": "Slow heating (heat pump, floor heating): preheat up to 5 hours"
+        }
+      }
+    },
+    "error": {
+      "end_before_start": "The end has to be after the start.",
+      "eco_above_comfort": "The eco temperature may not be above the comfort temperature."
+    }
+  },
+  "selector": {
+    "days": {
+      "options": {
+        "0": "Monday",
+        "1": "Tuesday",
+        "2": "Wednesday",
+        "3": "Thursday",
+        "4": "Friday",
+        "5": "Saturday",
+        "6": "Sunday"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "rate": {
+        "name": "Warm-up speed"
+      },
+      "preheat": {
+        "name": "Preheat time to comfort"
+      },
+      "k": {
+        "name": "Cooling constant"
+      },
+      "wanted": {
+        "name": "Setpoint"
+      },
+      "insulation": {
+        "name": "Insulation",
+        "state": {
+          "good": "good",
+          "mid": "medium",
+          "poor": "poor"
+        }
+      },
+      "why": {
+        "name": "Reason",
+        "state": {
+          "plan": "Schedule",
+          "early": "Preheating",
+          "coast": "Lowered early",
+          "manual": "Changed by hand"
+        }
+      }
+    }
+  }
+}

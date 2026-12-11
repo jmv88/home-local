@@ -1,0 +1,96 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home Heizung",
+        "description": "Wähle die Thermostate deiner Räume und, wenn vorhanden, die Außentemperatur (Wetter oder Sensor). Home Heizung lernt daraus, wie schnell jeder Raum warm wird und auskühlt. Gesteuert wird erst, wenn du es pro Raum einschaltest.",
+        "data": {
+          "climates": "Thermostate",
+          "outside": "Außentemperatur (Wetter oder Sensor)"
+        }
+      }
+    },
+    "error": {
+      "no_climates": "Bitte mindestens ein Thermostat wählen."
+    },
+    "abort": {
+      "already_configured": "Home Heizung ist schon eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Raum einstellen",
+        "data": {
+          "room": "Raum"
+        }
+      },
+      "room": {
+        "title": "{room}",
+        "description": "Komfortzeit und was Home Heizung in diesem Raum tun darf. Außerhalb der Komfortzeit gilt die Spartemperatur.",
+        "data": {
+          "control": "Diesen Raum steuern",
+          "start": "Komfort ab",
+          "end": "Komfort bis",
+          "comfort": "Komforttemperatur",
+          "eco": "Spartemperatur",
+          "days": "Tage mit Komfortzeit (an den anderen den ganzen Tag sparen)",
+          "early_start": "Vorheizen: zur Startzeit schon warm (gelernt, abhängig von draußen)",
+          "early_off": "Früher absenken: vor dem Ende schon abdrehen, solange der Raum warm genug bleibt",
+          "dip": "Darf dabei höchstens abkühlen um (°C)",
+          "slow": "Träge Heizung (Wärmepumpe, Fußbodenheizung): bis 5 Stunden vorheizen"
+        }
+      }
+    },
+    "error": {
+      "end_before_start": "Das Ende muss nach dem Anfang liegen.",
+      "eco_above_comfort": "Die Spartemperatur darf nicht über der Komforttemperatur liegen."
+    }
+  },
+  "selector": {
+    "days": {
+      "options": {
+        "0": "Montag",
+        "1": "Dienstag",
+        "2": "Mittwoch",
+        "3": "Donnerstag",
+        "4": "Freitag",
+        "5": "Samstag",
+        "6": "Sonntag"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "rate": {
+        "name": "Aufheizgeschwindigkeit"
+      },
+      "preheat": {
+        "name": "Vorheizzeit bis Komfort"
+      },
+      "k": {
+        "name": "Auskühlkonstante"
+      },
+      "wanted": {
+        "name": "Solltemperatur"
+      },
+      "insulation": {
+        "name": "Dämmung",
+        "state": {
+          "good": "gut",
+          "mid": "mittel",
+          "poor": "schwach"
+        }
+      },
+      "why": {
+        "name": "Grund",
+        "state": {
+          "plan": "Zeitplan",
+          "early": "Vorheizen",
+          "coast": "Früher abgesenkt",
+          "manual": "Von Hand geändert"
+        }
+      }
+    }
+  }
+}

@@ -2,3 +2,7 @@ data
 test
 .git
 *.md
+custom_components
+tests_ha
+hacs.json
+pytest.ini

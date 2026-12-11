@@ -51,6 +51,24 @@ HK_DATA=./data/homekit HK_PORT=3098 python3 hk/hk_server.py &
 npm start
 ```
 
+## Home Assistant
+
+Already using Home Assistant? Two ways:
+
+- **Home Heizung integration** (native, install via HACS): the heating brain of Home inside Home Assistant, on the
+  thermostats you already have there (tado, Netatmo, Homematic IP, Bosch, Shelly TRV, Zigbee, generic_thermostat ...).
+  Per room it learns the warm-up speed (slower on cold days) and how fast the room cools down (insulation), shows the
+  preheat time to comfort and, only where you switch it on, preheats so the room is warm on time and lowers early at
+  the end. A temperature changed by hand is left alone until the next plan change; a thermostat that is off stays off.
+  Install: HACS > Integrations > three dots > Custom repositories > `https://github.com/jmv88/home-local`, category
+  Integration > Download > restart > Settings > Devices & services > Add integration > Home Heizung.
+  Manual: copy `custom_components/home_heizung` into `config/custom_components/`. Tests: `python -m pytest`
+  (official HA test kit, same cases as Home's own tests).
+- **Home next to Home Assistant:** Settings > Home Assistant (MQTT) in Home shows every room in Home Assistant as a
+  thermostat that can be set there too.
+
+Everything stays local. No cloud, no account, no AI at runtime: fixed, testable rules.
+
 ## Configuration
 
 Everything is set in the app. A few environment variables for special setups:

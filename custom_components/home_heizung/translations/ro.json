@@ -1,0 +1,96 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home Heizung",
+        "description": "Alege termostatele camerelor si, daca ai, temperatura de afara (vremea sau un senzor). Home Heizung invata din ele cat de repede se incalzeste si se raceste fiecare camera. Controleaza doar acolo unde il pornesti pe camera.",
+        "data": {
+          "climates": "Termostate",
+          "outside": "Temperatura de afara (vreme sau senzor)"
+        }
+      }
+    },
+    "error": {
+      "no_climates": "Alege cel putin un termostat."
+    },
+    "abort": {
+      "already_configured": "Home Heizung e deja configurat."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Setari camera",
+        "data": {
+          "room": "Camera"
+        }
+      },
+      "room": {
+        "title": "{room}",
+        "description": "Ora de confort si ce are voie Home Heizung sa faca in aceasta camera. In afara orei de confort se aplica temperatura de economie.",
+        "data": {
+          "control": "Controleaza aceasta camera",
+          "start": "Confort de la",
+          "end": "Confort pana la",
+          "comfort": "Temperatura de confort",
+          "eco": "Temperatura de economie",
+          "days": "Zile cu ora de confort (in celelalte economie toata ziua)",
+          "early_start": "Pornire din timp: cald la ora de start (invatat, dupa temperatura de afara)",
+          "early_off": "Coborare mai devreme: opreste inainte de sfarsit cat timp camera ramane destul de calda",
+          "dip": "Poate sa se raceasca cel mult cu (°C)",
+          "slow": "Incalzire lenta (pompa de caldura, incalzire in pardoseala): pana la 5 ore inainte"
+        }
+      }
+    },
+    "error": {
+      "end_before_start": "Sfarsitul trebuie sa fie dupa inceput.",
+      "eco_above_comfort": "Temperatura de economie nu poate fi peste cea de confort."
+    }
+  },
+  "selector": {
+    "days": {
+      "options": {
+        "0": "Luni",
+        "1": "Marti",
+        "2": "Miercuri",
+        "3": "Joi",
+        "4": "Vineri",
+        "5": "Sambata",
+        "6": "Duminica"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "rate": {
+        "name": "Viteza de incalzire"
+      },
+      "preheat": {
+        "name": "Timp pana la confort"
+      },
+      "k": {
+        "name": "Constanta de racire"
+      },
+      "wanted": {
+        "name": "Temperatura dorita"
+      },
+      "insulation": {
+        "name": "Izolatie",
+        "state": {
+          "good": "buna",
+          "mid": "medie",
+          "poor": "slaba"
+        }
+      },
+      "why": {
+        "name": "Motiv",
+        "state": {
+          "plan": "Program",
+          "early": "Pornire din timp",
+          "coast": "Coborat mai devreme",
+          "manual": "Schimbat de mana"
+        }
+      }
+    }
+  }
+}
