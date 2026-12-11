@@ -231,6 +231,7 @@ function home() {
     ${stale ? `<div class="alert"><b>${t('noLive')}</b><small>${t('noLiveP')}</small></div>` : ''}
     ${z.filter(x => x.window).map(x => `<div class="alert win ${x.window.forgotten ? 'big' : ''}"><b>${esc(x.window.forgotten ? t('winAlert', { n: x.name, m: x.window.minutes }) : t('winAlertNew', { n: x.name }))}</b><button class="btn small" data-winok="${esc(x.aid)}">${t('winClosedBtn')}</button></div>`).join('')}
     ${batt.map(x => `<div class="alert soft"><b>${t('battery')}: ${esc(x.name)}</b></div>`).join('')}
+    <section class="card hc" id="hc" hidden></section>
     <div class="hrow"><h2 class="h">${t('rooms')}</h2><span class="hacts">${!me.publicDemo && S.role !== 'family' ? `<button class="lnk" id="radd">+ ${t('radShort')}</button>` : ''}<button class="lnk" id="redit">${t('edit')}</button></span></div><div class="accs">${z.map(zoneTile).join('')}</div>
     ${z.map(x => adviceBox(x, true)).join('') ? `<div class="advs">${z.map(x => adviceBox(x, true)).join('')}</div>` : ''}
     <div class="scenes"><button class="scene ${away || (S.presence && S.presence.state !== 'home') ? '' : 'on'}" data-away="0"><span class="acc-ic">${I.home}</span><b>${S.presence && S.presence.state !== 'home' ? (S.presence.state === 'vacation' ? t('vacMode') : t('nobody')) : t('home2')}</b>${S.presence ? `<small>${S.presence.state === 'home' ? esc(t('homeWho', { u: (S.presence.who || []).join(', ') || '-' })) : t('since', { t: new Date(S.presence.since).toTimeString().slice(0, 5) })}</small>` : ''}</button>
@@ -245,7 +246,7 @@ function home() {
   bindWin($('#app'), refresh);
   $('#app').querySelectorAll('[data-sim]').forEach(b => b.onclick = () => { b.disabled = true; api('/api/demo-presence', { gone: b.dataset.sim === '1' }).then(() => setTimeout(refresh, 1800)); });
   const ho = $('#hopen'); if (ho) { ho.onclick = () => openHelp('home'); $('#hhide').onclick = () => { localStorage.setItem('tl_helpseen', '1'); home(); }; }
-  weekCard($('#wk'));
+  weekCard($('#wk')); healthCard($('#hc'));
   $('#redit').onclick = () => { view = 'rooms'; render(); scrollTo(0, 0); };
   const ra = $('#radd'); if (ra) ra.onclick = () => { addState = { step: 1, kind: null, known: (S.devices || []).map(d => d.aid) }; view = 'add'; render(); scrollTo(0, 0); };
   $('#towall').onclick = () => { location.hash = 'wand'; view = 'wall'; render(); };

@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.62.0",
+  "date": "2026-12-11",
+  "de": [
+   "Gerätecheck: Home bemerkt Heizkörper, die langsamer heizen als sonst (Luft), hängende oder stumme Thermostate und Thermostate im selben Raum, die unterschiedlich messen; Karte auf der Startseite mit „Was tun?“, Mitteilung abschaltbar"
+  ],
+  "en": [
+   "Device check: Home notices radiators heating slower than usual (air), stuck or silent thermostats and thermostats in one room that disagree; card on the home page with 'What to do?', notification can be switched off"
+  ],
+  "ro": [
+   "Verificarea aparatelor: Home observa caloriferele care incalzesc mai incet ca de obicei (aer), termostatele blocate sau care nu mai trimit si termostatele din aceeasi camera care arata diferit; card pe pagina principala cu „Ce fac?”, notificarea se poate opri"
+  ]
+ },
+ {
   "v": "0.61.0",
   "date": "2026-12-11",
   "de": [

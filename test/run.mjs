@@ -157,6 +157,19 @@ if (m > 60 && m < 1380) {
   app.db.prepare("DELETE FROM samples WHERE aid IN ('mock:2','mock:3','out')").run(); app.rateCache.clear();
   ok('flow temperature advice: wait / lower / keep from cold-day warm-up and holding time');
 }
+{ // device check: slow radiator (air), stuck reading, two thermostats disagreeing
+  const ins = app.db.prepare('INSERT INTO samples (at, aid, temp, hum, target, heating) VALUES (?,?,?,?,?,?)'); const now = Date.now(), t0 = now - 25 * 86400000;
+  app.db.prepare("DELETE FROM samples WHERE aid LIKE 'mock:%' OR aid='out'").run();
+  for (let at = t0; at < now; at += 1800000) ins.run(at, 'out', 3, null, null, 0);
+  // mock:2 warms 2 deg/h before, 0.6 deg/h in the last 5 days: heating bursts of 1 h every 6 h
+  for (let i = 0, at = t0; at < now; at += 600000, i++) { const k = i % 36, heat = k < 6, slow = at > now - 5 * 86400000; ins.run(at, 'mock:2', heat ? 19 + k * (slow ? 0.1 : 0.33) : 20, null, 21, heat ? 1 : 0); }
+  // mock:3: the same 20.0 for 12 h while heating switches
+  for (let at = now - 13 * 3600000, i = 0; at < now; at += 600000, i++) ins.run(at, 'mock:3', 20, null, 21, i % 6 < 2 ? 1 : 0);
+  const l = app.healthSlow(now); const k = l.map(x => x.kind + ':' + x.aid);
+  assert.ok(k.includes('slow:mock:2'), JSON.stringify(l)); assert.ok(k.includes('frozen:mock:3'), JSON.stringify(l)); assert.ok(!k.includes('slow:mock:3'));
+  app.db.prepare("DELETE FROM samples WHERE aid LIKE 'mock:%' OR aid='out'").run();
+  ok('device check: slower radiator and stuck sensor are noticed, with what to do');
+}
 { // tado schedule import: real block format (three-day timetable), off -> 5, merged neighbours, fake tado for the flow
   const ti = require('../app/tadoimport.js');
   const B = (d, a, b, c, on = true) => ({ dayType: d, start: a, end: b, setting: { type: 'HEATING', power: on ? 'ON' : 'OFF', temperature: on ? { celsius: c } : null } });
@@ -439,6 +452,7 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
     const r = await (await fetch(base + '/api/review', { headers: { cookie } })).json();
     assert.equal(r.acts.early, 2); assert.equal(r.acts.away, 1); assert.ok(!('plan' in r.acts)); assert.ok(typeof r.hours === 'number');
     ok('weekly review: counts what Home did by itself'); }
+  { const h = await (await fetch(base + '/api/check', { headers: { cookie } })).json(); assert.ok(Array.isArray(h.list) && h.push === true); ok('device check API'); }
 }
 { // family account: may set temperatures, may not change schedules or settings
   const post = (u, b, c = cookie) => fetch(base + u, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: c }, body: JSON.stringify(b) });
