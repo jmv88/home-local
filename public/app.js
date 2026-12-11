@@ -95,7 +95,7 @@ const I = {
 
 function shell(inner) {
   const tabs = ['home', 'things', 'plan', 'energy', 'log', 'settings'].map(v => `<button data-v="${v}" class="${view === v ? 'on' : ''}" aria-label="${t(v)}">${I[v]}<span>${v === 'settings' ? t('setShort') : v === 'things' ? t('thShort') : t(v)}</span></button>`).join('');
-  $('#app').innerHTML = `${S && S.demo ? `<div class="banner">${me && me.publicDemo ? t('demoBanner') + ' · <a href="/kaufen">' + t('aboutApp') + '</a>' : t('demo')}</div>` : ''}${S && S.readonly && !S.demo ? `<div class="banner">${t('readonly')}</div>` : ''}${inner}<nav class="tabs">${tabs}</nav>`;
+  $('#app').innerHTML = `${S && S.demo ? `<div class="banner">${me && me.publicDemo ? t('demoBanner') + ' · <a href="/kaufen">' + t('aboutApp') + '</a> · <a href="https://github.com/jmv88/home-local" rel="noopener">GitHub</a>' : t('demo')}</div>` : ''}${S && S.readonly && !S.demo ? `<div class="banner">${t('readonly')}</div>` : ''}${inner}<nav class="tabs">${tabs}</nav>`;
 }
 
 function auth(first) {

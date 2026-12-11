@@ -1349,8 +1349,8 @@ function login(res, name) {
 const SITE = PUBLIC_DEMO || process.env.SITE === '1';
 const SITE_DIR = path.join(__dirname, '..', 'site');
 function site(req, res, url) {
-  const dl = process.env.DOWNLOAD_URL || '', give = process.env.DONATE_URL || '';
-  const fill = h => h.replaceAll('{{V}}', VERSION).replaceAll('{{DL}}', dl || '#preis').replaceAll('{{DLATTR}}', dl ? 'rel="noopener"' : 'aria-disabled="true"').replaceAll('{{DLTEXT}}', dl ? 'Herunterladen und installieren' : 'Download: in Kürze').replaceAll('{{GIVE}}', give ? `<p class="small">Freiwillig: <a href="${give.replace(/["<>]/g, '')}" rel="noopener">Projekt unterstützen</a>. Es schaltet nichts frei.</p>` : '');
+  const dl = process.env.DOWNLOAD_URL || 'https://github.com/jmv88/home-local', give = process.env.DONATE_URL || '';
+  const fill = h => h.replaceAll('{{V}}', VERSION).replaceAll('{{DL}}', dl || '#preis').replaceAll('{{DLATTR}}', dl ? 'rel="noopener"' : 'aria-disabled="true"').replaceAll('{{DLTEXT}}', dl ? 'Auf GitHub herunterladen und installieren' : 'Download: in Kürze').replaceAll('{{GIVE}}', give ? `<p class="small">Freiwillig: <a href="${give.replace(/["<>]/g, '')}" rel="noopener">Projekt unterstützen</a>. Es schaltet nichts frei.</p>` : '');
   const page = { '/kaufen': 'kaufen.html', '/site/impressum': 'impressum', '/site/datenschutz': 'datenschutz' }[url.pathname];
   if (page && page.endsWith('.html')) { res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache', ...SEC }); return res.end(fill(fs.readFileSync(path.join(SITE_DIR, page), 'utf8'))); }
   if (page) {   // legal pages: the owner's details live in site/<name>.local.html (not in git)

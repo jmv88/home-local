@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.47.2",
+  "date": "2026-12-11",
+  "de": [
+   "Live-Demo: Links zu GitHub, Gerätenamen in der gewählten Sprache"
+  ],
+  "en": [
+   "Live demo: links to GitHub, device names in the chosen language"
+  ],
+  "ro": [
+   "Demo live: linkuri spre GitHub, numele aparatelor in limba aleasa"
+  ]
+ },
+ {
   "v": "0.47.1",
   "date": "2026-12-11",
   "de": [

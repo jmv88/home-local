@@ -19,6 +19,8 @@ detection, presence, savings plan and statistics, without a cloud account and wi
 <img src="docs/screenshots/save.png" width="190" alt="Saving plan">
 </p>
 
+**Live demo (no install, nothing to sign up for):** https://demo-heizung.jurma.site
+
 Screenshots from the built-in demo house (`PUBLIC_DEMO=1`, simulated devices).
 
 ## Install
