@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.59.1",
+  "date": "2026-12-11",
+  "de": [
+   "Rumänisch: letzter deutscher Titel übersetzt (Abgleich-Check)"
+  ],
+  "en": [
+   "Romanian: last German title translated (balancing check)"
+  ],
+  "ro": [
+   "Romana: tradus ultimul titlu ramas in germana (verificarea echilibrarii)"
+  ]
+ },
+ {
   "v": "0.59.0",
   "date": "2026-12-11",
   "de": [
