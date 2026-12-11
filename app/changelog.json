@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.70.0",
+  "date": "2026-12-11",
+  "de": [
+   "Jahreszeiten: in der Übergangszeit auf Wunsch die Wettervorhersage einbeziehen (kein Heizen am Morgen eines warmen Tages) und Hitzeschutz im Sommer: gewählte Rollläden an heißen, sonnigen Tagen 11 bis 17 Uhr herunter, um 18 Uhr wieder hoch (beides Standard aus)"
+  ],
+  "en": [
+   "Seasons: in the transition season optionally use the forecast (no heating on the morning of a warm day) and heat protection in summer: chosen blinds down 11 to 17 h on hot sunny days, up again at 18 h (both off by default)"
+  ],
+  "ro": [
+   "Anotimpuri: in perioada de tranzitie, la cerere, tine cont de prognoza (nu incalzeste dimineata intr-o zi calda) si protectie la caldura vara: jaluzelele alese coboara 11-17 in zilele fierbinti cu soare si urca la 18 (ambele implicit oprite)"
+  ]
+ },
+ {
   "v": "0.69.0",
   "date": "2026-12-11",
   "de": [

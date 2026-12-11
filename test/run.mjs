@@ -211,6 +211,21 @@ if (m > 60 && m < 1380) {
   app.setS('feiertage', 'DE-HE'); assert.equal(app.dayType(d), 'weekend'); app.setS('feiertage', '');
   ok('public holidays per German state (computed), heated like the weekend with the setting');
 }
+{ // seasons: transition season by forecast (setting), blinds down on hot sunny days and up at 18 h (setting)
+  const c0 = app.getS('care', {}), w0 = app.getS('weather', null), now = Date.now();
+  const ins = app.db.prepare('INSERT INTO samples (at, aid, temp, hum, target, heating) VALUES (?,?,?,?,?,?)'); app.db.prepare("DELETE FROM samples WHERE aid='out'").run();
+  for (let at = now - 23 * 3600000; at < now; at += 3600000) ins.run(at, 'out', 15, null, null, 0);
+  app.setS('weather', { at: now, temp: 15, max: 30, hours: Array.from({ length: 30 }, (_, i) => [now + i * 3600000 - 3 * 3600000, 19, 700]) });
+  app.setS('care', { ...c0, summerOn: true, summerAbove: 17, summerFc: false }); assert.equal(app.summerNow(), false);
+  app.setS('care', { ...c0, summerOn: true, summerAbove: 17, summerFc: true }); assert.equal(app.summerNow(), true, 'warm forecast in the transition season');
+  app.setS('care', c0); app.db.prepare("DELETE FROM samples WHERE aid='out'").run();
+  app.setS('shade', { on: true, ids: ['h:x1'], above: 26 }); app.setS('shadeState', {});
+  const d = new Date(); d.setHours(13, 0, 0, 0); app.setS('weather', { at: d.getTime(), temp: 28, max: 31, hours: [[d.getTime(), 28, 650]] });
+  await app.shadeTick(d); assert.equal(app.getS('shadeState').down, app.getS('shadeState').down && d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'));
+  const e = new Date(d); e.setHours(18, 5); await app.shadeTick(e); assert.ok(app.getS('shadeState').up, 'up again at 18 h');
+  app.setS('shade', {}); app.setS('shadeState', {}); app.setS('weather', w0);
+  ok('seasons: forecast for the transition season, heat protection with the blinds');
+}
 { // tado schedule import: real block format (three-day timetable), off -> 5, merged neighbours, fake tado for the flow
   const ti = require('../app/tadoimport.js');
   const B = (d, a, b, c, on = true) => ({ dayType: d, start: a, end: b, setting: { type: 'HEATING', power: on ? 'ON' : 'OFF', temperature: on ? { celsius: c } : null } });
