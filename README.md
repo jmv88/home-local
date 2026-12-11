@@ -57,6 +57,11 @@ Home runs fully without it. If you want to use Home on the go without opening a 
 the app can link to the free portal at home.jurma.site (Settings > Remote access). You can also run
 Home behind your own VPN or reverse proxy instead.
 
+## Support the project
+
+Home is free, with every function, no subscription and no ads. If it saves you money on heating and you
+want to give something back: [donate via PayPal](https://paypal.me/jmv88). Optional, and thank you.
+
 ## Licence
 
 GNU Affero General Public License v3.0 or later, see `LICENSE`. If you run a modified version as a
