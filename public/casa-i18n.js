@@ -79,6 +79,11 @@
     [/^Programul tado nou e activ/, 'Neuer tado Zeitplan ist aktiv', 'New tado schedule is active'],
     [/^Analiza telefoanelor: (\d+) sugestii$/, 'Handy-Analyse: $1 Vorschläge', 'Phone analysis: $1 suggestions'],
     [/^Echo a spus: (.*)$/s, (i, x) => ['Echo hat gesagt: ', 'Echo said: '][i] + (casaTr(x, ['de', 'en'][i]) || x)],
+    [/^Masina de spalat vase a terminat\. Deschide usa putin/, 'Die Spülmaschine ist fertig. Bitte die Tür einen Spalt öffnen, damit das Geschirr trocknet.', 'The dishwasher is done. Open the door a little so the dishes dry.'],
+    [/^Vasele sunt gata de o ora si usa e inca inchisa/, 'Das Geschirr ist seit einer Stunde fertig und die Tür noch zu: bitte einen Spalt öffnen, sonst bleibt es nass und riecht.', 'The dishes have been done for an hour and the door is still closed: open it a little, or they stay wet and smell.'],
+    [/^Masina de vase: pune (sare|agent de clatire)/, (i, k) => [k === 'sare' ? 'Die Spülmaschine braucht bald Salz.' : 'Die Spülmaschine braucht bald Klarspüler.', k === 'sare' ? 'The dishwasher needs salt soon.' : 'The dishwasher needs rinse aid soon.'][i]],
+    [/^Mesaj de proba din panoul casei/, 'Testnachricht aus Home. Nachrichten kommen hier an.', 'Test message from Home. Messages arrive here.'],
+    [/^Programul tado nu s-a putut scrie \((.*)\), reincerc in (\d+) min$/s, (i, e, m) => [`tado Zeitplan konnte nicht geschrieben werden (${e}), neuer Versuch in ${m} min`, `Could not write the tado schedule (${e}), trying again in ${m} min`][i]],
     [/^Masina de spalat vase: programul s-a terminat$/, 'Spülmaschine: Programm fertig', 'Dishwasher: programme finished'],
     [/^Wi-Fi oaspeti (oprit|pornit)/, (i, o) => ['Gäste-WLAN ', 'Guest Wi-Fi '][i] + onOff[o][i]],
     [/^Dispozitiv nou in retea: (.+)$/, (i, d) => ['Neues Gerät im Netz: ', 'New device on the network: '][i] + N(d, i)],
@@ -93,7 +98,7 @@
   // the journal line in the reader's language; null = no translation (left out in German and English)
   function casaTr(text, lang) {
     if (typeof text !== 'string') return null; if (lang === 'ro') return text.replace(/^Comanda din Heizlokal: (\w+).*$/, (x, id) => 'Din Home: ' + ({ purifier: 'purificator', dishwasher: 'masina de spalat vase', lights: 'toate becurile' }[id] || 'bec')); if (!(lang in L)) return null; const i = L[lang];
-    for (const [re, ...tr] of RULES) { const m = re.exec(text); if (!m) continue; const t = tr.length === 1 ? tr[0] : tr[i]; const out = typeof t === 'function' ? t(i, ...m.slice(1)) : t.replace(/\$(\d)/g, (x, n) => m[n] ?? ''); if (out == null) return null; return roomTr ? roomTr(out, lang) : out; }
+    for (const [re, ...tr] of RULES) { const m = re.exec(text); if (!m) continue; const t = tr.length === 1 ? tr[0] : tr[i]; const out = typeof t === 'function' ? t(i, ...m.slice(1)) : t.replace(/\$(\d)/g, (x, n) => { const v = m[n] ?? ''; return i === 0 ? v.replace(/^(-?\d+)\.(\d+)$/, '$1,$2') : v; }); if (out == null) return null; return roomTr ? roomTr(out, lang) : out; }
     return null;
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = { casaTr, casaName, inkName };

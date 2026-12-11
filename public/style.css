@@ -514,7 +514,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(242,107,29,.
 .acc.alarm { border-color: #f87171; background: #fff1f1; } .acc.alarm small { color: #b42318; font-weight: 700; }
 .dev .btn.small.danger { justify-self: start; margin-top: 6px; }
 .syslist { display: grid; gap: 8px; margin-bottom: 14px; } .sysrow { text-align: left; width: 100%; border: 0; font: inherit; cursor: pointer; }
-.casa-link { display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: inherit; margin-bottom: 14px; }
+.casa-link { display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: inherit; margin-bottom: 14px; text-align: left; font: inherit; width: 100%; letter-spacing: normal; }
+button.casa-link b { font-size: inherit; }
 .casa-link small { color: var(--mut, #6b6b6b); line-height: 1.35; }
 .casa-link b::after { content: ' \203A'; }
 /* offline page + "no internet" bar (0.31) */
@@ -606,3 +607,6 @@ span.warn { color: #b45309; font-weight: 600; } span.ok { color: #15803d; font-w
 input[type=date], input[type=time], input[type=datetime-local], input[type=month] { -webkit-appearance: none; appearance: none; display: block; width: 100%; min-width: 0; max-width: 100%; height: 46px; margin: 0; text-align: left; }
 input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-and-time-value, input[type=datetime-local]::-webkit-date-and-time-value { text-align: left; }
 .row2 > label { min-width: 0; }
+/* name field for a phone in the network list: the whole row, so the hint "Name (z. B. Anna)" is not cut off */
+.li2 > span { min-width: 0; max-width: 100%; } .li2 > span b, .li2 > span small { overflow-wrap: anywhere; }
+.li2 .padd { flex: 1 1 100%; min-width: 0; } .li2 .padd input { flex: 1 1 0; width: 0; min-width: 0; }

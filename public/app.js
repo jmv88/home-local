@@ -66,6 +66,8 @@ const L = {
 };
 let lang = 'de'; let me = null; let S = null; let view = 'home'; let planAid = null;
 const t = (k, v = {}) => { const s = (L[lang] || L.de)[k] ?? L.de[k] ?? k; return typeof s === 'string' ? s.replace(/\{(\w)\}/g, (_, x) => v[x]) : s; };
+// next plan change on a tile: only a real change; another day gets its short weekday name ("So ab 07:30")
+const nextTxt = (n, cur) => { if (!n || n.temp === cur) return ''; const d = Math.floor(n.min / 1440); const pre = d >= 1 ? t('days')[(new Date().getDay() + d) % 7] + ' ' : ''; return pre + t('from', { t: hhmm(n.min), v: tmp(n.temp) }); };
 const hhmm = min => { min = ((min % 1440) + 1440) % 1440; return String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0'); };
 const tmp = v => v == null ? '--' : Number(v).toFixed(1).replace('.', lang === 'en' ? '.' : ',');
 // common room names ("Sufragerie", "tado Birou") in the reader's language; names the user made up stay as they are
@@ -213,7 +215,7 @@ function zoneTile(z) {
   else if (z.window) line = z.window.heatingBack ? t('winTileBack') : t('winTile');
   else if (z.override) line = t('until', { t: new Date(z.override.until).toTimeString().slice(0, 5) });
   else if (z.plan && z.plan.why !== 'plan') line = t('why')[z.plan.why] || t('why2')[z.plan.why];
-  else if (z.plan && z.plan.next) line = t('from', { t: hhmm(z.plan.next.min), v: tmp(z.plan.next.temp) });
+  else if (z.plan && nextTxt(z.plan.next, z.plan.temp)) line = nextTxt(z.plan.next, z.plan.temp);
   else if (!z.sched) line = t('schedOff');
   return `<button class="acc ${on ? 'on' : ''} ${z.window ? 'winopen' : ''}" data-aid="${z.aid}">
     ${ring(z)}
@@ -326,7 +328,7 @@ function wall() {
       <div class="ws"><span>${x.off ? t('off') : t('set') + ' ' + tmp(x.target) + '°'}</span>${x.humidity != null ? `<span>${Math.round(x.humidity)}%</span>` : ''}</div>
       ${x.window ? `<div class="wa win">${esc(x.window.forgotten ? t('winAlert', { n: x.name, m: x.window.minutes }) : t('winTile'))}</div>` : ''}
       ${(x.advice || []).some(a => a.level === 'high' || a.level === 'mid') ? `<div class="wa">${esc(advText(x.advice.find(a => a.level === 'high' || a.level === 'mid')))}</div>` : ''}
-      <div class="wl">${x.heating ? t('heating') : x.override ? t('until', { t: new Date(x.override.until).toTimeString().slice(0, 5) }) : x.plan && x.plan.next ? t('from', { t: hhmm(x.plan.next.min), v: tmp(x.plan.next.temp) }) : '&nbsp;'}</div></div>`).join('')}</div>`;
+      <div class="wl">${x.heating ? t('heating') : x.override ? t('until', { t: new Date(x.override.until).toTimeString().slice(0, 5) }) : x.plan && nextTxt(x.plan.next, x.plan.temp) ? nextTxt(x.plan.next, x.plan.temp) : '&nbsp;'}</div></div>`).join('')}</div>`;
   $('#wx').onclick = () => { location.hash = ''; view = 'home'; releaseWake(); render(); };
   keepAwake();
 }

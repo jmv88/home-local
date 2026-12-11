@@ -79,7 +79,7 @@ function houseZone(room, v) {
   if (lv) {
     const mid = new Date(); mid.setHours(0, 0, 0, 0);
     { const wy = HOUSE_WHY[lv.why] || 'plan'; if (houseWhyLast[room.name] !== undefined && houseWhyLast[room.name] !== wy) smartCount(wy); houseWhyLast[room.name] = wy; }
-    out.plan = { temp: lv.want, why: HOUSE_WHY[lv.why] || 'plan', next: lv.next && lv.next.at ? { min: Math.round((lv.next.at - mid.getTime()) / 60000), temp: lv.next.target } : null };
+    out.plan = { temp: lv.want, why: HOUSE_WHY[lv.why] || 'plan', next: lv.next && lv.next.at && Math.abs(lv.next.target - lv.want) >= 0.1 ? { min: Math.round((lv.next.at - mid.getTime()) / 60000), temp: lv.next.target } : null };
     out.override = lv.override ? { until: lv.override.until, temp: null } : null;
   }
   return out;
@@ -1526,7 +1526,8 @@ ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}<p><small>${e(X('balNot
   if (p === '/api/geo' && m === 'GET') {
     const hooks = getS('geoHooks', {}) || {}; let k = Object.keys(hooks).find(x => hooks[x].uid === user.id);
     if (!k) { k = crypto.randomBytes(18).toString('base64url'); hooks[k] = { uid: user.id, name: user.name, state: null, at: 0 }; setS('geoHooks', hooks); }
-    return send(res, 200, { key: k, state: hooks[k].state, people: Object.values(hooks).map(x => ({ name: x.name, state: x.state, at: x.at })) });
+    const c = getS('cloud', null);   // linked to the portal: the links go through it (reachable from anywhere), with the house id
+    return send(res, 200, { key: k, state: hooks[k].state, people: Object.values(hooks).map(x => ({ name: x.name, state: x.state, at: x.at })), cloud: c && c.house ? { url: c.url, house: c.house } : null });
   }
   if (p === '/api/geo' && m === 'POST') {   // new link (the old one stops working)
     const hooks = getS('geoHooks', {}) || {}; for (const x of Object.keys(hooks)) if (hooks[x].uid === user.id) delete hooks[x]; setS('geoHooks', hooks); return send(res, 200, { ok: true });

@@ -10,7 +10,7 @@ function parseDate(v) {
 // kinds of events (owner 2026-12-11: the calendar becomes the heating plan): vac = holiday (vacation temperature),
 // away = out for the day or a few hours (away temperature while it lasts), home = at home on a workday (the day is
 // heated like a weekend day). First matching kind wins: away, vac, home (a 'Dienstreise' is not a holiday).
-const KINDS = { vac: 'urlaub|ferien|vacation|holiday|concediu|vacanta|reise|trip', away: 'dienstreise|geschäftsreise|business trip|unterwegs|auswärts|delegatie|deplasare|plecat', home: 'home ?office|homeoffice|zu hause|daheim|krank|work from home|wfh|sick|day off|acasa|liber|bolnav' };
+const KINDS = { vac: 'urlaub|ferien|vacation|holiday|concediu|vacanta|reise|trip', away: 'dienstreise|geschäftsreise|business trip|unterwegs|auswärts|delegatie|deplasare|plecat', home: 'home ?office|homeoffice|zu hause|daheim|krank|freier tag|work from home|wfh|sick|day off|acasa|liber|bolnav' };
 // -> [{from, to, title, kind}]; match: string (holidays only, as before) or { vac, away, home }
 function parse(txt, match = KINDS.vac) {
   const m0 = typeof match === 'string' ? { vac: match } : match;

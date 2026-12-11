@@ -1,5 +1,27 @@
 [
  {
+  "v": "0.72.3",
+  "date": "2026-12-11",
+  "de": [
+   "Standort-Links (Kurzbefehle „Ich komme heim“ / „Ich bin weg“) funktionieren jetzt auch über home.jurma.site",
+   "Zimmer-Kacheln zeigen keine „nächste Änderung“ mehr, die nichts ändert; liegt sie an einem anderen Tag, steht der Wochentag davor",
+   "Zustand der Geräte: Raumnamen in der gewählten Sprache; Verlauf: Dezimalkomma und fehlende Übersetzungen ergänzt",
+   "Kleinigkeiten: „läuft seit 1 Tag“, Beschriftung der Wetterwarnstufe, Home-Assistant-Fehler auf Deutsch, Namensfeld bei Handys in voller Breite, „freier Tag“ im Kalender"
+  ],
+  "en": [
+   "Location links (Shortcuts \"coming home\" / \"leaving\") now also work through home.jurma.site",
+   "Room tiles no longer show a \"next change\" that changes nothing; on another day the weekday is shown",
+   "Device status: room names in the chosen language; history: missing translations added",
+   "Small things: \"up for 1 day\", label for the weather warning level, Home Assistant errors explained, full-width name field for phones, \"day off\" in the calendar"
+  ],
+  "ro": [
+   "Linkurile de locatie (Scurtaturi \"vin acasa\" / \"plec\") merg acum si prin home.jurma.site",
+   "Camerele nu mai arata o \"urmatoare schimbare\" care nu schimba nimic; daca e in alta zi, apare ziua",
+   "Starea dispozitivelor: numele camerelor in limba aleasa; istoric: traduceri lipsa adaugate",
+   "Mici corecturi: \"pornit de o zi\", eticheta nivelului de avertizare meteo, erorile Home Assistant explicate, camp de nume pe toata latimea"
+  ]
+ },
+ {
   "v": "0.72.2",
   "date": "2026-12-11",
   "de": [
