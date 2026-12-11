@@ -202,6 +202,15 @@ if (m > 60 && m < 1380) {
   assert.equal(app.mouldRisk({ temp: 15, humidity: 85 }, { ...w, temp: 11.9, hum: 100 }).air, false, 'mild and humid outside: keep warm instead');
   ok('mould at cold walls: wall surface humidity, airing or keep-warm advice');
 }
+{ // profiles: public holidays per state, at home today
+  const ft = require('../app/feiertage.js');
+  assert.equal(ft.easter(2026).getDate(), 5); assert.equal(ft.easter(2027).getMonth(), 2); assert.equal(ft.easter(2027).getDate(), 28);
+  const h = ft.holidays(2026, 'DE-HE'); assert.equal(h['2026-04-03'], 'Karfreitag'); assert.equal(h['2026-06-04'], 'Fronleichnam'); assert.ok(!h['2026-10-31']);
+  assert.equal(ft.holidays(2026, 'DE-SN')['2026-11-18'], 'Buß- und Bettag'); assert.ok(!ft.holidays(2026, 'DE')['2026-06-04']);
+  const d = new Date(2026, 5, 4, 12); assert.equal(app.dayType(d), 'work', 'off by default');
+  app.setS('feiertage', 'DE-HE'); assert.equal(app.dayType(d), 'weekend'); app.setS('feiertage', '');
+  ok('public holidays per German state (computed), heated like the weekend with the setting');
+}
 { // tado schedule import: real block format (three-day timetable), off -> 5, merged neighbours, fake tado for the flow
   const ti = require('../app/tadoimport.js');
   const B = (d, a, b, c, on = true) => ({ dayType: d, start: a, end: b, setting: { type: 'HEATING', power: on ? 'ON' : 'OFF', temperature: on ? { celsius: c } : null } });
@@ -484,6 +493,11 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
     const r = await (await fetch(base + '/api/review', { headers: { cookie } })).json();
     assert.equal(r.acts.early, 2); assert.equal(r.acts.away, 1); assert.ok(!('plan' in r.acts)); assert.ok(typeof r.hours === 'number');
     ok('weekly review: counts what Home did by itself'); }
+  { const post = (u, b) => fetch(base + u, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(b) });
+    const today = new Date(); const wasWe = app.dayType(today) === 'weekend';
+    assert.equal((await post('/api/day-home', { on: true })).status, 200); assert.equal(app.dayType(today), 'weekend');
+    await post('/api/day-home', { on: false }); assert.equal(app.dayType(today) === 'weekend', wasWe);
+    ok('at home today: one tap, heated like a weekend day'); }
   { // learning from hand changes: 3 workdays around 18:00 at 22.5 -> proposal; apply changes the plan; no -> gone
     const post = (u, b) => fetch(base + u, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(b) });
     const aid = 'mock:2'; const before = await (await fetch(base + '/api/plan?aid=' + aid, { headers: { cookie } })).json();

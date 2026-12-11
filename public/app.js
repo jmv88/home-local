@@ -236,7 +236,8 @@ function home() {
     <div class="hrow"><h2 class="h">${t('rooms')}</h2><span class="hacts">${!me.publicDemo && S.role !== 'family' ? `<button class="lnk" id="radd">+ ${t('radShort')}</button>` : ''}<button class="lnk" id="redit">${t('edit')}</button></span></div><div class="accs">${z.map(zoneTile).join('')}</div>
     ${z.map(x => adviceBox(x, true)).join('') ? `<div class="advs">${z.map(x => adviceBox(x, true)).join('')}</div>` : ''}
     <div class="scenes"><button class="scene ${away || (S.presence && S.presence.state !== 'home') ? '' : 'on'}" data-away="0"><span class="acc-ic">${I.home}</span><b>${S.presence && S.presence.state !== 'home' ? (S.presence.state === 'vacation' ? t('vacMode') : t('nobody')) : t('home2')}</b>${S.presence ? `<small>${S.presence.state === 'home' ? esc(t('homeWho', { u: (S.presence.who || []).join(', ') || '-' })) : t('since', { t: new Date(S.presence.since).toTimeString().slice(0, 5) })}</small>` : ''}</button>
-      <button class="scene ${away ? 'on' : ''}" data-away="1"><span class="acc-ic">${I.leaf}</span><b>${t('away')}</b>${away ? `<small>${S.away.via ? (S.away.temp ? t('awayViaOn', { t: tmp(S.away.temp) }) : '') : t('awayP', { t: tmp(S.away.temp) })}</small>` : ''}</button></div>
+      <button class="scene ${away ? 'on' : ''}" data-away="1"><span class="acc-ic">${I.leaf}</span><b>${t('away')}</b>${away ? `<small>${S.away.via ? (S.away.temp ? t('awayViaOn', { t: tmp(S.away.temp) }) : '') : t('awayP', { t: tmp(S.away.temp) })}</small>` : ''}</button>
+      ${S.dayProfile && !me.publicDemo && S.role !== 'family' ? `<button class="scene wide ${S.dayProfile.home ? 'on' : ''}" data-dayhome="${S.dayProfile.home ? 0 : 1}"><span class="acc-ic">${I.plan}</span><b>${t('dhT')}</b><small>${S.dayProfile.home ? t('dhOn') : S.dayProfile.feiertag ? t('dhFt', { n: esc(S.dayProfile.feiertag) }) : S.dayProfile.today === 'weekend' ? t('dhWe') : t('dhP')}</small></button>` : ''}</div>
     ${S.demo && S.presence ? `<div class="row2 simrow"><button class="btn small" data-sim="${S.presence.state === 'home' ? 1 : 0}">${S.presence.state === 'home' ? t('simGo') : t('simBack')}</button></div>` : ''}
     ${localStorage.getItem('tl_helpseen') ? '' : `<div class="alert soft tip"><b>${t('helpTip')}</b><div class="row2"><button class="btn small primary" id="hopen">${t('helpOpen')}</button><button class="btn small" id="hhide">${t('dismiss')}</button></div></div>`}
     <section class="card week" id="wk"></section>
@@ -251,6 +252,7 @@ function home() {
   $('#redit').onclick = () => { view = 'rooms'; render(); scrollTo(0, 0); };
   const ra = $('#radd'); if (ra) ra.onclick = () => { addState = { step: 1, kind: null, known: (S.devices || []).map(d => d.aid) }; view = 'add'; render(); scrollTo(0, 0); };
   $('#towall').onclick = () => { location.hash = 'wand'; view = 'wall'; render(); };
+  $('#app').querySelectorAll('[data-dayhome]').forEach(b => b.onclick = () => api('/api/day-home', { on: b.dataset.dayhome === '1' }).then(refresh));
   $('#app').querySelectorAll('[data-away]').forEach(b => b.onclick = () => b.dataset.away === '1' ? awaySheet() : api('/api/away', { on: false }).then(refresh));
 }
 
@@ -514,6 +516,7 @@ async function settings() {
     ${me.lanOn || me.lan ? F(t('lanT'), '<div id="lanc"></div>', 'lan') : ''}
     ${F(t('general'), `<form id="sf">
       <fieldset><legend>${t('weekendDays')}</legend><div class="days">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label class="dchip"><input type="checkbox" name="wd" value="${d}" ${s.weekend.includes(d) ? 'checked' : ''}><span>${t('days')[d]}</span></label>`).join('')}</div></fieldset>
+      <label>${t('ftL')}<select name="ft"><option value="">${t('ftOff')}</option><option value="DE" ${s.feiertage === 'DE' ? 'selected' : ''}>${t('ftDE')}</option>${['BW', 'BY', 'BE', 'BB', 'HB', 'HH', 'HE', 'MV', 'NI', 'NW', 'RP', 'SL', 'SN', 'ST', 'SH', 'TH'].map(k => `<option value="DE-${k}" ${s.feiertage === 'DE-' + k ? 'selected' : ''}>${t('ftS')[k]}</option>`).join('')}</select></label>
       <label>${t('holidays')}<textarea name="hol" rows="3" placeholder="${t('holidaysP')}">${esc(s.holidays.join('\n'))}</textarea></label>
       <fieldset><legend>${t('place')}</legend><p class="muted">${t('placeP')}</p><p><b id="locn">${s.location ? esc(s.location.name) : t('none2')}</b>${s.location ? ` <button type="button" class="btn small" id="locx">${t('remove')}</button>` : ''}</p>
         <div class="row2"><input id="locq" placeholder="Frankfurt"><button type="button" class="btn" id="locf">${t('find')}</button></div><div id="locr"></div></fieldset>
@@ -545,7 +548,7 @@ async function settings() {
   bindTabs();
   $('#sf').onsubmit = async e => {
     e.preventDefault(); const f = new FormData(e.target);
-    await api('/api/settings', { weekend: f.getAll('wd').map(Number), holidays: String(f.get('hol')).split(/\s+/).filter(Boolean), earlyStart: !!f.get('early'), learnOn: !!f.get('learn'), earlyOff: !!f.get('eoff'), sunAware: !!f.get('sun'), earlyOffDip: Number(f.get('eoffdip')), window: { on: !!f.get('won'), sens: f.get('wsens'), remind: Number(f.get('wrem')), max: Number(f.get('wmax')), cool: Number(f.get('wcool')) } });
+    await api('/api/settings', { weekend: f.getAll('wd').map(Number), holidays: String(f.get('hol')).split(/\s+/).filter(Boolean), earlyStart: !!f.get('early'), learnOn: !!f.get('learn'), feiertage: String(f.get('ft') || ''), earlyOff: !!f.get('eoff'), sunAware: !!f.get('sun'), earlyOffDip: Number(f.get('eoffdip')), window: { on: !!f.get('won'), sens: f.get('wsens'), remind: Number(f.get('wrem')), max: Number(f.get('wmax')), cool: Number(f.get('wcool')) } });
     settings();
   };
   $('#langsel').onchange = async e => { lang = e.target.value; localStorage.setItem('tl_lang', lang); sessionStorage.setItem('tl_dlang', lang); await api('/api/settings', { lang }); pushLang(); S = await api('/api/state'); me.lang = lang; settings(); };

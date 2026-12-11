@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.68.0",
+  "date": "2026-12-11",
+  "de": [
+   "Profile: „Heute zu Hause“ mit einem Tipp auf der Startseite (Homeoffice, krank, frei: heute wie am Wochenende heizen) und gesetzliche Feiertage nach Bundesland, ohne Internet berechnet (Optionen > Allgemein)"
+  ],
+  "en": [
+   "Profiles: 'At home today' with one tap on the home page (home office, sick, day off: heat like at the weekend today) and public holidays per German state, computed without internet (Settings > General)"
+  ],
+  "ro": [
+   "Profiluri: „Azi acasa” cu un tap pe pagina principala (home office, bolnav, liber: azi ca in weekend) si sarbatorile legale pe land, calculate fara internet (Optionen > General)"
+  ]
+ },
+ {
   "v": "0.67.0",
   "date": "2026-12-11",
   "de": [

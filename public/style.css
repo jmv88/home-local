@@ -595,3 +595,4 @@ span.warn { color: #b45309; font-weight: 600; } span.ok { color: #15803d; font-w
 .pd-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; } .pd-r { flex: 1 1 100%; font-size: 13px; color: #4b5563; } .pd-v { min-width: 48px; text-align: center; font-size: 17px; }
 .pd-hint { font-size: 12px; margin: 4px 0 0; } .pexact summary { cursor: pointer; color: #c2410c; font-weight: 600; margin: 6px 0; }
 .pd-ht { fill: #1f2328; font-weight: 600; }
+.scene.wide { grid-column: 1 / -1; }
