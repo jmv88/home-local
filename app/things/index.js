@@ -5,6 +5,7 @@ const KINDS = { camera: require('./camera'), ...require('./local') };
 const MORE = require('./more'); for (const k of ['sunspec', 'esphome', 'sonos']) KINDS[k] = MORE[k];
 const MORE3 = require('./more3'); for (const k of ['kasa', 'tapo', 'samsungtv', 'cast']) KINDS[k] = MORE3[k];
 const MORE4 = require('./more4'); for (const k of ['synology', 'sysmon', 'gridco2', 'reolink']) KINDS[k] = MORE4[k];
+const MORE5 = require('./more5'); for (const k of ['zwave', 'unifi']) KINDS[k] = MORE5[k];
 const MORE2 = require('./more2'); for (const k of ['printer', 'netdev', 'pvfc', 'http']) KINDS[k] = MORE2[k];
 const SECRET = '••••••';
 // cfg for the browser: secrets never leave the server

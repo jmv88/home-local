@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.86.0",
+  "date": "2026-12-13",
+  "de": [
+   "Neue Geräte: Z-Wave über Z-Wave JS UI (Schalter, Dimmer, Sensoren, Zähler, Tür- und Wassermelder; derselbe Server wie bei Home Assistant) und UniFi Netzwerk (wer zu Hause ist, nach dem Handy im WLAN)"
+  ],
+  "en": [
+   "New devices: Z-Wave via Z-Wave JS UI (switches, dimmers, sensors, meters, door and water sensors; the same server Home Assistant uses) and UniFi Network (who is home, by the phone on the Wi-Fi)"
+  ],
+  "ro": [
+   "Aparate noi: Z-Wave prin Z-Wave JS UI (intrerupatoare, dimmere, senzori, contoare, senzori de usa si apa; acelasi server ca la Home Assistant) si retea UniFi (cine e acasa, dupa telefonul din Wi-Fi)"
+  ]
+ },
+ {
   "v": "0.85.0",
   "date": "2026-12-13",
   "de": [

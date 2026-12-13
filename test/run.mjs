@@ -1281,6 +1281,40 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   assert.equal((await MK.reolink.items(rc))[0].values.motion, true); md = 0; assert.equal((await MK.reolink.items(rc))[0].values.motion, false); await assert.rejects(MK.reolink.items({ ...rc, pass: 'x' }), /login/); ro.close();
   ok('Synology NAS (volume, temperature, disks, session renew), this computer, grid share from Energy-Charts (cached), Reolink motion');
 }
+{ // Z-Wave JS server (WebSocket) and UniFi Network (UniFi OS login, clients) against simulated servers
+  const net = require('node:net'), https = require('node:https'), crypto = require('node:crypto'); const MK = require('../app/things/index.js').KINDS; const srvC = require('../app/drivers/bosch.js').selfSigned('dev');
+  const nodes = [{ nodeId: 1, isControllerNode: true, values: [] },
+    { nodeId: 5, name: 'Stehlampe', values: [{ commandClass: 38, endpoint: 0, property: 'currentValue', value: 49 }, { commandClass: 38, endpoint: 0, property: 'targetValue', value: 49 }] },
+    { nodeId: 6, name: 'Steckdose', values: [{ commandClass: 37, endpoint: 0, property: 'currentValue', value: true }, { commandClass: 50, endpoint: 0, property: 'value', propertyKey: 66049, value: 12.4, metadata: { unit: 'W' } }] },
+    { nodeId: 7, name: 'Bad Sensor', values: [{ commandClass: 49, endpoint: 0, property: 'Air temperature', value: 21.26, metadata: { unit: '°C' } }, { commandClass: 49, endpoint: 0, property: 'Humidity', value: 64, metadata: { unit: '%' } }, { commandClass: 128, property: 'level', value: 80 }] },
+    { nodeId: 8, name: 'Haustür', values: [{ commandClass: 113, property: 'Access Control', propertyKey: 'Door state', value: 22, metadata: { label: 'Door state' } }] }];
+  const sets = [];
+  const zw = net.createServer(sk => { let b = Buffer.alloc(0), up = false; const send = o => { const p = Buffer.from(JSON.stringify(o)); sk.write(Buffer.concat([p.length < 126 ? Buffer.from([0x81, p.length]) : Buffer.from([0x81, 126, p.length >> 8, p.length & 255]), p])); };
+    sk.on('data', d => { b = Buffer.concat([b, d]);
+      if (!up) { const e = b.indexOf('\r\n\r\n'); if (e < 0) return; const k = /Sec-WebSocket-Key: (.*)/i.exec(b.subarray(0, e).toString())[1].trim(); b = b.subarray(e + 4); up = true;
+        sk.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${crypto.createHash('sha1').update(k + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')}\r\n\r\n`); send({ type: 'version', driverVersion: '14.0.0', serverVersion: '3.0.0', minSchemaVersion: 0, maxSchemaVersion: 40 }); }
+      while (b.length >= 6) { const op = b[0] & 15; let n = b[1] & 127, o = 2; if (n === 126) { n = b.readUInt16BE(2); o = 4; } if (b.length < o + 4 + n) return; const m = b.subarray(o, o + 4), p = Buffer.from(b.subarray(o + 4, o + 4 + n).map((x, i) => x ^ m[i & 3])); b = b.subarray(o + 4 + n); if (op === 8) return sk.end();
+        const j = JSON.parse(p.toString());
+        if (j.command === 'set_api_schema') { assert.equal(j.schemaVersion, 35); send({ type: 'result', messageId: j.messageId, success: true, result: {} }); }
+        else if (j.command === 'start_listening') send({ type: 'result', messageId: j.messageId, success: true, result: { state: { controller: {}, nodes } } });
+        else if (j.command === 'node.set_value') { sets.push([j.nodeId, j.valueId.commandClass, j.valueId.property, j.value]); send({ type: 'result', messageId: j.messageId, success: true, result: { success: true } }); } } }); });
+  await new Promise(r => zw.listen(0, '127.0.0.1', r)); const zc = { url: 'ws://127.0.0.1:' + zw.address().port };
+  const zi = await MK.zwave.items(zc);
+  assert.deepEqual(zi.map(x => [x.key, x.kind, Object.values(x.values)[0]]), [['5.0', 'light', true], ['6.0', 'outlet', true], ['7.t0', 'temp', 21.3], ['7.h0', 'hum', 64], ['8.door', 'contact', 1]]);
+  assert.equal(zi[0].values.brightness, 49); assert.equal(zi[1].values.power, 12.4); assert.equal(zi[2].values.battery, 80);
+  await MK.zwave.act(zc, '5.0', 'brightness', 100); await MK.zwave.act(zc, '5.0', 'on', false); await MK.zwave.act(zc, '6.0', 'on', false); await assert.rejects(MK.zwave.act(zc, '7.t0', 'on', true));
+  assert.deepEqual(sets, [[5, 38, 'targetValue', 99], [5, 38, 'targetValue', 0], [6, 37, 'targetValue', false]]); zw.close();
+  await assert.rejects(MK.zwave.items({ url: 'http://x' }), /field:url/);
+  // UniFi OS: login with cookie + CSRF, clients of the site
+  const uni = https.createServer({ ...srvC }, (q, r) => { let b = ''; q.on('data', x => b += x); q.on('end', () => { r.setHeader('Content-Type', 'application/json');
+    if (q.url === '/api/auth/login') { const j = JSON.parse(b); if (j.password !== 'pw') { r.statusCode = 401; return r.end('{}'); } r.setHeader('Set-Cookie', ['TOKEN=abc; path=/; HttpOnly']); r.setHeader('X-CSRF-Token', 'c1'); return r.end('{}'); }
+    if (q.url === '/proxy/network/api/s/default/stat/sta') { if (q.headers.cookie !== 'TOKEN=abc') { r.statusCode = 401; return r.end('{}'); } return r.end(JSON.stringify({ meta: { rc: 'ok' }, data: [{ mac: 'aa:bb:cc:dd:ee:ff', hostname: 'iPhone-Anna' }, { mac: '00:11:22:33:44:55' }] })); }
+    r.statusCode = 404; r.end('{}'); }); });
+  await new Promise(r => uni.listen(0, '127.0.0.1', r)); const uc = { url: 'https://127.0.0.1:' + uni.address().port, user: 'home', pass: 'pw', macs: 'Anna=AA-BB-CC-DD-EE-FF, Ben=11:22:33:44:55:66', site: 'default' };
+  const ui = await MK.unifi.items(uc); assert.deepEqual(ui.map(x => [x.name, x.values.occupancy]), [['Anna', true], ['Ben', false]]);
+  await assert.rejects(MK.unifi.items({ ...uc, pass: 'x' }), /login/); await assert.rejects(MK.unifi.items({ ...uc, macs: 'nix' }), /field:macs/); uni.close();
+  ok('Z-Wave JS (schema, values, dimmer/switch commands, sensors, door) and UniFi presence (UniFi OS login, cookie, CSRF)');
+}
 app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
 { // house engine (CASA_URL + HEAT_VIA): its plan drives the rooms and is edited through Home; proposals keep the house rule
   const http = await import('node:http'); const { spawn } = await import('node:child_process'); const posted = [];
