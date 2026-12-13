@@ -1,5 +1,30 @@
 [
  {
+  "v": "0.91.0",
+  "date": "2026-12-13",
+  "de": [
+   "Computer: in der Karte jetzt Prozessor, Speicher, freier Speicherplatz, Temperatur, Laufzeit, zuletzt benutzt und die App im Vordergrund",
+   "Computer: Ton aus/an und eine Nachricht auf dem Bildschirm des PCs (neues Home-Programm auf dem PC)",
+   "Computer: das Home-Programm direkt aus der Karte installieren (Code für Win+R oder Linux); danach aktualisiert es sich selbst",
+   "Luftreiniger: wählbar, welche Fenster ihn ausschalten (vorher jedes Fenster im Haus)",
+   "Spülmaschine: eine einzelne verpasste Antwort der Home-Connect-Cloud zählt nicht mehr als Störung"
+  ],
+  "en": [
+   "Computers: the card now shows processor, memory, free disk, temperature, uptime, last used and the app in front",
+   "Computers: sound off/on and a message on the PC screen (new Home program on the PC)",
+   "Computers: install the Home program right from the card (code for Win+R or Linux); after that it updates itself",
+   "Air purifier: choose which windows switch it off (before: any window in the house)",
+   "Dishwasher: a single missed answer from the Home Connect cloud no longer counts as a fault"
+  ],
+  "ro": [
+   "Calculatoare: fisa arata acum procesor, memorie, disc liber, temperatura, de cand e pornit, cand a fost folosit si aplicatia din fata",
+   "Calculatoare: sunet oprit/pornit si mesaj pe ecranul PC-ului (programul Home nou pe PC)",
+   "Calculatoare: programul Home se instaleaza direct din fisa (cod pentru Win+R sau Linux); apoi se actualizeaza singur",
+   "Purificator: alegi ce ferestre il opresc (inainte orice fereastra din casa)",
+   "Masina de vase: un singur raspuns ratat de la cloud-ul Home Connect nu mai conteaza ca problema"
+  ]
+ },
+ {
   "v": "0.90.2",
   "date": "2026-12-13",
   "de": [
