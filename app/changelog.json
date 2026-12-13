@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.90.1",
+  "date": "2026-12-13",
+  "de": [
+   "Geräte: Computer, Fernseher und Gäste-WLAN nicht mehr doppelt; die neuen Einstellungen stehen in ihrer bisherigen Karte"
+  ],
+  "en": [
+   "Devices: computers, TVs and guest Wi-Fi no longer shown twice; the new settings are in their existing card"
+  ],
+  "ro": [
+   "Aparate: calculatoarele, televizoarele si Wi-Fi-ul de oaspeti nu mai apar de doua ori; setarile noi sunt in fisa lor de pana acum"
+  ]
+ },
+ {
   "v": "0.90.0",
   "date": "2026-12-13",
   "de": [

@@ -82,6 +82,9 @@ function hsSheet(d, box) {
   });
   c.querySelectorAll('[data-close]').forEach(b => b.onclick = closeSheet);
   if (!fam && ['computer', 'tv', 'router'].includes(d.type)) hsRules(d, c.querySelector('#hserr'));
+  // Home's own per-device choices (nobody at home, standby, not used, week); the house engine keeps its timed on/off above
+  const ex = !fam && window.adSection && TH && (TH.ext || []).find(x => x.id === (d.type === 'router' ? 'c:guest' : 'c:' + (d.type === 'computer' ? 'pc:' : 'tv:') + d.mac));
+  if (ex) adSection(c, ex, { canOn: !!ex.canOn, canOff: !!ex.canOff }, { noNight: d.type !== 'router', before: [...c.querySelectorAll('[data-close]')].pop() });
 }
 // smart rules per device (engine: deviceRules), each one a setting the owner switches on
 async function hsRules(d, before) {

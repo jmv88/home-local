@@ -33,7 +33,7 @@ async function thingsView() {
     return `<button class="acc" data-th="${x.id}"><span class="acc-t"><b>${esc(roomTr(x.name, lang))}</b></span></button>`;
   };
   const ext = TH.ext || []; const grp = k => ext.filter(x => x.kind === k);
-  const lights = grp('light'), others = ext.filter(x => x.kind !== 'light');
+  const lights = grp('light'), others = ext.filter(x => x.kind !== 'light' && !(TH.casaPanel && ['pc', 'tv', 'guest'].includes(x.kind)));   // computers, TVs, guest Wi-Fi: already in the house box (hsSheet)
   const cams = TH.things.filter(x => x.kind === 'camera'), systems = TH.things.filter(x => x.kind !== 'camera');
   const fresh = TH.admin && !(me && me.publicDemo) && !TH.setup && !TH.things.length && !(TH.hk || []).length && !(TH.ext || []).length && !(S && S.paired);
   if (fresh) { el.innerHTML = '<div id="awiz"></div>'; return appWizard(); }   // nothing set up yet: a few questions first
@@ -135,9 +135,9 @@ function extTile(x) {
 }
 // per device: what Home does when nobody is at home, at night, in standby, when a computer is idle (app/awaydev.js);
 // main users only, nothing chosen until the user picks
-async function adSection(c, x, can) {
-  if (!TH || !TH.admin || (me && me.publicDemo)) return;
-  const box = document.createElement('section'); box.className = 'adbox'; c.appendChild(box);
+async function adSection(c, x, can, o = {}) {
+  if (!x || !TH || !TH.admin || (me && me.publicDemo)) return;
+  const box = document.createElement('section'); box.className = 'adbox'; if (o.before) o.before.before(box); else c.appendChild(box);
   let V; try { V = await api('/api/awaydev'); } catch { return box.remove(); }
   let cur = (V.cfg || {})[x.id] || {};
   const pw = x.values && typeof x.values.power === 'number', pc = x.kind === 'pc', idleKnown = pc && (x.idleMin != null || (x.values && x.values.idleMin != null));
@@ -151,8 +151,8 @@ async function adSection(c, x, can) {
       <p class="muted small13">${t(mo ? 'adP_' + mo : 'adP')}</p>
       ${wk >= 1 || lw >= 1 ? `<p class="small13">${[wk >= 1 ? t('adWeek', { d: h(wk) }) : '', lw >= 1 ? t('adLast', { d: h(lw) }) : ''].filter(Boolean).join(' · ')}</p>` : ''}
       <label class="sw"><input type="checkbox" id="adrep" ${V.report ? 'checked' : ''}><span><b>${t('adRepO')}</b><small>${t('adRepP')}</small></span></label>
-      ${keep ? '' : `<h3>${t('adNH')}</h3><label>${t('adNWhen')}<select id="adn">${['', '21:00', '22:00', '22:30', '23:00', '23:30', '00:00', '00:30', '01:00', '02:00', '03:00'].map(v => opt(v, cur.night || '', v || t('adNone'))).join('')}</select></label>
-      ${cur.night ? `<label>${t('adWhat')}<select id="adnd">${can.canOff ? opt('off', cur.nightDo, t('adOffO')) : ''}${opt('tell', cur.nightDo, t('adTellO'))}</select></label>` : ''}<p class="muted small13">${t('adNP')}</p>
+      ${keep ? '' : `${o.noNight ? '' : `<h3>${t('adNH')}</h3><label>${t('adNWhen')}<select id="adn">${['', '21:00', '22:00', '22:30', '23:00', '23:30', '00:00', '00:30', '01:00', '02:00', '03:00'].map(v => opt(v, cur.night || '', v || t('adNone'))).join('')}</select></label>
+      ${cur.night ? `<label>${t('adWhat')}<select id="adnd">${can.canOff ? opt('off', cur.nightDo, t('adOffO')) : ''}${opt('tell', cur.nightDo, t('adTellO'))}</select></label>` : ''}<p class="muted small13">${t('adNP')}</p>`}
       ${pw && can.canOff ? `<h3>${t('adSH')}</h3><label>${t('adSW')}<select id="adsw">${['', 1, 2, 5, 10, 20].map(v => opt(v, cur.standbyW || '', v ? t('adBelow', { w: v }) : t('adNone'))).join('')}</select></label>
         ${cur.standbyW ? `<label>${t('adSMin')}<select id="adsm">${[10, 30, 60, 120].map(n => opt(n, cur.standbyMin || 30, t('adMin', { n }))).join('')}</select></label>` : ''}<p class="muted small13">${t('adSP', { w: String(Math.round(x.values.power * 10) / 10).replace('.', lang === 'en' ? '.' : ',') })}</p>` : ''}
       ${pc && can.canOff ? `<h3>${t('adIH')}</h3><label>${t('adIWhen')}<select id="adi">${['', 15, 30, 60, 90, 120, 180].map(n => opt(n, cur.idleMin || '', n ? t('adMin', { n }) : t('adNone'))).join('')}</select></label><p class="muted small13">${t(idleKnown ? 'adIP' : 'adINew')}</p>` : ''}`}`;
