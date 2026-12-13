@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.90.2",
+  "date": "2026-12-13",
+  "de": [
+   "Heizung: Schaltet tado mehrere Räume gleichzeitig aus (oder bei offenem Fenster), gilt das nicht mehr als Handänderung; die Räume gehen wieder an, sobald das Fenster zu ist. Was du in Home oder im Hauspanel ausschaltest, bleibt aus",
+   "Neue Einstellung (aus): Nachricht, wenn ein Thermostat lange aus ist, obwohl der Plan Wärme will"
+  ],
+  "en": [
+   "Heating: when tado switches several rooms off at once (or with a window open) it no longer counts as a change by hand; the rooms come back on once the window is shut. What you switch off in Home or the house panel stays off",
+   "New setting (off): message when a thermostat stays off for long although the plan wants heat"
+  ],
+  "ro": [
+   "Incalzire: cand tado opreste mai multe camere deodata (sau cu fereastra deschisa) nu mai conteaza ca schimbare de mana; camerele pornesc la loc cand se inchide fereastra. Ce opresti tu in Home sau in panoul casei ramane oprit",
+   "Setare noua (oprita): mesaj cand un termostat sta oprit mult timp desi programul vrea caldura"
+  ]
+ },
+ {
   "v": "0.90.1",
   "date": "2026-12-13",
   "de": [
