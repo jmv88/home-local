@@ -1063,6 +1063,104 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   assert.equal((await post('/api/fav/act', { id: 'h:hk-demo/3/8', on: true })).status, 200); assert.equal((await post('/api/fav/act', { id: 'h:hk-demo/3/8', on: 'yes' })).status, 400); assert.equal((await post('/api/fav/act', { id: 'r:mock:1', on: true })).status, 400);
   ok('start page: blocks order and hidden per person, favourites cleaned, favourite devices switch');
 }
+{ // new integrations against simulated devices that answer as the official documents describe
+  const net = await import('node:net'); const http = await import('node:http'); const MK = require('../app/things/index.js').KINDS;
+  // SunSpec over Modbus TCP: "SunS" at 40000, model 1 (common), 103 (three-phase inverter, int+SF), 203 (meter), end marker
+  const R = new Array(200).fill(0); const w = (a, v) => { R[a - 40000] = v & 0xffff; }; const ws = (a, txt, n) => { for (let i = 0; i < n; i++) w(a + i, ((txt.charCodeAt(2 * i) || 0) << 8) | (txt.charCodeAt(2 * i + 1) || 0)); };
+  w(40000, 0x5375); w(40001, 0x6e53); w(40002, 1); w(40003, 66); ws(40004, 'SMA', 16); ws(40020, 'STP 10.0', 16);
+  let a = 40070; w(a, 103); w(a + 1, 50); const d = a + 2; w(d + 12, 4321); w(d + 13, 0); w(d + 22, 0); w(d + 23, 52340); w(d + 24, 3); w(d + 32, 412); w(d + 35, -1); w(d + 36, 4);
+  a = 40122; w(a, 203); w(a + 1, 105); const m0 = a + 2; w(m0 + 16, -1520); w(m0 + 20, 0); w(m0 + 36, 0); w(m0 + 37, 9000); w(m0 + 44, 0); w(m0 + 45, 12000); w(m0 + 52, 0);
+  a = 40122 + 107; // end marker beyond our array: answer 0xffff
+  const reg = i => (i - 40000 >= 0 && i - 40000 < R.length) ? R[i - 40000] : 0xffff;
+  const msrv = net.createServer(sk => { sk.on('data', q => { const id = q.readUInt16BE(0), fn = q.readUInt8(7), ad = q.readUInt16BE(8), n = q.readUInt16BE(10);
+    if (fn !== 3 || ad < 40000) { const e = Buffer.alloc(9); e.writeUInt16BE(id, 0); e.writeUInt16BE(3, 4); e.writeUInt8(q.readUInt8(6), 6); e.writeUInt8(0x83, 7); e.writeUInt8(2, 8); return sk.write(e); }
+    const b = Buffer.alloc(9 + n * 2); b.writeUInt16BE(id, 0); b.writeUInt16BE(3 + n * 2, 4); b.writeUInt8(q.readUInt8(6), 6); b.writeUInt8(3, 7); b.writeUInt8(n * 2, 8); for (let i = 0; i < n; i++) b.writeUInt16BE(reg(ad + i), 9 + i * 2); sk.write(b); }); }).listen(0, '127.0.0.1');
+  await new Promise(r => msrv.once('listening', r));
+  const si = await MK.sunspec.items({ host: '127.0.0.1', port: String(msrv.address().port), unit: '3' }); msrv.close();
+  assert.equal(si.length, 2); assert.equal(si[0].name, 'SMA STP 10.0'); assert.deepEqual(si[0].values, { solar: 4321, energy: 52340, dc: 0, temp: 41.2, status: 'mppt' });
+  assert.equal(si[1].kind, 'meter'); assert.equal(si[1].values.power, -1520); assert.equal(si[1].values.imp, 12); assert.equal(si[1].values.exp, 9);
+  await assert.rejects(MK.sunspec.items({ host: '127.0.0.1', port: '1', unit: '1' })); await assert.rejects(MK.sunspec.items({ host: 'a b', port: '502' }));
+  // ESPHome web_server: /events sends every state once; POST /switch/<id>/turn_on
+  const calls = []; const esrv = http.createServer((q, r) => {
+    if (q.url === '/events') { r.writeHead(200, { 'Content-Type': 'text/event-stream' }); r.write('event: ping\ndata: {"title":"x"}\n\n');
+      for (const e of [{ id: 'sensor-wohnzimmer_temperatur', name: 'Wohnzimmer Temperatur', value: 21.46, state: '21.5 °C' }, { id: 'sensor-wohnzimmer_feuchte', name: 'Wohnzimmer Feuchte', value: 48, state: '48 %' }, { id: 'switch-pumpe', name: 'Pumpe', value: true, state: 'ON' }, { id: 'light-flur', name: 'Flur', state: 'ON', brightness: 128 }, { id: 'binary_sensor-haustuer', name: 'Haustür', value: false, state: 'OFF' }, { id: 'sensor-leistung', name: 'Leistung', value: 0.35, state: '0.35 kW' }])
+        r.write('event: state\ndata: ' + JSON.stringify(e) + '\n\n'); return; }
+    calls.push(q.method + ' ' + q.url); r.end(); }).listen(0, '127.0.0.1'); await new Promise(r => esrv.once('listening', r));
+  const ec = { url: 'http://127.0.0.1:' + esrv.address().port }; const ei = await MK.esphome.items(ec);
+  assert.deepEqual(ei.map(x => x.kind), ['temp', 'hum', 'outlet', 'light', 'contact', 'meter']); assert.equal(ei[0].values.temp, 21.5); assert.equal(ei[3].values.brightness, 50); assert.equal(ei[5].values.power, 350);
+  await MK.esphome.act(ec, 'switch-pumpe', 'on', false); await MK.esphome.act(ec, 'light-flur', 'brightness', 40); await assert.rejects(MK.esphome.act(ec, 'sensor-leistung', 'on', true)); await assert.rejects(MK.esphome.act(ec, 'switch-../x', 'on', true));
+  esrv.closeAllConnections(); esrv.close(); assert.deepEqual(calls, ['POST /switch/pumpe/turn_off', 'POST /light/flur/turn_on?brightness=102']);
+  // Sonos: device description + AVTransport / RenderingControl SOAP
+  const sc = []; let vol = 25, st = 'PLAYING'; const ssrv = http.createServer((q, r) => { let b = ''; q.on('data', x => b += x); q.on('end', () => {
+    if (q.url === '/xml/device_description.xml') return r.end('<root><device><roomName>Küche</roomName></device></root>');
+    const act = /#(\w+)"/.exec(q.headers.soapaction || '')[1]; sc.push(act);
+    const body = act === 'GetTransportInfo' ? `<CurrentTransportState>${st}</CurrentTransportState>` : act === 'GetVolume' ? `<CurrentVolume>${vol}</CurrentVolume>` : act === 'GetPositionInfo' ? '<TrackMetaData>&lt;DIDL-Lite&gt;&lt;dc:title&gt;Song&lt;/dc:title&gt;&lt;dc:creator&gt;Band&lt;/dc:creator&gt;&lt;/DIDL-Lite&gt;</TrackMetaData>' : '';
+    if (act === 'SetVolume') vol = Number(/<DesiredVolume>(\d+)/.exec(b)[1]); if (act === 'Pause') st = 'PAUSED_PLAYBACK';
+    r.end(`<s:Envelope><s:Body><u:${act}Response>${body}</u:${act}Response></s:Body></s:Envelope>`); }); }).listen(1400, '127.0.0.1');
+  const ok1400 = await new Promise(r => { ssrv.once('listening', () => r(true)); ssrv.once('error', () => r(false)); });
+  if (ok1400) {
+    const so = await MK.sonos.items({ host: '127.0.0.1' }); assert.deepEqual(so[0].values, { on: true, volume: 25, title: 'Band - Song' }); assert.equal(so[0].name, 'Küche');
+    await MK.sonos.act({ host: '127.0.0.1' }, 'player', 'volume', 140); await MK.sonos.act({ host: '127.0.0.1' }, 'player', 'on', false); assert.equal(vol, 100); assert.equal(st, 'PAUSED_PLAYBACK');
+    ssrv.close();
+  }
+  await assert.rejects(MK.sonos.items({ host: 'x/../y z' }));
+  ok('integrations: SunSpec inverter + meter over Modbus TCP, ESPHome states and switching, Sonos play/pause/volume' + (ok1400 ? '' : ' (Sonos port busy, skipped)'));
+}
+{ // Homematic IP through a simulated CCU (JSON-RPC) and Bosch Smart Home through a simulated controller (TLS with client certificate)
+  const http = await import('node:http'); const https = require('node:https');
+  const H = require('../app/drivers/hmip.js'); const calls = []; let sess = 0;
+  const V = { '0001:0': { LOW_BAT: false, UNREACH: false }, '0001:1': { ACTUAL_TEMPERATURE: '19.600000', SET_POINT_TEMPERATURE: '21.000000', SET_POINT_MODE: '1', LEVEL: '0.350000', HUMIDITY: '', WINDOW_STATE: '0' },
+    '0002:0': { LOW_BAT: true }, '0002:1': { STATE: '2' }, '0003:0': {}, '0003:2': { STATE: true }, '0003:3': { STATE: true }, '0003:4': { STATE: false }, '0003:6': { POWER: '12.500000' } };
+  const DEVS = [{ address: '0001', name: 'Bad Thermostat', type: 'HmIP-eTRV-2', interface: 'HmIP-RF', channels: [{ address: '0001:0', index: 0, channelType: 'MAINTENANCE' }, { address: '0001:1', index: 1, channelType: 'HEATING_CLIMATECONTROL_TRANSCEIVER', name: 'Bad' }] },
+    { address: '0002', name: 'Fenster Küche', type: 'HmIP-SRH', interface: 'HmIP-RF', channels: [{ address: '0002:0', index: 0, channelType: 'MAINTENANCE' }, { address: '0002:1', index: 1, channelType: 'ROTARY_HANDLE_TRANSCEIVER', name: 'Fenster Küche' }] },
+    { address: '0003', name: 'Steckdose', type: 'HmIP-PSM', interface: 'HmIP-RF', channels: [{ address: '0003:0', index: 0, channelType: 'MAINTENANCE' }, { address: '0003:2', index: 2, channelType: 'SWITCH_TRANSMITTER', name: 'Steckdose' }, { address: '0003:3', index: 3, channelType: 'SWITCH_VIRTUAL_RECEIVER' }, { address: '0003:4', index: 4, channelType: 'SWITCH_VIRTUAL_RECEIVER' }, { address: '0003:6', index: 6, channelType: 'ENERGIE_METER_TRANSMITTER' }] }];
+  const ccu = http.createServer((q, r) => { let b = ''; q.on('data', x => b += x); q.on('end', () => { const j = JSON.parse(b); const P = j.params || {}; let res = null, err = null;
+    if (j.method === 'Session.login') { if (P.username === 'Admin' && P.password === 'pw') res = 'S' + (++sess); else err = { message: 'invalid username or password' }; }
+    else if (P._session_id_ !== 'S' + sess) err = { message: 'access denied' };
+    else if (j.method === 'Device.listAllDetail') res = DEVS; else if (j.method === 'Interface.getParamset') res = V[P.address] || {};
+    else if (j.method === 'Interface.setValue') { calls.push([P.address, P.valueKey, P.value]); res = true; }
+    r.setHeader('Content-Type', 'application/json'); r.end(JSON.stringify({ version: '1.1', result: res, error: err })); }); }).listen(0, '127.0.0.1');
+  await new Promise(r => ccu.once('listening', r)); const cu = 'http://127.0.0.1:' + ccu.address().port;
+  await assert.rejects(H.create({ url: cu, user: 'Admin', pass: 'no' }).test(), /login/);
+  const hm = H.create({ url: cu, user: 'Admin', pass: 'pw' }); assert.deepEqual(await hm.test(), { thermostats: 1, plugs: 1, devices: 3 });
+  const hz = (await hm.status()).zones; assert.deepEqual(hz, [{ aid: '0001', name: 'Bad Thermostat', temp: 19.6, target: 21, mode: 1, heating: 1, humidity: null, valve: 35, batteryLow: 0, window: false, offline: false }]);
+  const ht = await hm.things(); assert.deepEqual(ht.map(x => [x.key, x.kind]), [['0002:1', 'contact'], ['0003:2', 'outlet']]); assert.equal(ht[0].values.contact, 1); assert.equal(ht[0].values.battery, 10); assert.equal(ht[1].values.power, 12.5);
+  await hm.set('0001', 22.3, 1); await hm.set('0001', null, 3); await hm.set('0001', null, 0); await hm.thing('0003:2', 'on', false); await assert.rejects(hm.thing('0002:1', 'on', true));
+  sess++;   // the CCU forgot the session: one new login, then it works
+  await hm.thing('0003:2', 'on', true);
+  ccu.close(); assert.deepEqual(calls, [['0001:1', 'CONTROL_MODE', 1], ['0001:1', 'SET_POINT_TEMPERATURE', 22.5], ['0001:1', 'CONTROL_MODE', 0], ['0001:1', 'CONTROL_MODE', 1], ['0001:1', 'SET_POINT_TEMPERATURE', 4.5], ['0003:3', 'STATE', false], ['0003:3', 'STATE', true]]);
+  // Bosch: pairing on 8443 (system password + button), then 8444 only with the paired client certificate
+  const B = require('../app/drivers/bosch.js'); const srvC = B.selfSigned('shc'); let paired = null; const puts = []; let button = true;
+  const S1 = https.createServer({ ...srvC }, (q, r) => { let b = ''; q.on('data', x => b += x); q.on('end', () => {
+    if (q.method === 'POST' && q.url === '/smarthome/clients') { if (Buffer.from(q.headers.systempassword || '', 'base64').toString() !== 'sys') { r.statusCode = 401; return r.end(); } if (!button) { r.statusCode = 400; return r.end(); } const j = JSON.parse(b); assert.ok(j.id.startsWith('oss_') && j.certificate.includes('BEGIN CERTIFICATE')); paired = j.certificate; r.statusCode = 201; return r.end(); }
+    r.statusCode = 404; r.end(); }); }).listen(0, '127.0.0.1');
+  const S2 = https.createServer({ ...srvC, requestCert: true, rejectUnauthorized: false }, (q, r) => { let b = ''; q.on('data', x => b += x); q.on('end', () => {
+    const pc = q.socket.getPeerCertificate(); if (!pc || !pc.raw || !paired || new (require('node:crypto').X509Certificate)(paired).fingerprint256 !== pc.fingerprint256) { r.statusCode = 401; return r.end(); }
+    r.setHeader('Content-Type', 'application/json');
+    if (q.url === '/smarthome/devices') return r.end(JSON.stringify([{ id: 'roomClimateControl_hz_1', deviceModel: 'ROOM_CLIMATE_CONTROL', roomId: 'hz_1', name: '-RoomClimateControl-', status: 'AVAILABLE' }, { id: 'hdm:HomeMaticIP:TRV1', deviceModel: 'TRV', roomId: 'hz_1', name: 'Thermostat', batteryLevel: 'OK' }, { id: 'hdm:HomeMaticIP:PSM1', deviceModel: 'PSM', roomId: 'hz_1', name: 'Kaffee' }, { id: 'hdm:HomeMaticIP:SWD1', deviceModel: 'SWD', roomId: 'hz_1', name: 'Fenster', batteryLevel: 'LOW_BATTERY' }]));
+    if (q.url === '/smarthome/rooms') return r.end(JSON.stringify([{ id: 'hz_1', name: 'Wohnzimmer' }]));
+    if (q.url === '/smarthome/services') return r.end(JSON.stringify([{ id: 'RoomClimateControl', deviceId: 'roomClimateControl_hz_1', state: { operationMode: 'AUTOMATIC', setpointTemperature: 21.5, roomControlMode: 'HEATING' } }, { id: 'TemperatureLevel', deviceId: 'roomClimateControl_hz_1', state: { temperature: 20.1 } }, { id: 'ValveTappet', deviceId: 'hdm:HomeMaticIP:TRV1', state: { position: 40 } }, { id: 'PowerSwitch', deviceId: 'hdm:HomeMaticIP:PSM1', state: { switchState: 'OFF' } }, { id: 'PowerMeter', deviceId: 'hdm:HomeMaticIP:PSM1', state: { powerConsumption: 0 } }, { id: 'ShutterContact', deviceId: 'hdm:HomeMaticIP:SWD1', state: { value: 'OPEN' } }]));
+    if (q.method === 'PUT') { puts.push([decodeURIComponent(q.url), JSON.parse(b)]); r.statusCode = 204; return r.end(); }
+    r.statusCode = 404; r.end(); }); }).listen(0, '127.0.0.1');
+  await Promise.all([new Promise(r => S1.once('listening', r)), new Promise(r => S2.once('listening', r))]);
+  const https0 = https.request; https.request = (o, cb) => https0({ ...o, port: o.port === 8443 ? S1.address().port : o.port === 8444 ? S2.address().port : o.port }, cb);   // the test servers are not on 8443/8444
+  try {
+    await assert.rejects(B.pair('127.0.0.1', 'wrong'), /bosch password/); button = false; await assert.rejects(B.pair('127.0.0.1', 'sys'), /bosch button/); button = true;
+    const cfg = await B.pair('127.0.0.1', 'sys'); assert.ok(cfg.key.includes('PRIVATE KEY') && !JSON.stringify(cfg).includes('"sys"'));
+    await assert.rejects(B.create({ host: '127.0.0.1', ...B.selfSigned('other') }).test(), /login/);   // a certificate the controller does not know
+    const bd = B.create(cfg); assert.deepEqual(await bd.test(), { thermostats: 1, plugs: 1, devices: 4 }); cfg.fp = bd.fp(); assert.ok(/^[0-9A-F:]{95}$/.test(cfg.fp));
+    const b2 = B.create(cfg); const bz = (await b2.status()).zones;
+    assert.deepEqual(bz, [{ aid: 'roomClimateControl_hz_1', name: 'Wohnzimmer', temp: 20.1, target: 21.5, mode: 3, heating: 1, valve: 40, humidity: null, batteryLow: 1, window: true, offline: false }]);
+    const bt = await b2.things(); assert.deepEqual(bt.map(x => [x.kind, x.name]), [['outlet', 'Kaffee'], ['contact', 'Fenster']]);
+    await b2.set('roomClimateControl_hz_1', 19, 1); await b2.set('roomClimateControl_hz_1', null, 3); await b2.thing('hdm:HomeMaticIP:PSM1', 'on', true); await assert.rejects(b2.thing('hdm:HomeMaticIP:SWD1', 'on', true));
+    assert.deepEqual(puts.map(x => [x[0].replace('/smarthome/devices/', ''), x[1].setpointTemperature ?? x[1].operationMode ?? x[1].switchState]), [['roomClimateControl_hz_1/services/RoomClimateControl/state', 19], ['roomClimateControl_hz_1/services/RoomClimateControl/state', 'AUTOMATIC'], ['hdm:HomeMaticIP:PSM1/services/PowerSwitch/state', 'ON']]);
+    await assert.rejects(B.create({ ...cfg, fp: 'AA:' + cfg.fp.slice(3) }).test(), /certificate changed/);   // another device on the controller's address
+  } finally { https.request = https0; S1.close(); S2.close(); }
+  // app routes: readonly/hosted refused is covered by the guards; here the API answers and keeps secrets on the server
+  const g = await (await fetch(base + '/api/ext/hmip', { headers: { cookie } })).json(); assert.equal(g.on, false);
+  assert.equal((await fetch(base + '/api/ext/hmip', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ url: 'ftp://x' }) })).status, 400);
+  ok('Homematic IP via CCU (rooms, plugs via receiver channel, contacts, session renew) and Bosch Smart Home (pairing, client certificate, pinned controller certificate)');
+}
 app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
 { // house engine (CASA_URL + HEAT_VIA): its plan drives the rooms and is edited through Home; proposals keep the house rule
   const http = await import('node:http'); const { spawn } = await import('node:child_process'); const posted = [];

@@ -1,5 +1,24 @@
 [
  {
+  "v": "0.82.0",
+  "date": "2026-12-13",
+  "de": [
+   "Neue Heizsysteme: Homematic IP über CCU3 / RaspberryMatic und Bosch Smart Home Controller. Thermostate werden Räume, Steckdosen, Rollläden, Kontakte und Melder erscheinen unter Geräte",
+   "Neue Geräte: Wechselrichter und Zähler über Modbus (SunSpec: SMA, Fronius, Kostal, SolarEdge ...), ESPHome, Sonos-Lautsprecher (Abspielen, Pause, Lautstärke)",
+   "Geräte: neue Gruppen „Strom und Solar“ und „Musik“"
+  ],
+  "en": [
+   "New heating systems: Homematic IP via CCU3 / RaspberryMatic and Bosch Smart Home Controller. Thermostats become rooms, plugs, blinds, contacts and detectors show up under Devices",
+   "New devices: inverters and meters via Modbus (SunSpec: SMA, Fronius, Kostal, SolarEdge ...), ESPHome, Sonos speakers (play, pause, volume)",
+   "Devices: new groups \"Power and solar\" and \"Music\""
+  ],
+  "ro": [
+   "Sisteme de incalzire noi: Homematic IP prin CCU3 / RaspberryMatic si Bosch Smart Home Controller. Termostatele devin camere, prizele, jaluzelele, contactele si senzorii apar la Aparate",
+   "Aparate noi: invertoare si contoare prin Modbus (SunSpec: SMA, Fronius, Kostal, SolarEdge ...), ESPHome, boxe Sonos (porneste, pauza, volum)",
+   "Aparate: grupuri noi „Curent si solar” si „Muzica”"
+  ]
+ },
+ {
   "v": "0.81.0",
   "date": "2026-12-13",
   "de": [

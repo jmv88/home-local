@@ -2,6 +2,7 @@
 // devices beyond the heating ("things"): one module per kind. A module has
 //   label {de,en,ro}, fields [{k, type, secret?, req?, options?, when?}], poll(cfg) -> state, optional snap/live/act
 const KINDS = { camera: require('./camera'), ...require('./local') };
+const MORE = require('./more'); for (const k of ['sunspec', 'esphome', 'sonos']) KINDS[k] = MORE[k];
 const SECRET = '••••••';
 // cfg for the browser: secrets never leave the server
 function publicCfg(kind, cfg) { const K = KINDS[kind]; const o = { ...cfg }; if (K) for (const f of K.fields) if (f.secret && o[f.k]) o[f.k] = SECRET; return o; }

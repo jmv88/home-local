@@ -311,6 +311,7 @@ async function deviceItems() {
   else if (DRV.homekit) { try { out = (await DRV.homekit.things()).things.map(x => ({ ...x, id: 'h:' + x.key })); } catch {} }
   for (const r of db.prepare('SELECT * FROM things').all()) { const K = things.KINDS[r.kind]; if (!K || !K.multi) continue; try { out = out.concat((await K.items(JSON.parse(r.cfg || '{}'))).map(x => ({ ...x, id: `d:${r.id}:${x.key}` }))); } catch {} }
   if (DRV.fritz && DRV.fritz.things) { try { out = out.concat((await DRV.fritz.things()).map(x => ({ ...x, id: 'f:' + x.key }))); } catch {} }
+  for (const n of Object.keys(EXT)) if (DRV[n]) { try { out = out.concat((await DRV[n].things()).map(x => ({ ...x, id: EXT[n].pfx + ':' + x.key }))); } catch {} }
   if (DRV.zigbee && DRV.zigbee.things) { try { out = out.concat((await DRV.zigbee.things()).map(x => ({ ...x, id: 'z:' + x.key }))); } catch {} }
   if (DRV.matter) { try { out = out.concat((await DRV.matter.things()).map(x => ({ ...x, id: 'm:' + x.key }))); } catch {} }
   return out;
@@ -330,6 +331,11 @@ const note = (aid, msg) => { db.prepare('INSERT INTO log VALUES (?,?,?)').run(Da
 // ── drivers: every thermostat gets the id "<driver>:<device id>", e.g. "homekit:2" ──
 const DRV = drivers.load({ HK_URL, MQTT_URL: process.env.MQTT_URL, Z2M_BASE: process.env.Z2M_BASE, MATTER_URL: process.env.MATTER_URL });
 const fritzDrv = require('./drivers/fritz');
+// more heating systems set up in the app (2026-12-13): Homematic IP via CCU, Bosch Smart Home Controller. Rooms come from
+// status() like every driver; their plugs/sensors are things with the prefix below.
+const EXT = { hmip: { mod: require('./drivers/hmip'), pfx: 'p', label: 'Homematic IP' }, bosch: { mod: require('./drivers/bosch'), pfx: 'b', label: 'Bosch Smart Home' } };
+const EXT_P = Object.fromEntries(Object.entries(EXT).map(([n, e]) => [e.pfx, n]));
+const extStart = () => { if (HK_URL === 'mock' || HOSTED) return; for (const n of Object.keys(EXT)) { const c = getS('ext_' + n, null); if (c) DRV[n] = EXT[n].mod.create(c); } };
 const hkMock = DRV.mock || null;
 const drvOf = id => { const i = String(id).indexOf(':'); return [DRV[String(id).slice(0, i)], String(id).slice(i + 1)]; };
 async function setZone(id, target, mode = 1) {
@@ -1176,6 +1182,7 @@ async function api(req, res, url) {
     hk = hk.concat(loc);
     if (DRV.fritz && DRV.fritz.things) { try { hk = hk.concat((await DRV.fritz.things()).map(x => ({ ...x, id: 'f:' + x.key }))); } catch (e) { if (admin) hk.push({ id: 'f:', key: '', kind: 'error', name: 'FRITZ!Box', error: e.message }); } }
     if (DRV.zigbee && DRV.zigbee.things) { try { hk = hk.concat((await DRV.zigbee.things()).map(x => ({ ...x, id: 'z:' + x.key }))); } catch (e) { if (admin) hk.push({ id: 'z:', key: '', kind: 'error', name: 'Zigbee', error: e.message }); } }
+    for (const n of Object.keys(EXT)) if (DRV[n]) { try { hk = hk.concat((await DRV[n].things()).map(x => ({ ...x, id: EXT[n].pfx + ':' + x.key }))); } catch (e) { if (admin) hk.push({ id: EXT[n].pfx + ':', key: '', kind: 'error', name: EXT[n].label, error: e.message }); } }
     if (DRV.matter) { try { hk = hk.concat((await DRV.matter.things()).map(x => ({ ...x, id: 'm:' + x.key }))); } catch (e) { if (admin) hk.push({ id: 'm:', key: '', kind: 'error', name: 'Matter', error: e.message }); } }
     return send(res, 200, { kinds: things.kinds(), admin, casaPanel: casaOn(), ext: casa, hk, hkOn: !!(DRV.homekit || hkMock), matterOn: !!DRV.matter, setup: admin ? getS('setup', null) : null, cloudLinked: !!(getS('cloud', null) || {}).key, things: rows.map(r => ({ id: r.id, kind: r.kind, name: r.name, room_id: r.room_id, room: r.room, at: r.at, state: JSON.parse(r.state || 'null'), cfg: admin ? things.publicCfg(r.kind, JSON.parse(r.cfg || '{}')) : undefined })) });
   }
@@ -1215,6 +1222,11 @@ async function api(req, res, url) {
   if (p === '/api/things/act' && m === 'POST') {
     const b = await readBody(req); const id = String(b.id || '');
     if (id.startsWith('f:')) { if (!DRV.fritz) return send(res, 404, { error: 'thing' }); if (!((b.prop === 'on' && typeof b.value === 'boolean') || (b.prop === 'brightness' && typeof b.value === 'number' && Number.isFinite(b.value)))) return send(res, 400, { error: 'value' }); try { await DRV.fritz.thing(id.slice(2), b.prop, b.value); return send(res, 200, { ok: true }); } catch (e) { return send(res, 400, { error: e.message }); } }
+    if (id[1] === ':' && EXT_P[id[0]]) {   // Homematic IP / Bosch
+      const n = EXT_P[id[0]]; if (!DRV[n]) return send(res, 404, { error: 'thing' });
+      if (!((b.prop === 'on' && typeof b.value === 'boolean') || (['brightness', 'targetPosition'].includes(b.prop) && typeof b.value === 'number' && Number.isFinite(b.value)))) return send(res, 400, { error: 'value' });
+      try { await DRV[n].thing(id.slice(2), b.prop, b.value); return send(res, 200, { ok: true }); } catch (e) { return send(res, 400, { error: e.message }); }
+    }
     if (id.startsWith('m:')) {   // Matter device
       if (!DRV.matter) return send(res, 404, { error: 'thing' }); const prop = String(b.prop || ''); const v = b.value;
       if (!/^[a-zA-Z]{1,20}$/.test(prop) || !(typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)))) return send(res, 400, { error: 'value' });
@@ -1802,6 +1814,25 @@ ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}${plus.reportHtml(X, e,
   // setup wizard
   if (p === '/api/zigbee' && m === 'GET') return send(res, 200, DRV.zigbee ? { on: true, ...DRV.zigbee.info(), devices: await DRV.zigbee.discover() } : { on: false });
   if (p === '/api/zigbee/permit' && m === 'POST') { if (!DRV.zigbee) return send(res, 404, { error: 'nozigbee' }); if (READONLY) return send(res, 409, { error: 'readonly' }); return send(res, 200, await DRV.zigbee.pair()); }
+  // Homematic IP (CCU address, user, password) and Bosch Smart Home (controller address, system password once, button)
+  const em = /^\/api\/ext\/(hmip|bosch)$/.exec(p);
+  if (em && m === 'GET') { const n = em[1]; const c = getS('ext_' + n, null) || {}; let info = {}; if (DRV[n]) { try { info = await DRV[n].test(); } catch (e) { info = { error: e.message }; } } return send(res, 200, { on: !!DRV[n], url: c.url || '', host: c.host || '', user: c.user || '', ...info }); }
+  if (em && m === 'POST') {
+    if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' }); if (READONLY) return send(res, 409, { error: 'readonly' }); if (HOSTED) return send(res, 403, { error: 'hosted' });
+    const n = em[1]; const b = await readBody(req);
+    if (b.off) { delete DRV[n]; setS('ext_' + n, null); db.prepare('DELETE FROM zones WHERE aid LIKE ?').run(n + ':%'); await poll(); return send(res, 200, { ok: true }); }
+    let cfg;
+    if (n === 'hmip') {
+      const old = getS('ext_hmip', null) || {}; const url = String(b.url || '').trim().replace(/\/+$/, '');
+      try { const u = new URL(url); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { return send(res, 400, { error: 'url' }); }
+      cfg = { url, user: String(b.user || '').trim().slice(0, 60), pass: b.pass === '••••••' ? old.pass || '' : String(b.pass || '').slice(0, 120) };
+    } else {
+      try { cfg = await EXT.bosch.mod.pair(String(b.host || '').trim(), String(b.pass || '').slice(0, 120)); } catch (e) { return send(res, 400, { error: e.message }); }
+    }
+    const d = EXT[n].mod.create(cfg); let info; try { info = await d.test(); } catch (e) { return send(res, 400, { error: e.message }); }
+    if (d.fp) cfg.fp = d.fp();   // Bosch: remember the controller's certificate
+    setS('ext_' + n, cfg); DRV[n] = EXT[n].mod.create(cfg); await poll(); return send(res, 200, { ok: true, ...info });
+  }
   if (p === '/api/fritz' && m === 'GET') { const c = getS('fritz', null) || {}; let info = {}; if (DRV.fritz) { try { info = await DRV.fritz.test(); } catch (e) { info = { error: e.message }; } } return send(res, 200, { on: !!DRV.fritz, url: c.url || '', user: c.user || '', ...info }); }
   if (p === '/api/fritz' && m === 'POST') {
     if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' }); if (READONLY) return send(res, 409, { error: 'readonly' });
@@ -2255,6 +2286,7 @@ async function priceTick(force) {
 async function thingAct(id, prop, v) {
   if (id.startsWith('f:')) return DRV.fritz.thing(id.slice(2), prop, v);
   if (id.startsWith('m:')) return DRV.matter.thing(id.slice(2), prop, v);
+  if (id[1] === ':' && EXT_P[id[0]]) { const d = DRV[EXT_P[id[0]]]; if (!d) throw new Error('thing'); return d.thing(id.slice(2), prop, v); }
   if (id.startsWith('z:')) return DRV.zigbee.thing(id.slice(2), prop, v);
   if (id.startsWith('h:')) return hkMock && hkMock.thing ? hkMock.thing(id.slice(2), prop, v) : DRV.homekit.thing(id.slice(2), prop, v);
   const mm = /^d:(\d+):([\w:.-]{1,80})$/.exec(id); const r = mm && db.prepare('SELECT * FROM things WHERE id=?').get(Number(mm[1])); const K = r && things.KINDS[r.kind];
@@ -2394,11 +2426,13 @@ function autoBackup() {
 }
 async function loop() { try { autoBackup(); autoUpdate(); } catch {} meterWx().catch(() => {}); tankTick().catch(e => console.error('tank', e.message)); thingAtTick().catch(e => console.error('thingAt', e.message)); erules.tick().catch(e => console.error('erules', e.message)); try { haTick(); } catch (e) { console.error('ha', e.message); } dynTick().catch(() => {}); calTick().catch(e => console.error('cal', e)); icsTick().catch(() => {}); priceTick().catch(() => {}); latestTick().catch(() => {}); await poll(); sample(); alertsTick().catch(e => console.error('alerts', e)); await wxTick(); await presTick().catch(e => console.error('presence', e)); await scheduleTick().catch(e => console.error('tick', e)); }
 { const fz = getS('fritz', null); if (fz && fz.url && HK_URL !== 'mock') DRV.fritz = fritzDrv.create(fz); }   // FRITZ!Box set up in the app
+extStart();
 // self-check with repairs (app/doctor.js): stateless HTTP drivers are created again, the rest keeps its connection
 const doctor = doctorLib.create({ db, DRV, live, things, netlist, getS, setS, note, VERSION, dataDir: DATA,
   poll, thingsTick, reloadDrivers: () => {
     if (DRV.homekit && HK_URL !== 'mock' && HK_URL !== 'off') DRV.homekit = require('./drivers/homekit').create(HK_URL);
     const fz = getS('fritz', null); if (DRV.fritz && fz && fz.url) DRV.fritz = fritzDrv.create(fz);
+    for (const n of Object.keys(EXT)) if (DRV[n]) extStart();
   },
   cloud: () => getS('cloud', null), cloudStatus: () => cloudAgent.status(), cloudRestart: () => cloudAgent.loop(() => getS('cloud', null), VERSION) });
 if (require.main === module) {

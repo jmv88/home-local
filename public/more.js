@@ -6,7 +6,7 @@ Object.assign(L.de, {
   delRoomQ: 'Raum "{n}" auflösen? Seine Heizkörper bekommen wieder je einen eigenen Raum. Zeitpläne bleiben erhalten.', offline: 'nicht erreichbar', addRad: 'Heizkörper hinzufügen', manage: 'Räume & Heizkörper verwalten',
   radName: 'Name des Heizkörpers', roomName: 'Name des Raums', moreRads: '{n} Heizkörper', back: 'Zurück',
   addT: 'Heizkörper hinzufügen', addP: 'Welche Thermostate hast du? Das Hinzufügen dauert meist 5 Minuten.', step: 'Schritt {n} von 3', next: 'Weiter', done: 'Fertig',
-  kinds: { tado: ['tado', 'Smartes Heizkörper-Thermostat V3/V3+ mit Internet Bridge'], netatmo: ['Netatmo', 'Smarte Heizkörperthermostate mit Relais'], homekit: ['Andere HomeKit-Geräte', 'Eve Thermo, ecobee und andere mit HomeKit-Code'], zigbee: ['Zigbee-Thermostat', 'Sonoff, Aqara, Bosch, Danfoss, Moes ... mit USB-Stick'], fritz: ['FRITZ!DECT', 'FRITZ!DECT 301/302 und Comet DECT an der FRITZ!Box'] },
+  kinds: { tado: ['tado', 'Smartes Heizkörper-Thermostat V3/V3+ mit Internet Bridge'], netatmo: ['Netatmo', 'Smarte Heizkörperthermostate mit Relais'], homekit: ['Andere HomeKit-Geräte', 'Eve Thermo, ecobee und andere mit HomeKit-Code'], zigbee: ['Zigbee-Thermostat', 'Sonoff, Aqara, Bosch, Danfoss, Moes ... mit USB-Stick'], fritz: ['FRITZ!DECT', 'FRITZ!DECT 301/302 und Comet DECT an der FRITZ!Box'], hmip: ['Homematic IP', 'Heizkörperthermostate und Wandthermostate an einer CCU3 / RaspberryMatic'], bosch: ['Bosch Smart Home', 'Heizkörperthermostate am Bosch Smart Home Controller'] },
   mount: ['Thermostat montieren', [
     'Alten Thermostatkopf abschrauben (Überwurfmutter gegen den Uhrzeigersinn, meist ohne Werkzeug).',
     'Passenden Adapter aufsetzen, falls das Ventil nicht M30 x 1,5 ist (Danfoss RA, RAV, Heimeier ältere: Adapter liegen meist bei).',
@@ -28,7 +28,9 @@ Object.assign(L.de, {
       'Thermostate wie gewohnt an der FRITZ!Box anmelden (DECT-Taste am Thermostat, dann an der FRITZ!Box).',
       'In der FRITZ!Box unter System > FRITZ!Box-Benutzer einen Benutzer mit dem Recht „Smart Home“ anlegen (oder den vorhandenen nehmen).',
       'Unten Adresse (meist http://fritz.box), Benutzer und Kennwort eingeben: alle Thermostate erscheinen, dazu FRITZ!DECT-Steckdosen unter Geräte.']],
-    zigbee: ['Zigbee-Thermostat anlernen', [
+hmip: ['Homematic IP über die CCU', ['Thermostate wie gewohnt an der CCU3 oder RaspberryMatic anlernen (die Homematic IP App mit Access Point allein hat keine Schnittstelle im Heimnetz).', 'Unten die Adresse der CCU (z. B. http://ccu3-webui oder http://192.168.178.50), Benutzer (meist Admin) und Passwort eingeben.', 'Jedes Thermostat wird ein Raum, Steckdosen, Rollläden und Kontakte erscheinen unter Geräte.']],
+    bosch: ['Bosch Smart Home Controller', ['Thermostate wie gewohnt in der Bosch Smart Home App anlernen.', 'Den Knopf vorne am Controller kurz drücken, bis die Lampe blinkt (Kopplung, 5 Minuten offen).', 'Unten die IP-Adresse des Controllers und das Systempasswort eingeben (das bei der Einrichtung des Controllers vergebene). Home merkt sich das Passwort nicht.']],
+        zigbee: ['Zigbee-Thermostat anlernen', [
       'Einmalig: Zigbee-USB-Stick einrichten (siehe Anleitung, ca. 10 Minuten).',
       'Unten "Neues Thermostat anlernen" drücken: das Netz ist dann 4 Minuten offen.',
       'Am Thermostat die Pairing-Taste drücken (meist 5 Sekunden halten, bis es blinkt). Nach etwa einer Minute erscheint es hier.']],
@@ -60,7 +62,7 @@ Object.assign(L.en, {
   delRoomQ: 'Dissolve room "{n}"? Its radiators get their own rooms again. Schedules are kept.', offline: 'not reachable', addRad: 'Add a radiator', manage: 'Manage rooms & radiators',
   radName: 'Radiator name', roomName: 'Room name', moreRads: '{n} radiators', back: 'Back',
   addT: 'Add a radiator', addP: 'Which thermostats do you have? Adding one usually takes 5 minutes.', step: 'Step {n} of 3', next: 'Next', done: 'Done',
-  kinds: { tado: ['tado', 'Smart Radiator Thermostat V3/V3+ with Internet Bridge'], netatmo: ['Netatmo', 'Smart radiator valves with relay'], homekit: ['Other HomeKit devices', 'Eve Thermo, ecobee and others with a HomeKit code'], zigbee: ['Zigbee thermostat', 'Sonoff, Aqara, Bosch, Danfoss, Moes ... with a USB stick'], fritz: ['FRITZ!DECT', 'FRITZ!DECT 301/302 and Comet DECT on a FRITZ!Box'] },
+  kinds: { tado: ['tado', 'Smart Radiator Thermostat V3/V3+ with Internet Bridge'], netatmo: ['Netatmo', 'Smart radiator valves with relay'], homekit: ['Other HomeKit devices', 'Eve Thermo, ecobee and others with a HomeKit code'], zigbee: ['Zigbee thermostat', 'Sonoff, Aqara, Bosch, Danfoss, Moes ... with a USB stick'], fritz: ['FRITZ!DECT', 'FRITZ!DECT 301/302 and Comet DECT on a FRITZ!Box'] , hmip: ['Homematic IP', 'Radiator and wall thermostats on a CCU3 / RaspberryMatic'], bosch: ['Bosch Smart Home', 'Radiator thermostats on the Bosch Smart Home Controller'] },
   mount: ['Mount the thermostat', [
     'Unscrew the old thermostat head (union nut anticlockwise, usually by hand).',
     'Fit the right adapter if the valve is not M30 x 1.5 (Danfoss RA, RAV, older Heimeier: adapters are usually in the box).',
@@ -82,7 +84,9 @@ Object.assign(L.en, {
       'Register the thermostats with the FRITZ!Box as usual (DECT button on the thermostat, then on the FRITZ!Box).',
       'In the FRITZ!Box under System > FRITZ!Box Users, create a user with the "Smart Home" right (or use an existing one).',
       'Enter the address (usually http://fritz.box), user and password below: all thermostats show up, FRITZ!DECT plugs under Devices.']],
-    zigbee: ['Pair a Zigbee thermostat', [
+hmip: ['Homematic IP via the CCU', ['Pair the thermostats with the CCU3 or RaspberryMatic as usual (the Homematic IP app with an Access Point alone has no interface in the home network).', 'Enter the CCU address below (e.g. http://ccu3-webui or http://192.168.178.50), user (usually Admin) and password.', 'Every thermostat becomes a room, plugs, blinds and contacts show up under Devices.']],
+    bosch: ['Bosch Smart Home Controller', ['Pair the thermostats in the Bosch Smart Home app as usual.', 'Briefly press the button on the front of the controller until the light flashes (pairing, open for 5 minutes).', 'Enter the controller IP address and the system password below (the one set when the controller was set up). Home does not keep the password.']],
+        zigbee: ['Pair a Zigbee thermostat', [
       'Once: set up the Zigbee USB stick (see the manual, about 10 minutes).',
       'Press "Add a new thermostat" below: the network stays open for 4 minutes.',
       'Press the pairing button on the thermostat (usually hold 5 seconds until it blinks). It shows up here after about a minute.']],
@@ -114,7 +118,7 @@ Object.assign(L.ro, {
   delRoomQ: 'Desfiintezi camera "{n}"? Caloriferele ei primesc din nou fiecare camera proprie. Programele raman.', offline: 'nu raspunde', addRad: 'Adauga un calorifer', manage: 'Camere si calorifere',
   radName: 'Numele caloriferului', roomName: 'Numele camerei', moreRads: '{n} calorifere', back: 'Inapoi',
   addT: 'Adauga un calorifer', addP: 'Ce termostate ai? Adaugarea dureaza de obicei 5 minute.', step: 'Pasul {n} din 3', next: 'Mai departe', done: 'Gata',
-  kinds: { tado: ['tado', 'Termostat smart V3/V3+ cu Internet Bridge'], netatmo: ['Netatmo', 'Capete smart cu releu'], homekit: ['Alte aparate HomeKit', 'Eve Thermo, ecobee si altele cu cod HomeKit'], zigbee: ['Termostat Zigbee', 'Sonoff, Aqara, Bosch, Danfoss, Moes ... cu stick USB'], fritz: ['FRITZ!DECT', 'FRITZ!DECT 301/302 si Comet DECT pe FRITZ!Box'] },
+  kinds: { tado: ['tado', 'Termostat smart V3/V3+ cu Internet Bridge'], netatmo: ['Netatmo', 'Capete smart cu releu'], homekit: ['Alte aparate HomeKit', 'Eve Thermo, ecobee si altele cu cod HomeKit'], zigbee: ['Termostat Zigbee', 'Sonoff, Aqara, Bosch, Danfoss, Moes ... cu stick USB'], fritz: ['FRITZ!DECT', 'FRITZ!DECT 301/302 si Comet DECT pe FRITZ!Box'] , hmip: ['Homematic IP', 'Termostate de calorifer si de perete pe o CCU3 / RaspberryMatic'], bosch: ['Bosch Smart Home', 'Termostate de calorifer pe Bosch Smart Home Controller'] },
   mount: ['Monteaza termostatul', [
     'Desurubeaza capul vechi (piulita in sens invers acelor de ceas, de obicei cu mana).',
     'Pune adaptorul potrivit daca ventilul nu e M30 x 1,5 (Danfoss RA, RAV, Heimeier mai vechi: adaptoarele sunt de obicei in cutie).',
@@ -136,7 +140,9 @@ Object.assign(L.ro, {
       'Inregistreaza termostatele la FRITZ!Box ca de obicei (butonul DECT pe termostat, apoi pe FRITZ!Box).',
       'In FRITZ!Box la System > FRITZ!Box-Benutzer fa un utilizator cu dreptul „Smart Home” (sau foloseste unul existent).',
       'Mai jos adresa (de obicei http://fritz.box), utilizatorul si parola: apar toate termostatele, iar prizele FRITZ!DECT la Dispozitive.']],
-    zigbee: ['Adauga un termostat Zigbee', [
+hmip: ['Homematic IP prin CCU', ['Termostatele se invata ca de obicei pe CCU3 sau RaspberryMatic (aplicatia Homematic IP doar cu Access Point nu are interfata in reteaua de acasa).', 'Jos scrii adresa CCU (de ex. http://ccu3-webui sau http://192.168.178.50), utilizatorul (de obicei Admin) si parola.', 'Fiecare termostat devine o camera, prizele, jaluzelele si contactele apar la Aparate.']],
+    bosch: ['Bosch Smart Home Controller', ['Termostatele se invata ca de obicei in aplicatia Bosch Smart Home.', 'Apasa scurt butonul din fata controllerului pana clipeste lumina (asociere, deschisa 5 minute).', 'Jos scrii adresa IP a controllerului si parola de sistem (cea data la instalarea controllerului). Home nu pastreaza parola.']],
+        zigbee: ['Adauga un termostat Zigbee', [
       'O singura data: configureaza stick-ul Zigbee USB (vezi manualul, cam 10 minute).',
       'Apasa mai jos "Adauga un termostat nou": reteaua ramane deschisa 4 minute.',
       'Apasa butonul de pairing pe termostat (de obicei tii 5 secunde pana clipeste). Apare aici in cam un minut.']],
@@ -228,7 +234,7 @@ function addView() {
   const fresh = (S.devices || []).filter(d => !A.known.includes(d.aid));
   const R = S.rooms || [];
   shell(`${backBar()}<header class="top"><div><h1>${t('connectT')}</h1></div></header>${steps}
-    ${A.kind === 'zigbee' ? `<section class="card" id="zb"></section>` : A.kind === 'fritz' ? `<section class="card" id="fz"></section>` : `<section class="card setup"><h3>${t('hkT')}</h3><p class="muted">${A.kind === 'tado' ? esc(how[1][1]) : t('hkP')}</p><button class="btn" id="find">${t('search')}</button><div id="found"></div><p class="err" id="serr"></p></section>`}
+    ${A.kind === 'zigbee' ? `<section class="card" id="zb"></section>` : A.kind === 'fritz' ? `<section class="card" id="fz"></section>` : A.kind === 'hmip' || A.kind === 'bosch' ? `<section class="card" id="exb"></section>` : `<section class="card setup"><h3>${t('hkT')}</h3><p class="muted">${A.kind === 'tado' ? esc(how[1][1]) : t('hkP')}</p><button class="btn" id="find">${t('search')}</button><div id="found"></div><p class="err" id="serr"></p></section>`}
     <section class="card"><h3>${t('assignT')}</h3><p class="muted">${t('assignP')}</p>
       ${fresh.length ? fresh.map(d => `<div class="rad" data-aid="${esc(d.aid)}"><div class="radl"><b>${esc(d.name)}</b><small>${t('newFound')} · ${esc(d.model || d.driver)}${d.temp != null ? ' · ' + tmp(d.temp) + '°' : ''}</small></div>
         <label class="radsel"><span>${t('inRoom')}</span><select>${R.map(r => `<option value="${r.id}" ${r.id === d.room_id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}<option value="new">${t('newRoom')}</option></select></label></div>`).join('') : `<p>${t('noNew')}</p>`}</section>
@@ -236,6 +242,7 @@ function addView() {
   bindTabs(); $('#app').querySelector('[data-back]').onclick = () => { A.step = 2; addView(); };
   if (A.kind === 'zigbee') zigbeeBox($('#zb'));
   else if (A.kind === 'fritz') fritzBox($('#fz'), async () => { await refresh(); addView(); });
+  else if (A.kind === 'hmip' || A.kind === 'bosch') extBox($('#exb'), A.kind, async () => { await refresh(); addView(); });
   else $('#find').onclick = async () => {
     $('#found').innerHTML = `<p class="muted">${t('searching')}</p>`;
     try {
@@ -1107,3 +1114,27 @@ Object.assign(L.de, { awayViaOn: 'mindestens {t}°', awayViaP: 'Wie der Knopf "P
 Object.assign(L.en, { awayViaOn: 'at least {t}°', awayViaP: 'Like the house engine\'s "Leave" button: heating in every room at least at the set temperature, camera on, lights off, PC asleep, guest Wi-Fi off. It also switches on by itself when all phones are gone; switching it off brings everything back like "Home again".' });
 Object.assign(L.ro, { awayViaOn: 'minim {t}°', awayViaP: 'Ca butonul "Plec" al motorului casei: caldura in fiecare camera cel putin la temperatura setata, camera porneste, luminile se sting, PC-ul intra in somn, Wi-Fi-ul de oaspeti se opreste. Porneste si singur cand pleaca toate telefoanele; oprirea lui readuce totul ca la "Am venit".' });
 
+// ── Homematic IP (CCU) and Bosch Smart Home Controller: same pattern as the FRITZ!Box ──
+Object.assign(L.de, { exT: { hmip: 'Homematic IP (CCU)', bosch: 'Bosch Smart Home Controller' }, exUrl: 'Adresse der CCU', exUser: 'Benutzer', exHost: 'IP-Adresse des Controllers', exSysPw: 'Systempasswort', exBoschP: 'Vorher den Knopf am Controller drücken, bis die Lampe blinkt.', exOffQ: 'Verbindung trennen? Die Räume dieses Systems verschwinden aus Home.',
+  'e_no CCU': 'Unter dieser Adresse antwortet keine CCU', 'e_bosch password': 'Systempasswort falsch', 'e_bosch button': 'Der Controller ist nicht in der Kopplung: Knopf drücken, bis die Lampe blinkt, dann erneut speichern', 'e_certificate changed': 'Der Controller meldet sich mit einem anderen Zertifikat. Zur Sicherheit bitte trennen und neu verbinden', e_hosted: 'Geht nur mit Home im Heimnetz', e_readonly: 'Nur lesen' });
+Object.assign(L.en, { exT: { hmip: 'Homematic IP (CCU)', bosch: 'Bosch Smart Home Controller' }, exUrl: 'CCU address', exUser: 'User', exHost: 'Controller IP address', exSysPw: 'System password', exBoschP: 'First press the button on the controller until the light flashes.', exOffQ: 'Disconnect? The rooms of this system disappear from Home.',
+  'e_no CCU': 'No CCU answers at this address', 'e_bosch password': 'Wrong system password', 'e_bosch button': 'The controller is not in pairing mode: press the button until the light flashes, then save again', 'e_certificate changed': 'The controller shows a different certificate. To be safe, disconnect and connect again', e_hosted: 'Only works with Home on the home network', e_readonly: 'Read only' });
+Object.assign(L.ro, { exT: { hmip: 'Homematic IP (CCU)', bosch: 'Bosch Smart Home Controller' }, exUrl: 'Adresa CCU', exUser: 'Utilizator', exHost: 'Adresa IP a controllerului', exSysPw: 'Parola de sistem', exBoschP: 'Intai apasa butonul de pe controller pana clipeste lumina.', exOffQ: 'Deconectezi? Camerele acestui sistem dispar din Home.',
+  'e_no CCU': 'La adresa asta nu raspunde nicio CCU', 'e_bosch password': 'Parola de sistem gresita', 'e_bosch button': 'Controllerul nu e in modul de asociere: apasa butonul pana clipeste lumina, apoi salveaza din nou', 'e_certificate changed': 'Controllerul are alt certificat. Pentru siguranta deconecteaza si conecteaza din nou', e_hosted: 'Merge doar cu Home in reteaua de acasa', e_readonly: 'Doar citire' });
+async function extBox(el, n, done) {
+  if (!el) return;
+  let f; try { f = await api('/api/ext/' + n); } catch { el.hidden = true; return; }
+  const er = e => { const k = 'e_' + e; return (L[lang] || L.de)[k] || L.de[k] || e; };
+  const hm = n === 'hmip';
+  el.innerHTML = `<h3>${t('exT')[n]}</h3>${f.on ? `<p class="ok">${t('fzOn', { t: f.thermostats ?? '?', p: f.plugs ?? '?' })}</p>` : ''}${f.error ? `<p class="err">${esc(er(f.error))}</p>` : ''}
+    <form class="thf" id="exf">${hm ? `<label>${t('exUrl')}<input name="url" type="url" inputmode="url" value="${esc(f.url || '')}" placeholder="http://ccu3-webui" autocomplete="off" spellcheck="false"></label>
+    <label>${t('exUser')}<input name="user" value="${esc(f.user || 'Admin')}" autocomplete="off" spellcheck="false"></label>
+    <label>${t('fzPass')}<input name="pass" type="password" value="${f.on ? '••••••' : ''}" autocomplete="off"></label>`
+    : `<p class="hint">${t('exBoschP')}</p><label>${t('exHost')}<input name="host" value="${esc(f.host || '')}" inputmode="decimal" placeholder="192.168.178.60" autocomplete="off" spellcheck="false"></label>
+    <label>${t('exSysPw')}<input name="pass" type="password" value="" autocomplete="off"></label>`}<p class="err" id="exe"></p>
+    <div class="row2"><button class="btn primary">${t('fzSave')}</button>${f.on ? `<button type="button" class="btn danger" id="exoff">${t('fzOff')}</button>` : ''}</div></form>`;
+  const fm = el.querySelector('#exf');
+  fm.onsubmit = async e => { e.preventDefault(); const b = fm.querySelector('.primary'); b.disabled = true; el.querySelector('#exe').textContent = '';
+    try { await api('/api/ext/' + n, Object.fromEntries(new FormData(fm))); if (done) await done(); else extBox(el, n); } catch (x) { el.querySelector('#exe').textContent = er(x.message); b.disabled = false; } };
+  const o = el.querySelector('#exoff'); if (o) o.onclick = async () => { if (!confirm(t('exOffQ'))) return; await api('/api/ext/' + n, { off: true }); extBox(el, n); };
+}
