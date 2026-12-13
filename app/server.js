@@ -219,7 +219,7 @@ async function autoItems() {
   if (Date.now() - itemsCache.at > 25000) { let list = []; try { list = await deviceItems(); } catch {} itemsCache = { at: Date.now(), list }; }
   let rooms = []; try { rooms = roomsView().map(r => ({ id: 'r:' + r.aid, kind: 'room', name: r.name, values: { temp: r.temp, hum: r.humidity, target: r.target, window: !!r.window, heating: !!r.heating } })); } catch {}
   let casa = [];   // owner's house: lights and the purifier live in the house engine
-  if (CASA_URL && !PUBLIC_DEMO) { if (Date.now() - (itemsCache.casaAt || 0) > 25000) { try { const r = await fetch(CASA_URL + '/things', { signal: AbortSignal.timeout(5000) }); if (r.ok) itemsCache.casa = (await r.json()).things.filter(x => ['light', 'purifier', 'pc', 'tv', 'guest'].includes(x.kind)).map(x => ({ id: 'c:' + x.id, kind: x.kind, name: x.name, offline: x.reachable === false || x.online === false, ...(x.canOff != null ? { canOn: !!x.canOn, canOff: !!x.canOff } : {}), values: x.kind === 'light' ? { on: !!x.on, ...(x.dim ? { brightness: x.level ?? null } : {}) } : { on: !!x.on } })); } catch {} itemsCache.casaAt = Date.now(); } casa = itemsCache.casa || []; }
+  if (CASA_URL && !PUBLIC_DEMO) { if (Date.now() - (itemsCache.casaAt || 0) > 25000) { try { const r = await fetch(CASA_URL + '/things', { signal: AbortSignal.timeout(5000) }); if (r.ok) itemsCache.casa = (await r.json()).things.filter(x => ['light', 'purifier', 'pc', 'tv', 'guest'].includes(x.kind)).map(x => ({ id: 'c:' + x.id, kind: x.kind, name: x.name, offline: x.reachable === false || x.online === false, ...(x.canOff != null ? { canOn: !!x.canOn, canOff: !!x.canOff } : {}), values: x.kind === 'light' ? { on: !!x.on, ...(x.dim ? { brightness: x.level ?? null } : {}) } : { on: !!x.on, ...(x.idleMin != null ? { idleMin: x.idleMin, cpu: x.cpu ?? null } : {}) } })); } catch {} itemsCache.casaAt = Date.now(); } casa = itemsCache.casa || []; }
   return itemsCache.list.concat(casa, rooms);
 }
 async function casaAct(id, prop, v) {
@@ -1133,10 +1133,11 @@ async function api(req, res, url) {
     catch (e) { return send(res, 400, { error: String(e.message).slice(0, 80) }); }
   }
   if (p === '/api/awaydev' && m === 'GET') return send(res, 200, awayDev.view());
-  if (p === '/api/awaydev' && m === 'POST') {   // one device's choice: {id, mode: ''|tell|off|keep, min, back}
+  if (p === '/api/awaydev' && m === 'POST') {   // one device's choices {id, mode, min, back, night, nightDo, standbyW, standbyMin, idleMin} (nothing chosen = removed), or {report}
     if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' }); if (/^family/.test(user.role || '')) return send(res, 403, { error: 'admin' });
-    const b = await readBody(req); const id = String(b.id || ''); if (!/^[a-z]:[\w:./-]{1,120}$/.test(id)) return send(res, 400, { error: 'value' });
-    const c = { ...(getS('awayDev', {}) || {}) }; if (b.mode) c[id] = { mode: b.mode, min: b.min, back: b.back }; else delete c[id];
+    const b = await readBody(req); if (typeof b.report === 'boolean') { setS('awayDevReport', b.report); return send(res, 200, awayDev.view()); }
+    const id = String(b.id || ''); if (!/^[a-z]:[\w:./-]{1,120}$/.test(id)) return send(res, 400, { error: 'value' });
+    const c = { ...(getS('awayDev', {}) || {}) }; const { id: _i, ...e } = b; c[id] = e;
     try { return send(res, 200, { cfg: awayDev.save(c) }); } catch (e) { return send(res, 400, { error: e.code || 'value' }); }
   }
   if (p === '/api/autos' && m === 'GET') {   // rules, scenes, their traces and what can be picked

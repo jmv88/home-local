@@ -1,5 +1,27 @@
 [
  {
+  "v": "0.90.0",
+  "date": "2026-12-13",
+  "de": [
+   "In jedem schaltbaren Gerät: Nachts zu einer gewählten Zeit ausschalten oder Nachricht (z. B. Fernseher nach 1 Uhr)",
+   "Steckdosen mit Strommessung: Standby abschalten, wenn das Gerät weniger als N Watt braucht",
+   "Computer: schlafen legen, wenn lange nicht benutzt und nicht beschäftigt (braucht das neue Home-Programm auf dem Computer)",
+   "Pro Gerät: wie lange es diese Woche an war, während niemand zu Hause war; auf Wunsch Wochenbericht am Montag"
+  ],
+  "en": [
+   "In every switchable device: at night, at a chosen time, switch off or send a message (e.g. TV after 1 am)",
+   "Plugs that measure power: cut standby when the device uses less than N watts",
+   "Computers: put to sleep when not used for a long time and not busy (needs the new Home program on the computer)",
+   "Per device: how long it was on this week while nobody was at home; weekly report on Monday if wanted"
+  ],
+  "ro": [
+   "La fiecare aparat comandabil: noaptea, la o ora aleasa, oprit sau mesaj (de ex. televizorul dupa ora 1)",
+   "Prize care masoara consumul: taie standby-ul cand aparatul consuma sub N wati",
+   "Calculatoare: puse in somn cand nu sunt folosite de mult si nu lucreaza (trebuie noul program Home pe calculator)",
+   "La fiecare aparat: cat a stat pornit saptamana asta cand nu era nimeni acasa; la cerere raport lunea"
+  ]
+ },
+ {
   "v": "0.89.0",
   "date": "2026-12-13",
   "de": [

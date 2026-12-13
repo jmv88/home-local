@@ -1456,6 +1456,28 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   items[2].values.on = false; await ad.tick(); T += 60000; await ad.tick(); assert.equal(items[2].values.on, false);
   T += 61000; await ad.tick(); assert.equal(items[2].values.on, true); assert.ok(pushes.includes('adKeepOn:Router'));   // always on: back on after 2 min
   items[2].values.on = false; items[2].offline = true; T += 300000; await ad.tick(); await ad.tick(); assert.equal(items[2].values.on, false);   // unreachable: left alone
+  { // night time, standby, idle computer, the week's count (separate state)
+    const S2 = {}; const d0 = new Date(2026, 11, 14, 23, 50).getTime(); let T2 = d0, P2 = 'home'; const A2 = [], N2 = [], PU = [];
+    const it = [{ id: 'd:2:tv', name: 'TV', values: { on: true } }, { id: 'd:2:pl', name: 'Plug', values: { on: true, power: 0.6 } }, { id: 'c:pc:1', kind: 'pc', name: 'PC', values: { on: true, idleMin: 10, cpu: 5 } }];
+    const a2 = A.create({ getS: (k, d) => k in S2 ? JSON.parse(JSON.stringify(S2[k])) : d, setS: (k, v) => { S2[k] = v; }, items: async () => it, now: () => T2, presence: () => P2, TK: (k, v) => k + (v && v.n ? ':' + v.n : '') + (v && v.list ? ':' + v.list : ''), note: m => N2.push(m), push: (a, b) => PU.push(b),
+      act: async (id, prop, v) => { A2.push(id + '=' + v); it.find(x => x.id === id).values.on = v; } });
+    assert.deepEqual(A.clean({ 'd:2:tv': { mode: 'keep', night: '23:00', idleMin: 30 } }), { 'd:2:tv': { mode: 'keep', min: 15, back: false } });   // always on: nothing that switches off
+    assert.deepEqual(A.clean({ 'd:2:tv': { mode: '', night: '25:00', standbyW: 0 } }), {});
+    a2.save({ 'd:2:tv': { night: '00:00', nightDo: 'off' }, 'd:2:pl': { standbyW: 2, standbyMin: 30 }, 'c:pc:1': { idleMin: 30 } });
+    S2.awayDevReport = true;
+    await a2.tick(); assert.equal(A2.length, 0);
+    T2 += 11 * 60000; await a2.tick(); assert.deepEqual(A2, ['d:2:tv=false']); assert.ok(N2.includes('adNightN:TV'));   // 00:01: night off
+    it[0].values.on = true; T2 += 10 * 60000; await a2.tick(); assert.equal(A2.length, 1);                         // once a night
+    T2 += 25 * 60000; await a2.tick(); assert.deepEqual(A2, ['d:2:tv=false', 'd:2:pl=false']); assert.ok(N2.includes('adStandbyN:Plug'));   // 35 min under 2 W
+    it[2].values.idleMin = 31; it[2].values.cpu = 80; await a2.tick(); assert.equal(A2.length, 2);                   // busy: not put to sleep
+    it[2].values.cpu = 3; await a2.tick(); await a2.tick(); assert.deepEqual(A2.slice(2), ['c:pc:1=false']);       // idle and quiet: once
+    // the week: minutes on while nobody at home, message on Monday
+    it.forEach(x => { x.values.on = true; }); it[1].values.power = 50; it[2].values.idleMin = 0; P2 = 'away';
+    for (let k = 0; k < 40; k++) { T2 += 60000; await a2.tick(); }
+    assert.ok(a2.view().week['d:2:pl'] >= 38, JSON.stringify(a2.view().week));
+    const mon = new Date(2026, 11, 21, 8, 0).getTime(); T2 = mon; await a2.tick(); assert.ok(PU.some(x => /^adRep:/.test(x) && /Plug \d+ min/.test(x)), JSON.stringify(PU));
+    assert.ok(a2.view().lastWeek['d:2:pl'] >= 38); assert.equal(A._weekOf(mon), '2026-12-21');
+  }
   // the API: main user sets and clears one device's choice; nothing switched for anyone who has not chosen
   const post = (u, b) => fetch(base + u, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(b) });
   let r = await post('/api/awaydev', { id: 'd:9:x', mode: 'off', min: 30, back: true }); assert.equal(r.status, 200); assert.deepEqual((await r.json()).cfg['d:9:x'], { mode: 'off', min: 30, back: true });
