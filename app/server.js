@@ -249,6 +249,7 @@ const awayDev = require('./awaydev').create({ getS: (k, d) => getS(k, d), setS: 
   label: x => x.id.startsWith('c:') ? require('../public/casa-i18n.js').casaName(x.name, getS('lang', 'de')) : x.kind === 'room' ? require('../public/rooms-i18n.js').roomTr(x.name, getS('lang', 'de')) : x.name });
 async function awayAct(id, prop, v) { if (id.startsWith('c:')) { if (!CASA_URL) throw new Error('thing'); await casaAct(id, prop, v); itemsCache.casaAt = 0; return; } await thingAct(id, prop, v); itemsCache.at = 0; }
 // HomeKit bridge (app/hap.js): chosen devices and rooms in Apple Home / Siri; off until the user switches it on
+Object.assign(MSG.de, { qrLogged: '{n} hat ein Gerät per QR angemeldet ({d})' }); Object.assign(MSG.en, { qrLogged: '{n} signed in a device by QR ({d})' }); Object.assign(MSG.ro, { qrLogged: '{n} a logat un dispozitiv prin QR ({d})' });
 for (const lg of ['de', 'en', 'ro']) Object.assign(MSG[lg], { de: { hkbPaired: 'Apple Home verbunden', hkbUnpaired: 'Apple Home getrennt' }, en: { hkbPaired: 'Apple Home connected', hkbUnpaired: 'Apple Home disconnected' }, ro: { hkbPaired: 'Apple Home conectat', hkbUnpaired: 'Apple Home deconectat' } }[lg]);
 const hkb = require('./hap').create({ opts: () => hkMock ? { noMdns: true, host: '127.0.0.1', port: 0 } : process.env.HAP_MDNS === 'off' ? { noMdns: true } : {}, getS: (k, d) => getS(k, d), setS: (k, v) => setS(k, v), items: () => autoItems(), log: m => console.error(m),
   label: x => x.kind === 'room' ? require('../public/rooms-i18n.js').roomTr(x.name, getS('lang', 'de')) : x.name,
@@ -916,6 +917,11 @@ function relayLocalUser(ru) {
   if ((u.role || 'admin') !== role) { db.prepare('UPDATE users SET role=? WHERE id=?').run(role, u.id); u.role = role; }
   return { id: u.id, name: u.name, role: u.role || 'admin', lang: u.lang, exp: Date.now() + 60000, cloud: true };
 }
+const qr = require('./qr.js');
+const qrPend = new Map(), qrHits = new Map(), QR_ABC = 'ACDEFGHJKLMNPQRTUVWXY3479';
+// "Windows · Chrome" from a browser's user agent, for the question on the phone
+const uaWords = ua => { const os = /iPhone|iPad/.test(ua) ? 'iPhone/iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : '?';
+  const br = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : ''; return os + (br ? ' · ' + br : ''); };
 function userOf(req) {
   const ru = cloudAgent.relayUser(req); if (ru) { const u = relayLocalUser(ru); if (u) u.padmin = ru.padmin === true; return u; }
   const t = cookies(req).tl_s; if (!t) return null;
@@ -1043,6 +1049,45 @@ async function api(req, res, url) {
     if (!b.name || String(b.pass || '').length < 8) return send(res, 400, { error: 'pass8' });
     db.prepare('INSERT INTO users (name, pass) VALUES (?,?)').run(String(b.name).slice(0, 40), hash(String(b.pass)));
     return login(res, String(b.name), req);
+  }
+  // QR login (owner 2026-12-13): a PC shows a QR code and a short code; the phone where you are logged in to Home approves it,
+  // the PC gets its own session. Pending logins live 3 minutes in memory; the PC polls with a secret that is not in the QR.
+  if (p.startsWith('/api/qrlogin/') && !PUBLIC_DEMO) {
+    const now = Date.now(); for (const [k, x] of qrPend) if (x.exp < now - 60000) qrPend.delete(k);
+    if (p === '/api/qrlogin/start' && m === 'POST') {
+      const ip = ipOf(req), f = (qrHits.get(ip) || []).filter(t => now - t < 15 * 60000);
+      if (f.length >= 20 || qrPend.size > 500) return send(res, 429, { error: 'wait' }); f.push(now); qrHits.set(ip, f);
+      const id = crypto.randomBytes(24).toString('base64url'), secret = crypto.randomBytes(24).toString('base64url');
+      let code; do { code = Array.from(crypto.randomBytes(6), b => QR_ABC[b % QR_ABC.length]).join(''); } while ([...qrPend.values()].some(x => x.code === code));
+      const host = /^[\w.:-]{1,100}$/.test(String(req.headers.host || '')) ? req.headers.host : 'localhost';
+      qrPend.set(id, { secret: sha(secret), code, exp: now + 180000, ip, ua: String(req.headers['user-agent'] || '').slice(0, 300), user: null });
+      const link = `${viaHttps(req) ? 'https' : 'http'}://${host}/#qr=${id}`;
+      return send(res, 200, { id, secret, code: code.slice(0, 3) + '-' + code.slice(3), svg: qr.svg(link), exp: 180 });
+    }
+    if (p === '/api/qrlogin/poll' && m === 'GET') {
+      const x = qrPend.get(String(url.searchParams.get('id') || ''));
+      if (!x || x.secret !== sha(String(url.searchParams.get('s') || ''))) return send(res, 404, { error: 'gone' });
+      if (x.denied) { qrPend.delete(url.searchParams.get('id')); return send(res, 200, { denied: true }); }
+      if (!x.user) return send(res, 200, x.exp < now ? { expired: true } : { wait: true, left: Math.round((x.exp - now) / 1000) });
+      qrPend.delete(url.searchParams.get('id'));
+      const u = db.prepare('SELECT name FROM users WHERE id=?').get(x.user); if (!u) return send(res, 404, { error: 'gone' });
+      return login(res, u.name, req);
+    }
+    // the phone: what asks to be logged in (by the id from the QR or the short code), then yes / no
+    const u = userOf(req); if (!u) return send(res, 401, { error: 'login' });
+    const b = m === 'POST' ? await readBody(req) : {};
+    const tries = (qrHits.get('u:' + u.id) || []).filter(t => now - t < 15 * 60000);
+    if (tries.length >= 10) return send(res, 429, { error: 'wait' });
+    const code = String(b.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const hit = b.id ? [String(b.id), qrPend.get(String(b.id))] : code.length === 6 ? [...qrPend.entries()].find(([, x]) => x.code === code) : null;
+    const x = hit && hit[1];
+    if (!x || x.exp < now || x.user || x.denied) { tries.push(now); qrHits.set('u:' + u.id, tries); return send(res, 404, { error: 'gone' }); }
+    if (p === '/api/qrlogin/info' && m === 'POST') return send(res, 200, { id: hit[0], device: uaWords(x.ua), here: x.ip === ipOf(req), left: Math.round((x.exp - now) / 1000) });
+    if (p === '/api/qrlogin/answer' && m === 'POST') {
+      if (b.ok === true) { x.user = u.id; note(null, TK('qrLogged', { n: u.name, d: uaWords(x.ua) })); } else x.denied = true;
+      return send(res, 200, { ok: true });
+    }
+    return send(res, 404, { error: 'not found' });
   }
   if (p === '/api/login' && m === 'POST') {
     const ip = ipOf(req); const f = (fails.get(ip) || []).filter(t => Date.now() - t < 15 * 60000);

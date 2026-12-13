@@ -99,7 +99,7 @@ function auth(first) {
     <label>${t('name')}<input name="name" autocomplete="username" required maxlength="40"></label>
     <label>${t('pass')}<input name="pass" type="password" autocomplete="${first ? 'new-password' : 'current-password'}" required></label>
     <p class="err" id="aerr"></p><button class="btn primary">${first ? t('create') : t('login')}</button>
-    ${first ? '' : `<button type="button" class="linkbtn" id="fgo">${t('fgLink')}</button>`}
+    ${first ? '' : `<button type="button" class="btn wide" id="qgo">${t('qlBtn')}</button><button type="button" class="linkbtn" id="fgo">${t('fgLink')}</button>`}
     <div class="langs">${['de', 'en', 'ro'].map(l => `<button type="button" data-lang="${l}" class="${l === lang ? 'on' : ''}">${l.toUpperCase()}</button>`).join('')}</div></form>`;
   $('#auth').onsubmit = async e => {
     e.preventDefault(); const f = new FormData(e.target);
@@ -108,6 +108,37 @@ function auth(first) {
   };
   $('#app').querySelectorAll('[data-lang]').forEach(b => b.onclick = () => { lang = b.dataset.lang; auth(first); });
   const fg = $('#fgo'); if (fg) fg.onclick = () => forgot($('#auth').name.value);
+  const qg = $('#qgo'); if (qg) qg.onclick = () => qrLogin();
+}
+function qrcBind() {
+    if ($('#qrscan')) $('#qrscan').onclick = () => scanQR(id => qrAsk({ id }), txt => (/#qr=([\w-]{20,60})$/.exec(String(txt)) || [])[1] || null);
+    if ($('#qrc')) $('#qrc').onsubmit = e => { e.preventDefault(); const v = e.target.c.value.trim(); if (v) { qrAsk({ code: v }); e.target.reset(); } };
+}
+// QR login: this device shows a QR code and a short code, the phone where Home is logged in approves (owner 2026-12-13)
+let qrTimer = null;
+async function qrLogin() {
+  clearTimeout(qrTimer);
+  let j; try { j = await api('/api/qrlogin/start', {}); } catch (x) { $('#aerr') ? $('#aerr').textContent = t(x.code === 'wait' ? 'wait' : 'netDown') : 0; return; }
+  $('#app').innerHTML = `<div class="card auth" id="qrl"><div class="logo">${I.home}</div><h1>${t('qlT')}</h1><p>${t('qlP')}</p>
+    <div class="qrlog">${j.svg}</div><p class="muted">${t('qlCodeP')}</p><p class="qrcode">${esc(j.code)}</p>
+    <p class="err" id="qerr"></p><button type="button" class="linkbtn" id="qback">${t('fgBack')}</button></div>`;
+  $('#qback').onclick = () => { clearTimeout(qrTimer); auth(false); };
+  const poll = async () => {
+    if (!$('#qrl')) return;
+    let r; try { r = await api(`/api/qrlogin/poll?id=${encodeURIComponent(j.id)}&s=${encodeURIComponent(j.secret)}`); } catch { r = { gone: true }; }
+    if (r.ok) return boot();
+    if (r.denied || r.expired || r.gone) { $('#qrl .qrlog').innerHTML = ''; $('#qerr').textContent = t(r.denied ? 'qlDenied' : 'qlExpired'); const b = document.createElement('button'); b.className = 'btn primary'; b.textContent = t('qlAgain'); b.onclick = qrLogin; $('#qerr').after(b); return; }
+    qrTimer = setTimeout(poll, 2000);
+  };
+  qrTimer = setTimeout(poll, 2000);
+}
+// the phone: a QR code was scanned (#qr=...) or a code typed in Settings -> ask before logging that device in
+async function qrAsk(q) {
+  let i; try { i = await api('/api/qrlogin/info', q); } catch (x) { alert(t(x.code === 'wait' ? 'wait' : 'qlGone')); return; }
+  const c = openSheet(`<section><h2>${t('qlAskT')}</h2><p>${t('qlAskP', { d: esc(i.device), n: esc(me.user || '') })}</p><p class="muted">${t(i.here ? 'qlHere' : 'qlElse')}</p>
+    <div class="row2"><button class="btn" id="qno">${t('qlNo')}</button><button class="btn primary" id="qyes">${t('qlYes')}</button></div></section>`);
+  const ans = async ok => { try { await api('/api/qrlogin/answer', { id: i.id, ok }); } catch {} closeSheet(); if (ok) alert(t('qlDone')); };
+  c.querySelector('#qyes').onclick = () => ans(true); c.querySelector('#qno').onclick = () => ans(false);
 }
 // forgot password: code by push to the account's phones (or from the server log), then a new password
 function forgot(name) {
@@ -498,6 +529,7 @@ async function settings() {
       <div class="card langc"><label>${t('lang')}<select id="langsel">${['de', 'en', 'ro'].map(l => `<option value="${l}" ${lang === l ? 'selected' : ''}>${{ de: 'Deutsch', en: 'English', ro: 'Romana' }[l]}</option>`).join('')}</select></label></div>
       <section class="card" id="pushc"></section>
       <form class="card" id="pw"><h3>${t('password')}</h3><label>${t('oldPass')}<input type="password" name="old" autocomplete="current-password" required></label><label>${t('newPass')}<input type="password" name="pass" autocomplete="new-password" required minlength="8"></label><p class="err" id="pwerr"></p><button class="btn">${t('save')}</button></form>
+      ${me.publicDemo ? '' : `<form class="card" id="qrc"><h3>${t('qlDevT')}</h3><p class="muted">${t('qlDevP')}</p><div class="row2"><input name="c" maxlength="7" autocomplete="off" autocapitalize="characters" placeholder="ABC-DEF"><button class="btn">${t('qlDevGo')}</button></div><button type="button" class="btn wide" id="qrscan">${t('qlScan')}</button></form>`}
       <div class="card" id="helpc"></div>
       <div class="card row2"><button class="btn" id="hlp">${t('help')}</button><button class="btn" id="lo">${t('logout')}</button></div>`);
     bindTabs(); pushSection($('#pushc')); lanSection(); helpSection(); { const g = document.createElement('section'); g.className = 'card'; g.innerHTML = `<h3>${t('geoT')}</h3><div></div>`; $('#pushc').closest('.card, section').after(g); geoSection(g.querySelector('div')); }
@@ -505,6 +537,7 @@ async function settings() {
     $('#pw').onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target); try { await api('/api/password', { old: f.get('old'), pass: f.get('pass') }); $('#pwerr').textContent = t('saved'); e.target.reset(); } catch (x) { $('#pwerr').textContent = t(x.code === 'pass8' ? 'pass8' : 'wrong'); } };
     if (me.cloud) $('#pw').innerHTML = `<p class="muted">${t('clAccP')}</p><a class="btn" href="/konto">${t('clAcc')}</a>`;
     $('#lo').onclick = () => api('/api/logout', {}).then(boot); $('#hlp').onclick = () => openHelp('settings');
+    qrcBind();
     return;
   }
   if (me.publicDemo) {
@@ -549,6 +582,7 @@ async function settings() {
     <div class="card" id="docc"></div>
     <div class="card" id="helpc"></div>
     ${F(t('password'), `<form id="pw"><label>${t('oldPass')}<input type="password" name="old" autocomplete="current-password" required></label><label>${t('newPass')}<input type="password" name="pass" autocomplete="new-password" required minlength="8"></label><p class="err" id="pwerr"></p><button class="btn">${t('save')}</button></form>`, 'pw')}
+    ${me.publicDemo ? '' : `<form class="card" id="qrc"><h3>${t('qlDevT')}</h3><p class="muted">${t('qlDevP')}</p><div class="row2"><input name="c" maxlength="7" autocomplete="off" autocapitalize="characters" placeholder="ABC-DEF"><button class="btn">${t('qlDevGo')}</button></div><button type="button" class="btn wide" id="qrscan">${t('qlScan')}</button></form>`}
     <div class="card"><button class="btn" id="lo">${t('logout')}</button> <button class="btn danger" id="up">${t('unpair')}</button></div>
     <div class="card"><button class="btn" id="news">${t('newsBtn', { v: esc(me.version || '') })}</button><div id="upd"></div></div>`);
   bindTabs();
@@ -573,6 +607,7 @@ async function settings() {
   $('#pw').onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target); try { await api('/api/password', { old: f.get('old'), pass: f.get('pass') }); $('#pwerr').textContent = t('saved'); e.target.reset(); } catch (x) { $('#pwerr').textContent = t(x.code === 'pass8' ? 'pass8' : 'wrong'); } };
   if (me.cloud) $('#pw').innerHTML = `<p class="muted">${t('clAccP')}</p><a class="btn" href="/konto">${t('clAcc')}</a>`;
   $('#lo').onclick = () => api('/api/logout', {}).then(boot);
+  qrcBind();
   $('#up').onclick = () => { if (confirm(t('unpairQ'))) api('/api/setup/unpair', {}).then(boot).catch(e => alert(e.message)); };
 }
 
@@ -614,6 +649,7 @@ async function boot() {
   if (location.hash === '#wand') view = 'wall';
   S = await api('/api/state'); render();
   if (typeof afterBoot === 'function') afterBoot();
+  { const m = /^#qr=([\w-]{20,60})$/.exec(location.hash); if (m && !me.publicDemo) { history.replaceState(null, '', location.pathname + location.search); qrAsk({ id: m[1] }); } }
 }
 boot();
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });

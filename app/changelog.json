@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.92.0",
+  "date": "2026-12-13",
+  "de": [
+   "Anmelden ohne Passwort: auf der Anmeldeseite „Mit dem Handy anmelden“ zeigt einen QR-Code und einen kurzen Code; auf dem Handy, auf dem du angemeldet bist, scannen (oder Einstellungen > Gerät anmelden) und Erlauben tippen"
+  ],
+  "en": [
+   "Sign in without a password: \"Sign in with your phone\" on the sign-in page shows a QR code and a short code; scan it on the phone where you are signed in (or Settings > Sign in a device) and tap Allow"
+  ],
+  "ro": [
+   "Login fara parola: pe pagina de login, „Intra cu telefonul“ arata un cod QR si un cod scurt; il scanezi cu telefonul pe care esti logat (sau Setari > Logheaza un dispozitiv) si apesi Permite"
+  ]
+ },
+ {
   "v": "0.91.0",
   "date": "2026-12-13",
   "de": [

@@ -639,3 +639,8 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 
 .inks { display: grid; gap: 8px; margin: 8px 0; } .ink { position: relative; display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-radius: 10px; background: rgba(0,0,0,.05); overflow: hidden; } .ink span { position: absolute; left: 0; top: 0; bottom: 0; opacity: .28; } .ink b, .ink small { position: relative; }
 .hkb-code { font-size: 1.35em; letter-spacing: .06em; font-variant-numeric: tabular-nums; } .hkb-list { display: grid; gap: 2px; margin: 4px 0 8px; }
+
+/* QR login (2026-12-13) */
+.qrlog { background: #fff; border-radius: 16px; padding: 8px; width: min(260px, 70vw); margin: 8px auto; }
+.qrlog svg { display: block; width: 100%; height: auto; }
+.qrcode { font: 600 28px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .12em; text-align: center; margin: 4px 0 8px; }
