@@ -1068,7 +1068,7 @@ async function api(req, res, url) {
   const user = PUBLIC_DEMO ? { id: 0, name: 'Demo', role: 'demo' } : userOf(req);
   if (!user) return send(res, 401, { error: 'login' });
   // family accounts: may change temperatures, air rooms, mark windows, set away, get notifications; nothing else
-  const FAMILY_OK = ['/api/lan', '/api/lang', '/api/things/act', '/api/logout', '/api/set', '/api/resume', '/api/vent', '/api/boost', '/api/geo', '/api/window', '/api/away', '/api/push', '/api/password', '/api/sleep', '/api/scenes/run'];
+  const FAMILY_OK = ['/api/lan', '/api/lang', '/api/things/act', '/api/logout', '/api/set', '/api/resume', '/api/vent', '/api/boost', '/api/geo', '/api/window', '/api/away', '/api/push', '/api/password', '/api/sleep', '/api/scenes/run', '/api/layout', '/api/fav/act'];
   // home-network link: a ticket that logs this person in on the LAN address (only accepted there), so the app
   // still opens on the home Wi-Fi when the internet is down. Renewed by the app, the old one is dropped.
   if (p === '/api/lan' && m === 'POST') {
@@ -1091,6 +1091,20 @@ async function api(req, res, url) {
   }
   if (p === '/api/hist/energy' && m === 'GET') return send(res, 200, hist.energy(powerCt()));
   if (p === '/api/hist/energy' && m === 'POST') { if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' }); const b = await readBody(req); const v = b.ct == null || b.ct === '' ? null : Number(b.ct); if (v != null && !(v > 0 && v < 200)) return send(res, 400, { error: 'ct' }); setS('powerCt', v); return send(res, 200, hist.energy(powerCt())); }
+  // start page per person: which blocks, in which order, and favourite scenes / devices
+  if (p === '/api/layout' && m === 'POST') {
+    if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' });
+    const b = await readBody(req); const BL = ['favs', 'rooms', 'scenes', 'week'];
+    const order = (Array.isArray(b.order) ? b.order : []).filter(x => BL.includes(x)); for (const x of BL) if (!order.includes(x)) order.push(x);
+    const hidden = (Array.isArray(b.hidden) ? b.hidden : []).filter(x => BL.includes(x));
+    const favs = [...new Set((Array.isArray(b.favs) ? b.favs : []).filter(x => typeof x === 'string' && (/^scene:[a-z0-9]{1,12}$/.test(x) || /^[a-qs-z]:[\w:.\-/]{1,160}$/.test(x))))].slice(0, 24);
+    const all = getS('homeLayout', {}) || {}; all[user.id] = { order, hidden, favs }; setS('homeLayout', all); return send(res, 200, all[user.id]);
+  }
+  if (p === '/api/fav/act' && m === 'POST') {
+    const b = await readBody(req); const id = String(b.id || ''); if (!/^[a-qs-z]:[\w:.\-/]{1,160}$/.test(id) || typeof b.on !== 'boolean') return send(res, 400, { error: 'fav' });
+    try { if (id.startsWith('c:')) { if (!CASA_URL || PUBLIC_DEMO) return send(res, 404, { error: 'thing' }); await casaAct(id, 'on', b.on); itemsCache.casaAt = 0; } else { await thingAct(id, 'on', b.on); itemsCache.at = 0; } return send(res, 200, { ok: true }); }
+    catch (e) { return send(res, 400, { error: String(e.message).slice(0, 80) }); }
+  }
   if (p === '/api/autos' && m === 'GET') {   // rules, scenes, their traces and what can be picked
     let items = []; try { items = await autoItems(); } catch {}
     return send(res, 200, { ...autos.view(), items: items.map(x => ({ id: x.id, kind: x.kind, name: x.name, values: x.values || {} })), sun: (() => { const w = getS('weather', null); return w ? { rise: w.sunrise, set: w.sunset } : null; })(), presence: !!(presState() || (HEAT_VIA && CASA_URL)), price: !!(dynNow() || erules.tier()), demo: PUBLIC_DEMO });
@@ -1335,7 +1349,7 @@ async function api(req, res, url) {
     const zones = roomsView().map(z => ({ ...z, mould: plus.mouldLevel(z) }));
     const devices = db.prepare('SELECT z.aid, z.name, z.room_id, r.name room FROM zones z LEFT JOIN rooms r ON r.id = z.room_id ORDER BY r.sort, z.sort, z.aid').all().map(d => { const l = live.zones.find(x => x.aid === d.aid) || {}; return { ...d, driver: d.aid.split(':')[0], model: l.model || null, temp: l.temp ?? null, battery: l.battery ?? null, batteryLow: l.batteryLow === 1 || l.batteryLow === true, online: !!l.aid }; });
     const rooms = db.prepare('SELECT id, name, sort FROM rooms ORDER BY sort, id').all();
-    return send(res, 200, { dayProfile: { today: dayType(new Date()), home: getS('dayHome', []).includes(sched.ymd(new Date())), feiertag: feiertage.isHoliday(new Date(), getS('feiertage', '')) }, boostMin: careCfg().boostMin, hum: { min: careCfg().humMin, max: careCfg().humMax, mould: careCfg().humMould }, links: (() => { const l = getS('latest', null) || {}; return { donate: process.env.DONATE_URL || l.donate || null, support: process.env.SUPPORT_URL || !l.support || /jurma\.site\/\?support=home/.test(l.support) ? SUPPORT_URL : l.support }; })(), gifts: false, role: user.role || 'admin', devices, rooms, license: lic(), presence: presState(), ok: live.ok, at: live.at, paired: live.paired, error: live.error, zones, outdoor: outdoor(), location: getS('location', null) ? getS('location').name : null, away: HEAT_VIA && CASA_URL ? (houseOn() && house.presence && house.presence.mode === 'away' ? { temp: house.minTemp || null, until: null, at: house.presence.since, via: true } : null) : getS('away', null), awayVia: !!(HEAT_VIA && CASA_URL), dayType: dayType(new Date()), readonly: READONLY && !HEAT_VIA, via: !!HEAT_VIA, demo: !!hkMock });
+    return send(res, 200, { layout: (getS('homeLayout', {}) || {})[user.id] || null, dayProfile: { today: dayType(new Date()), home: getS('dayHome', []).includes(sched.ymd(new Date())), feiertag: feiertage.isHoliday(new Date(), getS('feiertage', '')) }, boostMin: careCfg().boostMin, hum: { min: careCfg().humMin, max: careCfg().humMax, mould: careCfg().humMould }, links: (() => { const l = getS('latest', null) || {}; return { donate: process.env.DONATE_URL || l.donate || null, support: process.env.SUPPORT_URL || !l.support || /jurma\.site\/\?support=home/.test(l.support) ? SUPPORT_URL : l.support }; })(), gifts: false, role: user.role || 'admin', devices, rooms, license: lic(), presence: presState(), ok: live.ok, at: live.at, paired: live.paired, error: live.error, zones, outdoor: outdoor(), location: getS('location', null) ? getS('location').name : null, away: HEAT_VIA && CASA_URL ? (houseOn() && house.presence && house.presence.mode === 'away' ? { temp: house.minTemp || null, until: null, at: house.presence.since, via: true } : null) : getS('away', null), awayVia: !!(HEAT_VIA && CASA_URL), dayType: dayType(new Date()), readonly: READONLY && !HEAT_VIA, via: !!HEAT_VIA, demo: !!hkMock });
   }
   if (p === '/api/set' && m === 'POST') {
     const b = await readBody(req); const aid = String(b.aid);

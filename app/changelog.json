@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.81.0",
+  "date": "2026-12-13",
+  "de": [
+   "Startseite anpassen (ganz unten auf der Startseite): Blöcke ein- und ausblenden und verschieben, Szenen und Geräte als Favoriten oben anheften. Jede Person hat ihre eigene Startseite"
+  ],
+  "en": [
+   "Customise start page (at the bottom of the start page): show, hide and move blocks, pin scenes and devices as favourites on top. Every person has their own start page"
+  ],
+  "ro": [
+   "Personalizeaza pagina de start (jos pe pagina de start): arata, ascunde si muta blocurile, pune scene si aparate ca favorite sus. Fiecare persoana are pagina ei de start"
+  ]
+ },
+ {
   "v": "0.80.0",
   "date": "2026-12-13",
   "de": [

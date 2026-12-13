@@ -230,6 +230,7 @@ function home() {
   const d = new Date();
   const stale = !S.ok;
   const batt = z.filter(x => x.batteryLow);
+  const helpTipHtml = localStorage.getItem('tl_helpseen') ? '' : `<div class="alert soft tip"><b>${t('helpTip')}</b><div class="row2"><button class="btn small primary" id="hopen">${t('helpOpen')}</button><button class="btn small" id="hhide">${t('dismiss')}</button></div></div>`;
   shell(`${heroCard(z, avg, heatingN, away, d)}
     ${stale ? `<div class="alert"><b>${t('noLive')}</b><small>${t('noLiveP')}</small></div>` : ''}
     ${z.filter(x => x.window).map(x => `<div class="alert win ${x.window.forgotten ? 'big' : ''}"><b>${esc(x.window.forgotten ? t('winAlert', { n: x.name, m: x.window.minutes }) : t('winAlertNew', { n: x.name }))}</b><button class="btn small" data-winok="${esc(x.aid)}">${t('winClosedBtn')}</button></div>`).join('')}
@@ -237,14 +238,12 @@ function home() {
     <section class="card gs" id="gs" hidden></section>
     <section class="card hc" id="hc" hidden></section>
     <section class="card lc" id="lc" hidden></section>
-    <div class="hrow"><h2 class="h">${t('rooms')}</h2><span class="hacts">${!me.publicDemo && S.role !== 'family' ? `<button class="lnk" id="radd">+ ${t('radShort')}</button>` : ''}<button class="lnk" id="redit">${t('edit')}</button></span></div><div class="accs">${z.map(zoneTile).join('')}</div>
-    ${z.map(x => adviceBox(x, true)).join('') ? `<div class="advs">${z.map(x => adviceBox(x, true)).join('')}</div>` : ''}
-    <div class="scenes"><button class="scene ${away || (S.presence && S.presence.state !== 'home') ? '' : 'on'}" data-away="0"><span class="acc-ic">${I.home}</span><b>${S.presence && S.presence.state !== 'home' ? (S.presence.state === 'vacation' ? t('vacMode') : t('nobody')) : t('home2')}</b>${S.presence ? `<small>${S.presence.state === 'home' ? esc(t('homeWho', { u: (S.presence.who || []).join(', ') || '-' })) : t('since', { t: new Date(S.presence.since).toTimeString().slice(0, 5) })}</small>` : ''}</button>
+    ${homeBlocks({ favs: '<section class="favs" id="favs" hidden></section>', rooms: `<div class="hrow"><h2 class="h">${t('rooms')}</h2><span class="hacts">${!me.publicDemo && S.role !== 'family' ? `<button class="lnk" id="radd">+ ${t('radShort')}</button>` : ''}<button class="lnk" id="redit">${t('edit')}</button></span></div><div class="accs">${z.map(zoneTile).join('')}</div>
+    ${z.map(x => adviceBox(x, true)).join('') ? `<div class="advs">${z.map(x => adviceBox(x, true)).join('')}</div>` : ''}`, scenes: `<div class="scenes"><button class="scene ${away || (S.presence && S.presence.state !== 'home') ? '' : 'on'}" data-away="0"><span class="acc-ic">${I.home}</span><b>${S.presence && S.presence.state !== 'home' ? (S.presence.state === 'vacation' ? t('vacMode') : t('nobody')) : t('home2')}</b>${S.presence ? `<small>${S.presence.state === 'home' ? esc(t('homeWho', { u: (S.presence.who || []).join(', ') || '-' })) : t('since', { t: new Date(S.presence.since).toTimeString().slice(0, 5) })}</small>` : ''}</button>
       <button class="scene ${away ? 'on' : ''}" data-away="1"><span class="acc-ic">${I.leaf}</span><b>${t('away')}</b>${away ? `<small>${S.away.via ? (S.away.temp ? t('awayViaOn', { t: tmp(S.away.temp) }) : '') : t('awayP', { t: tmp(S.away.temp) })}</small>` : ''}</button>
-      ${S.dayProfile && !me.publicDemo && S.role !== 'family' ? `<button class="scene wide ${S.dayProfile.home ? 'on' : ''}" data-dayhome="${S.dayProfile.home ? 0 : 1}"><span class="acc-ic">${I.plan}</span><b>${t('dhT')}</b><small>${S.dayProfile.home ? t('dhOn') : S.dayProfile.feiertag ? t('dhFt', { n: esc(S.dayProfile.feiertag) }) : S.dayProfile.today === 'weekend' ? t('dhWe') : t('dhP')}</small></button>` : ''}</div>
-    ${S.demo && S.presence ? `<div class="row2 simrow"><button class="btn small" data-sim="${S.presence.state === 'home' ? 1 : 0}">${S.presence.state === 'home' ? t('simGo') : t('simBack')}</button></div>` : ''}
-    ${localStorage.getItem('tl_helpseen') ? '' : `<div class="alert soft tip"><b>${t('helpTip')}</b><div class="row2"><button class="btn small primary" id="hopen">${t('helpOpen')}</button><button class="btn small" id="hhide">${t('dismiss')}</button></div></div>`}
-    <section class="card week" id="wk"></section>
+      ${S.dayProfile && !me.publicDemo && S.role !== 'family' ? `<button class="scene wide ${S.dayProfile.home ? 'on' : ''}" data-dayhome="${S.dayProfile.home ? 0 : 1}"><span class="acc-ic">${I.plan}</span><b>${t('dhT')}</b><small>${S.dayProfile.home ? t('dhOn') : S.dayProfile.feiertag ? t('dhFt', { n: esc(S.dayProfile.feiertag) }) : S.dayProfile.today === 'weekend' ? t('dhWe') : t('dhP')}</small></button>` : ''}</div>${S.demo && S.presence ? `<div class="row2 simrow"><button class="btn small" data-sim="${S.presence.state === 'home' ? 1 : 0}">${S.presence.state === 'home' ? t('simGo') : t('simBack')}</button></div>` : ''}`, week: '<section class="card week" id="wk"></section>' })}
+    ${helpTipHtml}
+    <p class="foot"><button class="lnk" id="hlay">${t('hlEdit')}</button></p>
     <p class="foot">Home · ${S.at ? new Date(S.at).toTimeString().slice(0, 5) : ''}</p>`);
   bindTabs();
   $('#app').querySelectorAll('[data-aid]').forEach(b => b.onclick = () => room(b.dataset.aid));
@@ -253,6 +252,7 @@ function home() {
   $('#app').querySelectorAll('[data-sim]').forEach(b => b.onclick = () => { b.disabled = true; api('/api/demo-presence', { gone: b.dataset.sim === '1' }).then(() => setTimeout(refresh, 1800)); });
   const ho = $('#hopen'); if (ho) { ho.onclick = () => openHelp('home'); $('#hhide').onclick = () => { localStorage.setItem('tl_helpseen', '1'); home(); }; }
   weekCard($('#wk')); healthCard($('#hc')); if (window.startCard) startCard($('#gs')); learnCard($('#lc'));
+  if (window.homeAfter) homeAfter();
   $('#redit').onclick = () => { view = 'rooms'; render(); scrollTo(0, 0); };
   const ra = $('#radd'); if (ra) ra.onclick = () => { addState = { step: 1, kind: null, known: (S.devices || []).map(d => d.aid) }; view = 'add'; render(); scrollTo(0, 0); };
   $('#towall').onclick = () => { location.hash = 'wand'; view = 'wall'; render(); };

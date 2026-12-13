@@ -1055,6 +1055,14 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   const r4 = await fetch(base + '/api/hist/energy', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ ct: -3 }) }); assert.equal(r4.status, 400);
   ok('history: every device value every 5 min, hourly roll-up kept, raw 10 days, chart ranges, CSV, energy per device with base load and year estimate, API');
 }
+{ // start page per person: blocks, order, favourites; favourite devices switch through one route
+  const post = (u, b) => fetch(base + u, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(b) });
+  const lj = await (await post('/api/layout', { order: ['week', 'bogus', 'rooms'], hidden: ['scenes', 'x'], favs: ['scene:abc', 'h:hk-demo/2/8', 'r:mock:1', '<script>', 'h:hk-demo/2/8'] })).json();
+  assert.deepEqual(lj, { order: ['week', 'rooms', 'favs', 'scenes'], hidden: ['scenes'], favs: ['scene:abc', 'h:hk-demo/2/8'] });
+  const st2 = await (await fetch(base + '/api/state', { headers: { cookie } })).json(); assert.deepEqual(st2.layout, lj);
+  assert.equal((await post('/api/fav/act', { id: 'h:hk-demo/3/8', on: true })).status, 200); assert.equal((await post('/api/fav/act', { id: 'h:hk-demo/3/8', on: 'yes' })).status, 400); assert.equal((await post('/api/fav/act', { id: 'r:mock:1', on: true })).status, 400);
+  ok('start page: blocks order and hidden per person, favourites cleaned, favourite devices switch');
+}
 app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
 { // house engine (CASA_URL + HEAT_VIA): its plan drives the rooms and is edited through Home; proposals keep the house rule
   const http = await import('node:http'); const { spawn } = await import('node:child_process'); const posted = [];
