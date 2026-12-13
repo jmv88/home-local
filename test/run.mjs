@@ -1438,6 +1438,31 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   assert.equal(de('Text, den es nicht gibt'), 'Text, den es nicht gibt');
   ok('house engine pages: Romanian texts shown in German / English (exact, with numbers, rooms, bins, alerts)');
 }
+{ // nobody at home: per-device message / switch off and on again / always on (app/awaydev.js)
+  const A = require('../app/awaydev.js'); const S = {}; let T = 1e12, P = 'home'; const acts = [], pushes = [], notes = [];
+  const items = [{ id: 'd:1:a', name: 'TV', values: { on: true } }, { id: 'd:1:b', name: 'PC', values: { on: true } }, { id: 'd:1:c', name: 'Router', values: { on: true } }, { id: 'd:1:d', name: 'Lamp', values: { on: true } }];
+  const ad = A.create({ getS: (k, d) => k in S ? JSON.parse(JSON.stringify(S[k])) : d, setS: (k, v) => { S[k] = v; }, items: async () => items, now: () => T, presence: () => P, TK: (k, v) => k + (v && v.n ? ':' + v.n : ''), note: m => notes.push(m), push: (a, b) => pushes.push(b),
+    act: async (id, prop, v) => { acts.push(id + '=' + v); items.find(x => x.id === id).values.on = v; } });
+  assert.deepEqual(A.clean({ 'd:1:a': { mode: 'x' } }), {});
+  assert.deepEqual(A.clean({ 'bad id': { mode: 'off' }, 'd:1:a': { mode: 'off', min: 7, back: true } }), { 'd:1:a': { mode: 'off', min: 15, back: true } });
+  ad.save({ 'd:1:a': { mode: 'off', min: 15, back: true }, 'd:1:b': { mode: 'tell', min: 30 }, 'd:1:c': { mode: 'keep' } });
+  await ad.tick(); assert.equal(acts.length, 0);                                  // at home: nothing
+  P = 'away'; await ad.tick(); T += 10 * 60000; await ad.tick(); assert.equal(acts.length, 0);   // gone 10 min: not yet
+  T += 6 * 60000; await ad.tick(); assert.deepEqual(acts, ['d:1:a=false']); assert.deepEqual(notes, ['adOffN:TV']); assert.equal(pushes.length, 0);
+  T += 15 * 60000; await ad.tick(); await ad.tick(); assert.deepEqual(pushes, ['adTell:PC']); assert.equal(acts.length, 1);   // PC: one message, not switched
+  assert.equal(items[3].values.on, true);                                          // a device without a choice stays as it is
+  P = 'home'; await ad.tick(); assert.deepEqual(acts, ['d:1:a=false', 'd:1:a=true']); assert.equal(items[1].values.on, true);   // only what Home switched off comes back
+  P = 'away'; T += 60 * 60000; await ad.tick(); T += 16 * 60000; await ad.tick(); assert.equal(acts.length, 3);   // a new absence acts again
+  items[2].values.on = false; await ad.tick(); T += 60000; await ad.tick(); assert.equal(items[2].values.on, false);
+  T += 61000; await ad.tick(); assert.equal(items[2].values.on, true); assert.ok(pushes.includes('adKeepOn:Router'));   // always on: back on after 2 min
+  items[2].values.on = false; items[2].offline = true; T += 300000; await ad.tick(); await ad.tick(); assert.equal(items[2].values.on, false);   // unreachable: left alone
+  // the API: main user sets and clears one device's choice; nothing switched for anyone who has not chosen
+  const post = (u, b) => fetch(base + u, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(b) });
+  let r = await post('/api/awaydev', { id: 'd:9:x', mode: 'off', min: 30, back: true }); assert.equal(r.status, 200); assert.deepEqual((await r.json()).cfg['d:9:x'], { mode: 'off', min: 30, back: true });
+  assert.equal((await post('/api/awaydev', { id: '<x>', mode: 'off' })).status, 400);
+  r = await post('/api/awaydev', { id: 'd:9:x', mode: '' }); assert.deepEqual((await r.json()).cfg, {});
+  ok('nobody at home: per device message, switch off (on again when someone is back), always on; set in the device sheet');
+}
 app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
 { // house engine (CASA_URL + HEAT_VIA): its plan drives the rooms and is edited through Home; proposals keep the house rule
   const http = await import('node:http'); const { spawn } = await import('node:child_process'); const posted = [];

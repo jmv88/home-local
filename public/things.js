@@ -22,6 +22,8 @@ async function thingsView() {
   for (const x of TH.ext || []) {
     if (x.id === 'c:purifier') x.name = t('nmPurifier');
     else if (x.id === 'c:dishwasher') x.name = t('nmDish');
+    else if (x.id === 'c:guest') x.name = t('nmGuest');
+    else if ((x.kind === 'pc' || x.kind === 'tv') && window.casaName) x.name = casaName(x.name, lang);
     else { const m = /^(\S+) (licht|light)$/i.exec(x.name || ''); if (m && ORD[m[1].toLowerCase()]) x.name = t('nmLight', { n: ORD[m[1].toLowerCase()] }); }
   }
   const el = $('#thl'); if (!el) return;
@@ -119,6 +121,8 @@ const PROG = { Eco50: 'Eco 50°', Auto1: 'Auto 35-45°', Auto2: 'Auto 45-65°', 
 const progN = k => PROG[String(k).split('.').pop()] || String(k).split('.').pop();
 const mins = s => { const h = Math.floor(s / 3600), m = Math.round(s % 3600 / 60); return h ? `${h} h ${m} min` : `${m} min`; };
 function xLine(x) {
+  if (x.kind === 'pc' || x.kind === 'tv') return x.on ? t('xOn') : t('xOff');
+  if (x.kind === 'guest') return x.on ? t('xOn') + (x.clients ? ' · ' + t('xGuests', { n: x.clients }) : '') : t('xOff');
   if (x.kind === 'light') return !x.reachable ? t('xUnreach') : x.on ? t('xOn') + (x.level != null ? ' · ' + x.level + '%' : '') : t('xOff');
   if (x.kind === 'purifier') return (x.auto ? 'Auto · ' : '') + (x.on ? t('xOn') + ' · ' + t(x.fan === 'low' ? 'xLow' : 'xHigh') : t('xOff')) + (x.air ? ' · ' + t('xAir')[x.air] : '') + (x.filterDue ? ' · ' + t('xFilterDue') : '');
   if (x.kind === 'dishwasher') return !x.connected ? t('xNoConn') : (t('op_' + x.operation) || x.operation) + (['Run', 'DelayedStart'].includes(x.operation) && x.remaining != null ? ' · ' + t('xLeft', { t: mins(x.remaining) }) : '') + (x.door === 'Open' && x.operation !== 'Run' ? ' · ' + t('xDoorOpen') : '') + (x.salt ? ' · ' + t('xSaltS') : '') + (x.rinse ? ' · ' + t('xRinseS') : '');
@@ -126,9 +130,38 @@ function xLine(x) {
 }
 function extTile(x) {
   const on = x.kind === 'dishwasher' ? x.operation === 'Run' : x.on;
-  const ic = x.kind === 'light' ? I.bulb : x.kind === 'purifier' ? I.fan : I.dish;
+  const ic = x.kind === 'light' ? I.bulb : x.kind === 'purifier' ? I.fan : x.kind === 'pc' ? (/laptop|notebook|thinkpad|macbook/i.test(x.name) ? I.laptop : I.computer) || I.dish : x.kind === 'tv' ? I.tv || I.dish : x.kind === 'guest' ? I.wifi || I.dish : I.dish;
   return `<button class="acc xt ${on ? 'on' : ''} ${x.kind === 'light' && !x.reachable ? 'dim' : ''}" data-x="${esc(x.id)}"><span class="xi ${on ? 'on' : ''}">${ic}</span><span class="acc-t"><b>${esc(roomTr(x.name, lang))}</b><small>${esc(xLine(x))}</small></span></button>`;
 }
+// per device: what Home does when nobody is at home (app/awaydev.js); main users only, off until chosen
+async function adSection(c, x, can) {
+  if (!TH || !TH.admin || (me && me.publicDemo)) return;
+  const box = document.createElement('section'); box.className = 'adbox'; c.appendChild(box);
+  let cur; try { cur = ((await api('/api/awaydev')).cfg || {})[x.id] || null; } catch { return box.remove(); }
+  const draw = () => {
+    const mo = cur ? cur.mode : '', min = cur ? cur.min : 15;
+    box.innerHTML = `<h3>${t('adH')}</h3><label>${t('adWhat')}<select id="adm"><option value="">${t('adNone')}</option><option value="tell" ${mo === 'tell' ? 'selected' : ''}>${t('adTellO')}</option>${can.canOff ? `<option value="off" ${mo === 'off' ? 'selected' : ''}>${t('adOffO')}</option>` : ''}${can.canOn ? `<option value="keep" ${mo === 'keep' ? 'selected' : ''}>${t('adKeepO')}</option>` : ''}</select></label>
+      ${mo === 'tell' || mo === 'off' ? `<label>${t('adAfter')}<select id="admin">${[0, 5, 15, 30, 60, 120].map(n => `<option value="${n}" ${n === min ? 'selected' : ''}>${n ? t('adMin', { n }) : t('adNow')}</option>`).join('')}</select></label>` : ''}
+      ${mo === 'off' && can.canOn ? `<label class="sw"><input type="checkbox" id="adback" ${cur.back ? 'checked' : ''}><span><b>${t('adBack')}</b><small>${t('adBackP')}</small></span></label>` : ''}
+      <p class="muted small13">${t(mo ? 'adP_' + mo : 'adP')}</p>`;
+    const save = async () => {
+      const m = box.querySelector('#adm').value, n = box.querySelector('#admin'), bk = box.querySelector('#adback');
+      const next = m ? { mode: m, min: n ? Number(n.value) : (cur && cur.min) || 15, back: m === 'off' && (bk ? bk.checked : !!(cur && cur.back)) } : null;
+      try { await api('/api/awaydev', { id: x.id, ...(next || { mode: '' }) }); cur = next; draw(); } catch (e) { alert(e.message); }
+    };
+    box.querySelectorAll('select, input').forEach(e => e.onchange = save);
+  };
+  draw();
+}
+Object.assign(L.de, { nmGuest: 'Gäste-WLAN', xGuests: '{n} Geräte', xSleep: 'Schlafen', xSleepQ: 'Den Computer jetzt schlafen legen? Offene Arbeit bleibt erhalten.', xNoWake: 'Über WLAN verbunden: lässt sich nicht aus der Ferne aufwecken (mit Netzwerkkabel geht es).', xNoAgent: 'Zum Schlafenlegen braucht der Computer das kleine Home-Programm (Erweiterte Hauseinstellungen, beim Computer).', xGuestP: 'Gäste-WLAN der FRITZ!Box: an oder aus.',
+  adH: 'Wenn niemand zu Hause ist', adWhat: 'Was soll Home tun?', adNone: 'Nichts', adTellO: 'Nachricht, wenn es noch an ist', adOffO: 'Ausschalten', adKeepO: 'Immer an lassen', adAfter: 'Wann', adNow: 'sofort', adMin: 'nach {n} Min.', adBack: 'Wieder einschalten, wenn jemand heimkommt', adBackP: 'Nur wenn Home es selbst ausgeschaltet hat.',
+  adP: 'Home lässt das Gerät in Ruhe, wenn alle weg sind.', adP_tell: 'Du bekommst eine Nachricht, wenn das Gerät noch an ist und seit dieser Zeit niemand zu Hause ist. Home schaltet nichts.', adP_off: 'Ist das Gerät noch an, wenn seit dieser Zeit niemand zu Hause ist, schaltet Home es aus und schreibt es ins Protokoll.', adP_keep: 'Für Router, Kühlschrank oder Server an einer Steckdose: Home schaltet es nie aus. Geht es aus, schaltet Home es nach 2 Minuten wieder ein und schickt eine Nachricht.' });
+Object.assign(L.en, { nmGuest: 'Guest Wi-Fi', xGuests: '{n} devices', xSleep: 'Sleep', xSleepQ: 'Put the computer to sleep now? Open work stays as it is.', xNoWake: 'Connected over Wi-Fi: cannot be woken from afar (with a network cable it works).', xNoAgent: 'To put it to sleep the computer needs the small Home program (advanced house settings, at the computer).', xGuestP: 'Guest Wi-Fi of the FRITZ!Box: on or off.',
+  adH: 'When nobody is at home', adWhat: 'What should Home do?', adNone: 'Nothing', adTellO: 'Message if it is still on', adOffO: 'Switch off', adKeepO: 'Always keep on', adAfter: 'When', adNow: 'at once', adMin: 'after {n} min', adBack: 'Switch on again when someone comes home', adBackP: 'Only if Home switched it off itself.',
+  adP: 'Home leaves the device alone when everyone is out.', adP_tell: 'You get a message if the device is still on and nobody has been at home for this long. Home switches nothing.', adP_off: 'If the device is still on when nobody has been at home for this long, Home switches it off and notes it in the log.', adP_keep: 'For a router, fridge or server on a plug: Home never switches it off. If it goes off, Home switches it on again after 2 minutes and sends a message.' });
+Object.assign(L.ro, { nmGuest: 'Wi-Fi oaspeti', xGuests: '{n} aparate', xSleep: 'Somn', xSleepQ: 'Pui calculatorul in somn acum? Ce e deschis ramane.', xNoWake: 'Legat prin Wi-Fi: nu poate fi trezit de la distanta (cu cablu de retea merge).', xNoAgent: 'Ca sa-l pui in somn, calculatorul are nevoie de micul program Home (Setari avansate ale casei, la calculator).', xGuestP: 'Wi-Fi-ul de oaspeti al FRITZ!Box: pornit sau oprit.',
+  adH: 'Cand nu e nimeni acasa', adWhat: 'Ce sa faca Home?', adNone: 'Nimic', adTellO: 'Mesaj daca e inca pornit', adOffO: 'Opreste-l', adKeepO: 'Mereu pornit', adAfter: 'Cand', adNow: 'imediat', adMin: 'dupa {n} min', adBack: 'Porneste-l la loc cand vine cineva', adBackP: 'Doar daca l-a oprit Home.',
+  adP: 'Home nu se atinge de aparat cand pleaca toti.', adP_tell: 'Primesti un mesaj daca aparatul e inca pornit si nu e nimeni acasa de atata timp. Home nu opreste nimic.', adP_off: 'Daca aparatul e inca pornit cand nu e nimeni acasa de atata timp, Home il opreste si scrie asta in jurnal.', adP_keep: 'Pentru router, frigider sau server pe o priza: Home nu-l opreste niciodata. Daca se opreste, Home il porneste la loc dupa 2 minute si iti trimite un mesaj.' });
 async function xAct(id, body, done) { try { await api('/api/things/act', { id, ...body }); if (done) done(); } catch (e) { alert(e.message); } }
 function xSheet(x) {
   if (!x) return;
@@ -138,6 +171,7 @@ function xSheet(x) {
       ${x.dim ? `<label>${t('xLevel')} <output>${x.level ?? 100}%</output><input type="range" min="1" max="100" value="${x.level ?? 100}" id="xlv"></label>` : ''}`);
     c.querySelectorAll('[data-o]').forEach(b => b.onclick = () => xAct(x.id, { on: b.dataset.o === '1' }, after));
     const r = c.querySelector('#xlv'); if (r) { r.oninput = () => { c.querySelector('output').textContent = r.value + '%'; }; r.onchange = () => xAct(x.id, { level: Number(r.value) }, after); }
+    adSection(c, x, { canOn: true, canOff: true });
     return;
   }
   if (x.kind === 'purifier') {
@@ -152,6 +186,16 @@ function xSheet(x) {
     c.querySelectorAll('[data-pa]').forEach(b => b.onclick = () => xAct(x.id, { auto: true }, after));
     c.querySelectorAll('[data-sa]').forEach(b => b.onclick = () => xAct(x.id, { startAt: Number(b.dataset.sa) }, after));
     const xe = c.querySelector('#xearly'); if (xe) xe.onchange = () => xAct(x.id, { early: xe.checked }, after);
+    adSection(c, x, { canOn: true, canOff: true });
+    return;
+  }
+  if (x.kind === 'pc' || x.kind === 'tv' || x.kind === 'guest') {   // from the house engine: wake / sleep, TV on / off, guest Wi-Fi
+    const pc = x.kind === 'pc';
+    const c = openSheet(`<h2>${esc(x.name)}</h2><p class="muted">${esc(xLine(x))}</p>
+      <div class="row2"><button class="btn ${x.on ? 'primary' : ''}" data-o="1" ${x.canOn ? '' : 'disabled'}>${t(pc ? 'vWake' : 'xOn')}</button><button class="btn ${!x.on ? 'primary' : ''}" data-o="0" ${x.canOff ? '' : 'disabled'}>${t(pc ? 'xSleep' : 'xOff')}</button></div>
+      ${pc && !x.canOn ? `<p class="muted small13">${t('xNoWake')}</p>` : ''}${pc && !x.canOff ? `<p class="muted small13">${t('xNoAgent')}</p>` : ''}${x.kind === 'guest' ? `<p class="muted small13">${t('xGuestP')}</p>` : ''}`);
+    c.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { if (pc && b.dataset.o === '0' && !confirm(t('xSleepQ'))) return; xAct(x.id, { on: b.dataset.o === '1' }, after); });
+    adSection(c, x, { canOn: !!x.canOn, canOff: !!x.canOff });
     return;
   }
   if (x.kind === 'dishwasher') {
@@ -279,6 +323,7 @@ function hkSheet(x) {
     <p class="muted small13" id="chi"></p><button class="btn" id="chgo">${t('chPlan')}</button><p class="muted small13">${t('chP')}</p>`;
   const c = openSheet(`<h2>${esc(x.tn && L.de[x.tn] ? t(x.tn) : roomTr(x.name, lang))}</h2><p class="muted">${esc(hkLine(x))}</p>${body}`);
   if (plug) plugLater(c, x);
+  if (w('on') && x.kind !== 'room') adSection(c, x, { canOn: true, canOff: true });
   c.querySelectorAll('.ink span').forEach(e => { e.style.background = e.dataset.c; e.style.width = e.dataset.w + '%'; });   // CSSOM: allowed by the page's CSP, style attributes are not
   c.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { if (b.dataset.q && !confirm(t(b.dataset.q))) return; const [p, val] = b.dataset.v.split(':'); hkSet(x, p, p === 'on' ? val === '1' : Number(val), re); });
   c.querySelectorAll('[data-r]').forEach(r => { r.oninput = () => { r.previousElementSibling.textContent = r.value + '%'; }; r.onchange = () => hkSet(x, r.dataset.r, Number(r.value), re); });

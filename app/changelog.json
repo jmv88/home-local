@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.89.0",
+  "date": "2026-12-13",
+  "de": [
+   "Computer, Fernseher und Gäste-WLAN des Hauses unter Geräte: aufwecken, schlafen legen, an und aus",
+   "Neu in jedem schaltbaren Gerät: Wenn niemand zu Hause ist (Nachricht, nach X Minuten ausschalten, beim Heimkommen wieder einschalten, oder immer an lassen). Aus, bis du es wählst"
+  ],
+  "en": [
+   "The house's computers, TVs and guest Wi-Fi under Devices: wake, sleep, on and off",
+   "New in every switchable device: when nobody is at home (message, switch off after X minutes, on again when someone comes home, or always keep on). Off until you choose it"
+  ],
+  "ro": [
+   "Calculatoarele, televizoarele si Wi-Fi-ul de oaspeti ale casei la Aparate: trezire, somn, pornit si oprit",
+   "Nou la fiecare aparat comandabil: cand nu e nimeni acasa (mesaj, oprit dupa X minute, pornit la loc cand vine cineva, sau mereu pornit). Oprit pana il alegi tu"
+  ]
+ },
+ {
   "v": "0.88.2",
   "date": "2026-12-13",
   "de": [
