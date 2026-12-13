@@ -909,7 +909,7 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
     for (const u of ['http://127.0.0.1:3093/', 'http://localhost/', 'http://fritz.box/', 'http://[::1]/', 'http://192.168.178.1/', 'http://x.local/']) await assert.rejects(ng.assertPublic(u), /address/, u);
     await ng.assertPublic('https://93.184.215.14/');
     const { req } = require('../app/things/http.js'); await assert.rejects(req('http://127.0.0.1:1/'), /address/);
-    const th = require('../app/things/index.js'); assert.deepEqual(th.kinds().map(k => k.kind).sort(), ['camera', 'shellycloud']);
+    const th = require('../app/things/index.js'); assert.deepEqual(th.kinds().map(k => k.kind).sort(), ['camera', 'http', 'pvfc', 'shellycloud']);
   } finally { delete process.env.HOSTED; }
   ok('hosted: private, loopback and home-network addresses refused, only internet device kinds offered');
 }
@@ -1160,6 +1160,39 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   const g = await (await fetch(base + '/api/ext/hmip', { headers: { cookie } })).json(); assert.equal(g.on, false);
   assert.equal((await fetch(base + '/api/ext/hmip', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ url: 'ftp://x' }) })).status, 400);
   ok('Homematic IP via CCU (rooms, plugs via receiver channel, contacts, session renew) and Bosch Smart Home (pairing, client certificate, pinned controller certificate)');
+}
+{ // printer (IPP), network device + Wake-on-LAN, solar forecast, JSON value, HTTP action in rules
+  const http = await import('node:http'); const M2 = require('../app/things/more2.js'); const MK = require('../app/things/index.js').KINDS;
+  const ipp = http.createServer((q, r) => { const ch = []; q.on('data', x => ch.push(x)); q.on('end', () => {
+    const b = Buffer.concat(ch); assert.equal(b.readUInt16BE(2), 0x0b); if (q.url !== '/ipp/print') { r.statusCode = 404; return r.end(); }
+    const out = [Buffer.from([2, 0, 0, 0, 0, 0, 0, 1, 0x04])]; const at = (tag, name, v) => { const n = Buffer.from(name); const vb = typeof v === 'number' ? (() => { const x = Buffer.alloc(4); x.writeInt32BE(v); return x; })() : Buffer.from(v); const h = Buffer.alloc(5 + n.length); h[0] = tag; h.writeUInt16BE(n.length, 1); n.copy(h, 3); h.writeUInt16BE(vb.length, 3 + n.length); out.push(h, vb); };
+    at(0x23, 'printer-state', 3); at(0x44, 'printer-state-reasons', 'marker-supply-low-warning'); at(0x41, 'marker-names', 'Black'); at(0x41, '', 'Cyan'); at(0x21, 'marker-levels', 55); at(0x21, '', 8); at(0x41, 'marker-colors', '#000000'); at(0x41, '', '#00FFFF');
+    at(0x41, 'printer-make-and-model', 'HP OfficeJet Pro 9010'); at(0x21, 'printer-impressions-completed', 1234); out.push(Buffer.from([3])); r.setHeader('Content-Type', 'application/ipp'); r.end(Buffer.concat(out)); }); }).listen(0, '127.0.0.1');
+  await new Promise(r => ipp.once('listening', r));
+  const pr = await MK.printer.items({ host: '127.0.0.1:' + ipp.address().port }); ipp.close();
+  assert.equal(pr[0].name, 'HP OfficeJet Pro 9010'); assert.deepEqual({ ...pr[0].values, markers: pr[0].values.markers.length }, { state: 'idle', ink: 8, pages: 1234, low: true, markers: 2, reasons: ['marker-supply-low-warning'] });
+  // network device: localhost answers (refused = on), TEST-NET does not; Wake-on-LAN only with a MAC and only "on"
+  assert.equal((await MK.netdev.items({ host: '127.0.0.1', mac: '' }))[0].values.on, true); const nd = await MK.netdev.items({ host: '192.0.2.1', mac: 'AA:BB:CC:DD:EE:FF' }); assert.deepEqual([nd[0].values.on, nd[0].writable], [false, ['on']]);
+  await MK.netdev.act({ host: '127.0.0.1', mac: 'AA-BB-CC-DD-EE-FF', bcast: '127.0.0.1' }, 'dev', 'on', true); await assert.rejects(MK.netdev.act({ mac: 'AA-BB-CC-DD-EE-FF', bcast: '127.0.0.1' }, 'dev', 'on', false), /wol off/); await assert.rejects(MK.netdev.act({ mac: '12', bcast: '127.0.0.1' }, 'dev', 'on', true));
+  // solar forecast (answers like api.forecast.solar) at the house location
+  const d0 = new Date(), iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; const d1 = new Date(d0.getTime() + 86400000);
+  let fcCalls = 0; const fc = http.createServer((q, r) => { fcCalls++; assert.ok(/^\/estimate\/50\.1100\/8\.6800\/35\/-20\/9\.8$/.test(q.url), q.url); r.end(JSON.stringify({ result: { watts: { [iso(d0) + ' 00:00:00']: 1000, [iso(d0) + ' 23:59:59']: 1000 }, watt_hours_day: { [iso(d0)]: 23456, [iso(d1)]: 8100 } } })); }).listen(0, '127.0.0.1');
+  await new Promise(r => fc.once('listening', r)); process.env.FORECAST_SOLAR_URL = 'http://127.0.0.1:' + fc.address().port;
+  await assert.rejects(MK.pvfc.items({ kwp: '9,8', tilt: '35', az: '-20' }), /no location/); M2.setLoc(() => ({ lat: 50.11, lon: 8.68 }));
+  const f1 = await MK.pvfc.items({ kwp: '9,8', tilt: '35', az: '-20' }); const f2 = await MK.pvfc.items({ kwp: '9,8', tilt: '35', az: '-20' }); fc.close(); delete process.env.FORECAST_SOLAR_URL;
+  assert.deepEqual(f1[0].values, { today: 23.5, tomorrow: 8.1, now: 1000 }); assert.deepEqual(f2[0].values, f1[0].values); assert.equal(fcCalls, 1, 'one call an hour');
+  await assert.rejects(MK.pvfc.items({ kwp: '0', tilt: '35', az: '0' }), /field:kwp/); M2.setLoc(() => null);
+  // JSON value with a path
+  const js = http.createServer((q, r) => r.end(JSON.stringify({ sensors: [{ temp: '21.37' }], door: true, txt: 'x' }))).listen(0, '127.0.0.1'); await new Promise(r => js.once('listening', r)); const ju = 'http://127.0.0.1:' + js.address().port;
+  assert.deepEqual((await MK.http.items({ url: ju, path: 'sensors.0.temp', suffix: '°C' }))[0].values, { value: 21.37, unit: '°C' }); assert.equal((await MK.http.items({ url: ju, path: 'door' }))[0].kind, 'flag'); await assert.rejects(MK.http.items({ url: ju, path: 'txt' }), /no value/);
+  js.close();
+  // HTTP action in a rule: cleaned, called, failure reported in the trace
+  const A = require('../app/automate.js'); const SS = {}; const hc = [];
+  const a = A.create({ getS: (k, d) => k in SS ? JSON.parse(SS[k]) : d, setS: (k, v) => { SS[k] = JSON.stringify(v); }, items: async () => [], act: async () => {}, roomSet: async () => {}, push: async () => {}, note: () => {}, TK: k => k, presence: () => 'home', sun: () => null, price: () => 'mid', now: () => new Date(2027, 0, 11, 12, 0),
+    http: async x => { hc.push([x.method, x.url, x.body]); if (/fail/.test(x.url)) throw new Error('HTTP 500'); } });
+  const c = a.save({ rules: [{ name: 'Hook', when: { type: 'time', at: '07:00', days: [0, 1, 2, 3, 4, 5, 6] }, if: [], do: [{ type: 'http', method: 'POST', url: 'http://192.168.178.9/hook', body: '{"a":1}' }, { type: 'http', url: 'ftp://x' }, { type: 'http', method: 'GET', url: 'http://h/fail' }] }] });
+  assert.equal(c.rules[0].do.length, 2); await a.runRule(c.rules[0].id, 'u'); assert.deepEqual(hc, [['POST', 'http://192.168.178.9/hook', '{"a":1}'], ['GET', 'http://h/fail', '']]);
+  ok('printer over IPP, network device + Wake-on-LAN, solar forecast (cached an hour), JSON value, HTTP action in rules');
 }
 app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
 { // house engine (CASA_URL + HEAT_VIA): its plan drives the rooms and is edited through Home; proposals keep the house rule

@@ -235,6 +235,7 @@ async function roomSet(id, temp, who) {
   await manualSet(aid, t, who);
 }
 const autos = require('./automate').create({ getS: (...a) => getS(...a), setS: (...a) => setS(...a), items: () => autoItems(),
+  http: async a => { const r = await require('./things/http').req(a.url, { method: a.method, body: a.method === 'POST' && a.body ? a.body : undefined, headers: a.method === 'POST' && a.body ? { 'Content-Type': /^\s*[[{]/.test(a.body) ? 'application/json' : 'text/plain' } : {}, timeout: 8000 }); if (r.status >= 400) throw new Error('HTTP ' + r.status); },
   act: async (id, prop, v) => { if (id.startsWith('c:')) { if (!CASA_URL) throw new Error('thing'); await casaAct(id, prop, v); itemsCache.casaAt = 0; return; } await thingAct(id, prop, v); itemsCache.at = 0; }, roomSet: (...a) => roomSet(...a),
   push: (title, text) => notify('auto', title, text, 'auto' + title), note: msg => note(null, msg), TK: (...a) => TK(...a),
   presence: () => { const p = presState(); if (HEAT_VIA && CASA_URL && houseOn() && house.presence) return house.presence.mode === 'away' ? 'away' : 'home'; if (getS('away', null) && (!getS('away').until || Date.now() < getS('away').until)) return 'away'; return p ? (p.state === 'home' ? 'home' : 'away') : null; },
@@ -309,7 +310,7 @@ async function deviceItems() {
   let out = [];
   if (hkMock && hkMock.things) out = hkMock.things().map(x => ({ ...x, id: 'h:' + x.key }));
   else if (DRV.homekit) { try { out = (await DRV.homekit.things()).things.map(x => ({ ...x, id: 'h:' + x.key })); } catch {} }
-  for (const r of db.prepare('SELECT * FROM things').all()) { const K = things.KINDS[r.kind]; if (!K || !K.multi) continue; try { out = out.concat((await K.items(JSON.parse(r.cfg || '{}'))).map(x => ({ ...x, id: `d:${r.id}:${x.key}` }))); } catch {} }
+  for (const r of db.prepare('SELECT * FROM things').all()) { const K = things.KINDS[r.kind]; if (!K || !K.multi) continue; try { out = out.concat((await K.items(JSON.parse(r.cfg || '{}'))).map(x => ({ ...x, id: `d:${r.id}:${x.key}`, ...(K.single && r.name ? { name: r.name } : {}) }))); } catch {} }
   if (DRV.fritz && DRV.fritz.things) { try { out = out.concat((await DRV.fritz.things()).map(x => ({ ...x, id: 'f:' + x.key }))); } catch {} }
   for (const n of Object.keys(EXT)) if (DRV[n]) { try { out = out.concat((await DRV[n].things()).map(x => ({ ...x, id: EXT[n].pfx + ':' + x.key }))); } catch {} }
   if (DRV.zigbee && DRV.zigbee.things) { try { out = out.concat((await DRV.zigbee.things()).map(x => ({ ...x, id: 'z:' + x.key }))); } catch {} }
@@ -1176,7 +1177,7 @@ async function api(req, res, url) {
     if (CASA_URL) { try { const r = await fetch(CASA_URL + '/things', { signal: AbortSignal.timeout(5000) }); if (r.ok) casa = (await r.json()).things.map(x => ({ ...x, id: 'c:' + x.id, ext: true })); } catch (e) { console.error('casa', e.message); } }
     // Shelly, Hue, Tasmota, WLED: asked live (local network, a few ms), shown like HomeKit accessories
     const loc = (await Promise.all(rows.filter(r => things.KINDS[r.kind] && things.KINDS[r.kind].multi).map(async r => {
-      try { return (await Promise.race([things.KINDS[r.kind].items(JSON.parse(r.cfg || '{}')), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 7000))])).map(x => ({ ...x, id: `d:${r.id}:${x.key}`, room: r.room })); }
+      try { return (await Promise.race([things.KINDS[r.kind].items(JSON.parse(r.cfg || '{}')), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 7000))])).map(x => ({ ...x, id: `d:${r.id}:${x.key}`, room: r.room, ...(things.KINDS[r.kind].single && r.name ? { name: r.name } : {}) })); }
       catch (e) { return admin ? [{ id: `d:${r.id}:`, key: '', kind: 'error', name: r.name, error: e.message }] : []; }
     }))).flat();
     hk = hk.concat(loc);
@@ -2427,6 +2428,7 @@ function autoBackup() {
 async function loop() { try { autoBackup(); autoUpdate(); } catch {} meterWx().catch(() => {}); tankTick().catch(e => console.error('tank', e.message)); thingAtTick().catch(e => console.error('thingAt', e.message)); erules.tick().catch(e => console.error('erules', e.message)); try { haTick(); } catch (e) { console.error('ha', e.message); } dynTick().catch(() => {}); calTick().catch(e => console.error('cal', e)); icsTick().catch(() => {}); priceTick().catch(() => {}); latestTick().catch(() => {}); await poll(); sample(); alertsTick().catch(e => console.error('alerts', e)); await wxTick(); await presTick().catch(e => console.error('presence', e)); await scheduleTick().catch(e => console.error('tick', e)); }
 { const fz = getS('fritz', null); if (fz && fz.url && HK_URL !== 'mock') DRV.fritz = fritzDrv.create(fz); }   // FRITZ!Box set up in the app
 extStart();
+require('./things/more2').setLoc(() => getS('location', null));   // solar forecast at the house location
 // self-check with repairs (app/doctor.js): stateless HTTP drivers are created again, the rest keeps its connection
 const doctor = doctorLib.create({ db, DRV, live, things, netlist, getS, setS, note, VERSION, dataDir: DATA,
   poll, thingsTick, reloadDrivers: () => {

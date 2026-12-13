@@ -69,6 +69,10 @@ function cleanDo(a) {
     case 'push': { const text = str(a.text, 200); return text ? { type: 'push', text } : null; }
     case 'scene': return typeof a.sid === 'string' && /^[a-z0-9]{1,12}$/.test(a.sid) ? { type: 'scene', sid: a.sid } : null;
     case 'wait': { const m = num(a.min, 1, 720); return m == null ? null : { type: 'wait', min: Math.round(m) }; }
+    case 'http': {   // call another system: GET or POST to an address (like Home Assistant's rest_command)
+      const url = str(a.url, 300); let u; try { u = new URL(url); } catch { return null; } if (!/^https?:$/.test(u.protocol)) return null;
+      const method = a.method === 'POST' ? 'POST' : 'GET'; return { type: 'http', method, url, body: method === 'POST' ? str(a.body, 1000) : '' };
+    }
     default: return null;
   }
 }
@@ -146,6 +150,7 @@ function create(ctx) {
         if (a.type === 'device') await ctx.act(a.id, a.prop, a.v);
         else if (a.type === 'room') await ctx.roomSet(a.id, a.temp, who);
         else if (a.type === 'push') await ctx.push(who, a.text);
+        else if (a.type === 'http') { if (!ctx.http) throw new Error('http'); await ctx.http(a); }
         else if (a.type === 'scene') { if (depth > 2) throw new Error('depth'); const s = cfg().scenes.find(x => x.id === a.sid); if (!s) throw new Error('scene'); await doActs(s.do, who, depth + 1); }
         out.push({ type: a.type, id: a.id || a.sid || null, ok: true });
       } catch (e) { out.push({ type: a.type, id: a.id || a.sid || null, ok: false, err: String(e.message || e).slice(0, 80) }); }

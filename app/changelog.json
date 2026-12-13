@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.83.0",
+  "date": "2026-12-13",
+  "de": [
+   "Neue Geräte: Drucker (Tinte, Toner, Seiten über IPP), Computer im Netz (an/aus, Einschalten mit Wake-on-LAN), Solarprognose für heute und morgen (forecast.solar, ohne Konto), Wert von einer beliebigen JSON-Adresse",
+   "Regeln: neue Aktion „Adresse aufrufen (HTTP)“ für andere Systeme und eigene Skripte"
+  ],
+  "en": [
+   "New devices: printer (ink, toner, pages via IPP), computer in the network (on/off, switch on with Wake-on-LAN), solar forecast for today and tomorrow (forecast.solar, no account), value from any JSON address",
+   "Rules: new action \"Call an address (HTTP)\" for other systems and own scripts"
+  ],
+  "ro": [
+   "Aparate noi: imprimanta (cerneala, toner, pagini prin IPP), calculator in retea (pornit/oprit, pornire cu Wake-on-LAN), prognoza solara pentru azi si maine (forecast.solar, fara cont), valoare de la orice adresa JSON",
+   "Reguli: actiune noua „Apeleaza o adresa (HTTP)” pentru alte sisteme si scripturi proprii"
+  ]
+ },
+ {
   "v": "0.82.0",
   "date": "2026-12-13",
   "de": [

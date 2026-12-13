@@ -9,7 +9,7 @@ Object.assign(L.de, {
   auNoRules: 'Noch keine Regeln. Fang mit einer Vorlage an.', auNoScenes: 'Noch keine Szenen.', auTpl: 'Vorlagen', auEmpty: 'Leere Regel',
   auW: { time: 'Uhrzeit', sun: 'Sonnenauf- oder -untergang', value: 'Ein Gerät oder Raum meldet', presence: 'Anwesenheit ändert sich', price: 'Strompreis' },
   auC: { time: 'Uhrzeit zwischen', days: 'an diesen Tagen', presence: 'Anwesenheit', sun: 'Tag oder Nacht', value: 'Ein Gerät oder Raum' },
-  auD: { device: 'Gerät schalten', room: 'Raumtemperatur', push: 'Mitteilung senden', scene: 'Szene starten', wait: 'Warten' },
+  auD: { device: 'Gerät schalten', room: 'Raumtemperatur', push: 'Mitteilung senden', scene: 'Szene starten', wait: 'Warten', http: 'Adresse aufrufen (HTTP)' }, auUrl: 'Adresse', auBody: 'Inhalt (bei POST, freiwillig)', auHttpP: 'Ruft eine Adresse auf, z. B. ein anderes System oder eigenes Skript im Heimnetz.',
   auAt: 'um', auEv: { rise: 'Sonnenaufgang', set: 'Sonnenuntergang' }, auOff: 'Minuten davor (-) oder danach (+)', auFor: 'mindestens Minuten lang (0 = sofort)',
   auHome: 'jemand zu Hause', auAway: 'niemand zu Hause', auCheap: 'günstige Stunde beginnt', auDear: 'teure Stunde beginnt', auDay: 'Tag', auNight: 'Nacht', auFrom: 'von', auTo: 'bis',
   auOn: 'ein', auOffSw: 'aus', auBright: 'Helligkeit %', auTemp: 'Temperatur °', auText: 'Text', auMin: 'Minuten', auYes: 'ja', auNo: 'nein', auSnap: 'Aktuellen Zustand übernehmen',
@@ -18,7 +18,7 @@ Object.assign(L.de, {
   auS: {
     time: 'Um {at}{d}', sun: '{o}{e}{d}', value: 'Wenn {n}: {p} {op} {v}{f}', presence: 'Wenn {s}', price: 'Wenn eine {l}',
     cTime: 'zwischen {a} und {b}', cDays: 'am {d}', cPres: '{s}', cSun: 'am {x}', cValue: '{n}: {p} {op} {v}',
-    dDevice: '{n} {v}', dBright: '{n} auf {v} %', dRoom: '{n} auf {v}°', dPush: 'Mitteilung „{v}“', dScene: 'Szene „{v}“', dWait: '{v} Min. warten',
+    dDevice: '{n} {v}', dBright: '{n} auf {v} %', dRoom: '{n} auf {v}°', dPush: 'Mitteilung „{v}“', dScene: 'Szene „{v}“', dWait: '{v} Min. warten', dHttp: '{m} {v} aufrufen',
     min: ' (seit {m} Min.)', before: '{m} Min. vor ', after: '{m} Min. nach ', wd: 'werktags', we: 'am Wochenende', every: '',
   },
   auLast: 'Zuletzt: {x}', auNever: 'Noch nie ausgelöst', auWhy: 'Warum? (letzte Läufe)',
@@ -40,7 +40,7 @@ Object.assign(L.en, {
   auNoRules: 'No rules yet. Start with an example.', auNoScenes: 'No scenes yet.', auTpl: 'Examples', auEmpty: 'Empty rule',
   auW: { time: 'Time of day', sun: 'Sunrise or sunset', value: 'A device or room reports', presence: 'Presence changes', price: 'Power price' },
   auC: { time: 'Time between', days: 'on these days', presence: 'Presence', sun: 'Day or night', value: 'A device or room' },
-  auD: { device: 'Switch a device', room: 'Room temperature', push: 'Send a message', scene: 'Start a scene', wait: 'Wait' },
+  auD: { device: 'Switch a device', room: 'Room temperature', push: 'Send a message', scene: 'Start a scene', wait: 'Wait', http: 'Call an address (HTTP)' }, auUrl: 'Address', auBody: 'Body (for POST, optional)', auHttpP: 'Calls an address, e.g. another system or your own script in the home network.',
   auAt: 'at', auEv: { rise: 'Sunrise', set: 'Sunset' }, auOff: 'Minutes before (-) or after (+)', auFor: 'for at least minutes (0 = at once)',
   auHome: 'someone at home', auAway: 'nobody at home', auCheap: 'cheap hour starts', auDear: 'expensive hour starts', auDay: 'Day', auNight: 'Night', auFrom: 'from', auTo: 'to',
   auOn: 'on', auOffSw: 'off', auBright: 'Brightness %', auTemp: 'Temperature °', auText: 'Text', auMin: 'Minutes', auYes: 'yes', auNo: 'no', auSnap: 'Take the current state',
@@ -49,7 +49,7 @@ Object.assign(L.en, {
   auS: {
     time: 'At {at}{d}', sun: '{o}{e}{d}', value: 'When {n}: {p} {op} {v}{f}', presence: 'When {s}', price: 'When a {l}',
     cTime: 'between {a} and {b}', cDays: 'on {d}', cPres: '{s}', cSun: 'by {x}', cValue: '{n}: {p} {op} {v}',
-    dDevice: '{n} {v}', dBright: '{n} to {v} %', dRoom: '{n} to {v}°', dPush: 'message "{v}"', dScene: 'scene "{v}"', dWait: 'wait {v} min',
+    dDevice: '{n} {v}', dBright: '{n} to {v} %', dRoom: '{n} to {v}°', dPush: 'message "{v}"', dScene: 'scene "{v}"', dWait: 'wait {v} min', dHttp: 'call {m} {v}',
     min: ' (for {m} min)', before: '{m} min before ', after: '{m} min after ', wd: 'on workdays', we: 'at the weekend', every: '',
   },
   auLast: 'Last: {x}', auNever: 'Not triggered yet', auWhy: 'Why? (last runs)',
@@ -71,7 +71,7 @@ Object.assign(L.ro, {
   auNoRules: 'Inca nu ai reguli. Incepe cu un exemplu.', auNoScenes: 'Inca nu ai scene.', auTpl: 'Exemple', auEmpty: 'Regula goala',
   auW: { time: 'Ora', sun: 'Rasarit sau apus', value: 'Un aparat sau o camera arata', presence: 'Se schimba cine e acasa', price: 'Pretul curentului' },
   auC: { time: 'Ora intre', days: 'in zilele', presence: 'Cine e acasa', sun: 'Zi sau noapte', value: 'Un aparat sau o camera' },
-  auD: { device: 'Porneste/opreste un aparat', room: 'Temperatura camerei', push: 'Trimite un mesaj', scene: 'Porneste o scena', wait: 'Asteapta' },
+  auD: { device: 'Porneste/opreste un aparat', room: 'Temperatura camerei', push: 'Trimite un mesaj', scene: 'Porneste o scena', wait: 'Asteapta', http: 'Apeleaza o adresa (HTTP)' }, auUrl: 'Adresa', auBody: 'Continut (la POST, optional)', auHttpP: 'Apeleaza o adresa, de ex. alt sistem sau un script propriu din reteaua de acasa.',
   auAt: 'la', auEv: { rise: 'Rasarit', set: 'Apus' }, auOff: 'Minute inainte (-) sau dupa (+)', auFor: 'cel putin minute (0 = imediat)',
   auHome: 'cineva acasa', auAway: 'nimeni acasa', auCheap: 'incepe o ora ieftina', auDear: 'incepe o ora scumpa', auDay: 'Zi', auNight: 'Noapte', auFrom: 'de la', auTo: 'pana la',
   auOn: 'pornit', auOffSw: 'oprit', auBright: 'Luminozitate %', auTemp: 'Temperatura °', auText: 'Text', auMin: 'Minute', auYes: 'da', auNo: 'nu', auSnap: 'Ia starea de acum',
@@ -80,7 +80,7 @@ Object.assign(L.ro, {
   auS: {
     time: 'La {at}{d}', sun: '{o}{e}{d}', value: 'Cand {n}: {p} {op} {v}{f}', presence: 'Cand {s}', price: 'Cand {l}',
     cTime: 'intre {a} si {b}', cDays: 'in {d}', cPres: '{s}', cSun: 'ziua/noaptea: {x}', cValue: '{n}: {p} {op} {v}',
-    dDevice: '{n} {v}', dBright: '{n} la {v} %', dRoom: '{n} la {v}°', dPush: 'mesaj „{v}”', dScene: 'scena „{v}”', dWait: 'asteapta {v} min',
+    dDevice: '{n} {v}', dBright: '{n} la {v} %', dRoom: '{n} la {v}°', dPush: 'mesaj „{v}”', dScene: 'scena „{v}”', dWait: 'asteapta {v} min', dHttp: 'apeleaza {m} {v}',
     min: ' (de {m} min)', before: 'cu {m} min inainte de ', after: 'la {m} min dupa ', wd: 'in zilele lucratoare', we: 'in weekend', every: '',
   },
   auLast: 'Ultima data: {x}', auNever: 'Nu s-a declansat inca', auWhy: 'De ce? (ultimele rulari)',
@@ -131,6 +131,7 @@ function auDoTxt(a) {
   if (a.type === 'push') return auFill(S2.dPush, { v: esc(a.text) });
   if (a.type === 'scene') { const s = (AU.scenes || []).find(x => x.id === a.sid); return auFill(S2.dScene, { v: esc(s ? s.name : '?') }); }
   if (a.type === 'wait') return auFill(S2.dWait, { v: a.min });
+  if (a.type === 'http') return auFill(S2.dHttp, { m: a.method, v: esc(a.url.length > 48 ? a.url.slice(0, 45) + '...' : a.url) });
   return '';
 }
 const auSentence = r => `${auWhenTxt(r.when)}${r.if.length ? ', ' + t('auIf') + ' ' + r.if.map(auIfTxt).join(', ') : ''}: ${r.do.map(auDoTxt).join(', ')}`;
@@ -234,8 +235,9 @@ function ruleEditor(r, back) {
       : a.type === 'room' ? `<div class="row2"><div class="aufld">${auSel('d' + i + 'id', rooms, a.id)}</div><label>${t('auTemp')}<input type="number" min="5" max="25" step="0.5" name="d${i}t" value="${a.temp ?? 21}"></label></div><p class="muted"><small>${t('auRoomNote')}</small></p>`
       : a.type === 'push' ? `<label>${t('auText')}<input name="d${i}text" maxlength="200" value="${esc(a.text || '')}"></label>`
       : a.type === 'scene' ? auSel('d' + i + 'sid', AU.scenes.map(s => [s.id, s.name]), a.sid)
+      : a.type === 'http' ? `<p class="muted"><small>${t('auHttpP')}</small></p><div class="row2"><div class="aufld">${auSel('d' + i + 'm', [['GET', 'GET'], ['POST', 'POST']], a.method || 'GET', 'aure')}</div><div></div></div><label>${t('auUrl')}<input name="d${i}url" type="url" inputmode="url" maxlength="300" placeholder="http://" value="${esc(a.url || '')}"></label>${a.method === 'POST' ? `<label>${t('auBody')}<input name="d${i}body" maxlength="1000" value="${esc(a.body || '')}"></label>` : ''}`
       : `<label>${t('auMin')}<input type="number" min="1" max="720" name="d${i}min" value="${a.min || 10}"></label>`}</div>`).join('');
-    const doTypes = ['device', 'room', 'push', 'scene', 'wait'].filter(k => (k !== 'device' || devs.length) && (k !== 'room' || rooms.length) && (k !== 'scene' || AU.scenes.length));
+    const doTypes = ['device', 'room', 'push', 'scene', 'wait', 'http'].filter(k => (k !== 'device' || devs.length) && (k !== 'room' || rooms.length) && (k !== 'scene' || AU.scenes.length));
     const runs = (AU.runs[r.id] || []);
     f.innerHTML = `<h2>${esc(r.name || t('auNewRule'))}</h2>
       <label>${t('auName')}<input name="name" maxlength="60" value="${esc(r.name)}" required></label>
@@ -248,7 +250,7 @@ function ruleEditor(r, back) {
       ${runs.length ? `<details><summary>${t('auWhy')}</summary><ul class="auruns">${runs.map(x => `<li>${auRunTxt(x, r)}</li>`).join('')}</ul></details>` : ''}`;
     f.querySelectorAll('.aure').forEach(s => s.onchange = () => { read(); if (s.name === 'wtype') r.when = s.value === 'time' ? { type: 'time', at: '07:00', days: [0, 1, 2, 3, 4, 5, 6] } : s.value === 'sun' ? { type: 'sun', ev: 'set', off: 0, days: [0, 1, 2, 3, 4, 5, 6] } : s.value === 'value' ? { type: 'value', op: '<' } : s.value === 'presence' ? { type: 'presence', state: 'away' } : { type: 'price', level: 'cheap' };
       if (s.name === 'ifadd' && s.value) r.if.push(s.value === 'time' ? { type: 'time', from: '06:00', to: '22:00' } : s.value === 'days' ? { type: 'days', days: [1, 2, 3, 4, 5] } : s.value === 'presence' ? { type: 'presence', state: 'home' } : s.value === 'sun' ? { type: 'sun', is: 'night' } : { type: 'value', op: '<' });
-      if (s.name === 'doadd' && s.value) r.do.push(s.value === 'device' ? { type: 'device', id: devs[0][0], prop: 'on', v: true } : s.value === 'room' ? { type: 'room', id: rooms[0][0], temp: 21 } : s.value === 'push' ? { type: 'push', text: '' } : s.value === 'scene' ? { type: 'scene', sid: AU.scenes[0].id } : { type: 'wait', min: 10 });
+      if (s.name === 'doadd' && s.value) r.do.push(s.value === 'device' ? { type: 'device', id: devs[0][0], prop: 'on', v: true } : s.value === 'room' ? { type: 'room', id: rooms[0][0], temp: 21 } : s.value === 'push' ? { type: 'push', text: '' } : s.value === 'http' ? { type: 'http', method: 'GET', url: '' } : s.value === 'scene' ? { type: 'scene', sid: AU.scenes[0].id } : { type: 'wait', min: 10 });
       draw(); });
     f.querySelectorAll('[data-ifdel]').forEach(b => b.onclick = () => { read(); r.if.splice(Number(b.dataset.ifdel), 1); draw(); });
     f.querySelectorAll('[data-dodel]').forEach(b => b.onclick = () => { read(); r.do.splice(Number(b.dataset.dodel), 1); draw(); });
@@ -278,6 +280,7 @@ function ruleEditor(r, back) {
       if (a.type === 'device') { a.id = f['d' + i + 'id'].value; const how = f['d' + i + 'how'].value; if (how === 'dim') { a.prop = 'brightness'; a.v = f['d' + i + 'v'] ? Number(f['d' + i + 'v'].value) : 50; } else { a.prop = 'on'; a.v = how === 'on'; } }
       else if (a.type === 'room') { a.id = f['d' + i + 'id'].value; a.temp = Number(f['d' + i + 't'].value); }
       else if (a.type === 'push') a.text = f['d' + i + 'text'].value; else if (a.type === 'scene') a.sid = f['d' + i + 'sid'].value; else if (a.type === 'wait') a.min = Number(f['d' + i + 'min'].value);
+      else if (a.type === 'http') { a.method = f['d' + i + 'm'].value; a.url = f['d' + i + 'url'].value.trim(); a.body = f['d' + i + 'body'] ? f['d' + i + 'body'].value : ''; }
     });
   };
   draw();
