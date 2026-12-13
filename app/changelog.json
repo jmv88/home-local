@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.84.0",
+  "date": "2026-12-13",
+  "de": [
+   "Neue Geräte: TP-Link Kasa (Steckdosen, Leisten, Dimmer) und Tapo P100/P110/P115 (mit Leistung), Samsung-Fernseher (an/aus, Einschalten mit Wake-on-LAN), Chromecast / Google TV / Nest-Lautsprecher (was läuft, Lautstärke, Stopp)",
+   "Bosch Smart Home: das Zertifikat des Controllers wird jetzt bei jeder Verbindung geprüft"
+  ],
+  "en": [
+   "New devices: TP-Link Kasa (plugs, strips, dimmers) and Tapo P100/P110/P115 (with power), Samsung TVs (on/off, switch on with Wake-on-LAN), Chromecast / Google TV / Nest speakers (what is playing, volume, stop)",
+   "Bosch Smart Home: the controller certificate is now checked on every connection"
+  ],
+  "ro": [
+   "Aparate noi: TP-Link Kasa (prize, prelungitoare, dimmere) si Tapo P100/P110/P115 (cu putere), televizoare Samsung (pornit/oprit, pornire cu Wake-on-LAN), Chromecast / Google TV / boxe Nest (ce ruleaza, volum, oprire)",
+   "Bosch Smart Home: certificatul controllerului se verifica acum la fiecare conexiune"
+  ]
+ },
+ {
   "v": "0.83.0",
   "date": "2026-12-13",
   "de": [

@@ -1194,6 +1194,65 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   assert.equal(c.rules[0].do.length, 2); await a.runRule(c.rules[0].id, 'u'); assert.deepEqual(hc, [['POST', 'http://192.168.178.9/hook', '{"a":1}'], ['GET', 'http://h/fail', '']]);
   ok('printer over IPP, network device + Wake-on-LAN, solar forecast (cached an hour), JSON value, HTTP action in rules');
 }
+{ // TP-Link Kasa + Tapo (KLAP), Samsung TV (http + WebSocket), Chromecast (TLS + protobuf) against simulated devices
+  const net = require('node:net'), tls = require('node:tls'), http = require('node:http'), crypto = require('node:crypto');
+  const M3 = require('../app/things/more3.js'); const MK = require('../app/things/index.js').KINDS; const srvC = require('../app/drivers/bosch.js').selfSigned('dev');
+  const listen = s => new Promise(r => s.listen(0, '127.0.0.1', () => r(s.address().port)));
+  // Kasa: strip with two sockets and a plug with energy meter
+  const { kEnc, kDec } = M3._kasa; let kstate = [1, 0]; const ksent = [];
+  const kas = net.createServer(sk => { let b = Buffer.alloc(0); sk.on('data', d => { b = Buffer.concat([b, d]); if (b.length < 4 || b.length < 4 + b.readUInt32BE(0)) return; const q = JSON.parse(kDec(b.subarray(4))); ksent.push(q); let r;
+    if (q.system && q.system.get_sysinfo) r = { system: { get_sysinfo: { alias: 'Leiste', children: [{ id: 'ID00', state: kstate[0], alias: 'Lampe' }, { id: 'ID01', state: kstate[1], alias: 'Radio' }] } }, emeter: { get_realtime: { err_code: -1 } } };
+    else { const i = q.context.child_ids[0] === 'ID01' ? 1 : 0; kstate[i] = q.system.set_relay_state.state; r = { system: { set_relay_state: { err_code: 0 } } }; }
+    sk.end(kEnc(JSON.stringify(r))); }); });
+  const kp = await listen(kas); const kc = { host: '127.0.0.1:' + kp };
+  const ki = await MK.kasa.items(kc); assert.deepEqual(ki.map(x => [x.key, x.name, x.values.on]), [['c0', 'Lampe', true], ['c1', 'Radio', false]]);
+  await MK.kasa.act(kc, 'c1', 'on', true); assert.deepEqual(kstate, [1, 1]); assert.deepEqual(ksent.at(-1).context, { child_ids: ['ID01'] }); kas.close();
+  assert.equal(kDec(kEnc('{"a":1}').subarray(4)), '{"a":1}');
+  // Tapo KLAP: the device checks the account hash, then talks AES with sequence numbers
+  const user = 'a@b.de', pass = 'geheim'; const H = (alg, ...b) => crypto.createHash(alg).update(Buffer.concat(b.map(x => Buffer.isBuffer(x) ? x : Buffer.from(x)))).digest();
+  const auth = H('sha256', H('sha1', user), H('sha1', pass)); let ses = null, on = false; const tseen = [];
+  const tps = http.createServer((q, r) => { const ch = []; q.on('data', x => ch.push(x)); q.on('end', () => { const b = Buffer.concat(ch);
+    if (q.url === '/app/handshake1') { const rs = crypto.randomBytes(16); ses = { ls: b, rs, ok: false }; r.setHeader('Set-Cookie', 'TP_SESSIONID=abc;TIMEOUT=86400'); return r.end(Buffer.concat([rs, H('sha256', b, rs, auth)])); }
+    if (q.url === '/app/handshake2') { if (q.headers.cookie !== 'TP_SESSIONID=abc' || !b.equals(H('sha256', ses.rs, ses.ls, auth))) { r.statusCode = 403; return r.end(); } ses.ok = true; return r.end(); }
+    const m = /^\/app\/request\?seq=(-?\d+)$/.exec(q.url); if (!m || !ses || !ses.ok) { r.statusCode = 403; return r.end(); }
+    const seq = Number(m[1]); const sq = Buffer.alloc(4); sq.writeInt32BE(seq); const ivf = H('sha256', 'iv', ses.ls, ses.rs, auth); const iv = Buffer.concat([ivf.subarray(0, 12), sq]); const key = H('sha256', 'lsk', ses.ls, ses.rs, auth).subarray(0, 16);
+    const sig = H('sha256', 'ldk', ses.ls, ses.rs, auth).subarray(0, 28); assert.ok(b.subarray(0, 32).equals(H('sha256', sig, sq, b.subarray(32))), 'signature');
+    const de = crypto.createDecipheriv('aes-128-cbc', key, iv); const j = JSON.parse(Buffer.concat([de.update(b.subarray(32)), de.final()]).toString()); tseen.push(j.method);
+    const res = j.method === 'get_device_info' ? { device_on: on, nickname: Buffer.from('Waschmaschine').toString('base64'), model: 'P110' } : j.method === 'get_energy_usage' ? { current_power: 1850000 } : j.method === 'set_device_info' ? ((on = j.params.device_on), {}) : null;
+    const ci = crypto.createCipheriv('aes-128-cbc', key, iv); const ct = Buffer.concat([ci.update(JSON.stringify({ error_code: res ? 0 : -1, result: res })), ci.final()]); r.end(Buffer.concat([H('sha256', sig, sq, ct), ct])); }); });
+  const tpp = await listen(tps); const tc = { host: '127.0.0.1:' + tpp, user, pass };
+  await assert.rejects(MK.tapo.items({ ...tc, pass: 'falsch' }), /login/);
+  const ti = await MK.tapo.items(tc); assert.deepEqual(ti[0].values, { on: false, power: 1850 }); assert.equal(ti[0].name, 'Waschmaschine');
+  await MK.tapo.act(tc, 'main', 'on', true); assert.equal(on, true); assert.deepEqual(tseen, ['get_device_info', 'get_energy_usage', 'set_device_info']); tps.close();
+  // Samsung: info on :8001, remote over wss :8002 (here: port + 1), token remembered, KEY_POWER only when on
+  const kv = {}; M3.setStore({ get: k => kv[k], set: (k, v) => { kv[k] = v; } }); let tvOn = true; const keys = [];
+  const info = http.createServer((q, r) => r.end(JSON.stringify({ device: { name: '[TV] Wohnzimmer', modelName: 'QE55', PowerState: tvOn ? 'on' : 'standby' } })));
+  const ip = await listen(info);
+  const wss = tls.createServer({ ...srvC }, sk => { let b = Buffer.alloc(0), up = false; sk.on('data', d => { b = Buffer.concat([b, d]);
+    if (!up) { const e = b.indexOf('\r\n\r\n'); if (e < 0) return; const head = b.subarray(0, e).toString(); b = b.subarray(e + 4); up = true; const k = /Sec-WebSocket-Key: (.*)/i.exec(head)[1].trim();
+      sk.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${crypto.createHash('sha1').update(k + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')}\r\n\r\n`);
+      const msg = JSON.stringify({ event: 'ms.channel.connect', data: /token=/.test(head) ? {} : { token: '12345678' } }); sk.write(Buffer.concat([Buffer.from([0x81, msg.length]), Buffer.from(msg)])); }
+    while (b.length >= 6) { const op = b[0] & 15; let n = b[1] & 127, o = 2; if (n === 126) { n = b.readUInt16BE(2); o = 4; } if (b.length < o + 4 + n) return; const m = b.subarray(o, o + 4), p = Buffer.from(b.subarray(o + 4, o + 4 + n).map((x, i) => x ^ m[i & 3])); b = b.subarray(o + 4 + n); if (op === 8) return; try { const j = JSON.parse(p.toString()); keys.push(j.params.DataOfCmd); tvOn = false; } catch {} }
+  }); });
+  await new Promise(r => wss.listen(ip + 1, '127.0.0.1', r)).catch(() => {});
+  const sc = { host: '127.0.0.1:' + ip, mac: '' };
+  if (wss.listening) {
+    assert.deepEqual((await MK.samsungtv.items(sc))[0].values, { on: true }); await MK.samsungtv.act(sc, 'tv', 'on', false); assert.deepEqual(keys, ['KEY_POWER']); assert.equal(kv.tvTokens['127.0.0.1'], '12345678');
+    await MK.samsungtv.act(sc, 'tv', 'on', false); assert.deepEqual(keys, ['KEY_POWER'], 'no KEY_POWER for a TV in standby'); await assert.rejects(MK.samsungtv.act(sc, 'tv', 'on', true), /tv on/);
+    wss.close();
+  }
+  info.close();
+  // Chromecast: CONNECT + GET_STATUS, SET_VOLUME, STOP
+  const { castMsg, castParse } = M3._cast; let vol = 0.4, app = { appId: 'CC1AD845', displayName: 'Spotify', statusText: 'Song', sessionId: 's1', isIdleScreen: false }; const cseen = [];
+  const cs = tls.createServer({ ...srvC }, sk => { let b = Buffer.alloc(0); sk.on('data', d => { b = Buffer.concat([b, d]); while (b.length >= 4 && b.length >= 4 + b.readUInt32BE(0)) { const m = castParse(b.subarray(4, 4 + b.readUInt32BE(0))); b = b.subarray(4 + b.readUInt32BE(0)); const j = JSON.parse(m[6]); cseen.push(j.type);
+    if (j.type === 'SET_VOLUME') vol = j.volume.level; if (j.type === 'STOP') { assert.equal(j.sessionId, 's1'); app = null; }
+    if (j.type !== 'CONNECT') { const out = castMsg('urn:x-cast:com.google.cast.receiver', 'sender-0', { type: 'RECEIVER_STATUS', requestId: j.requestId, status: { volume: { level: vol, muted: false }, applications: app ? [app] : [{ appId: 'E8C28D3C', isIdleScreen: true, displayName: 'Backdrop' }] } }); sk.write(out); } } }); });
+  const cp = await listen(cs); const cc = { host: '127.0.0.1:' + cp };
+  assert.deepEqual((await MK.cast.items(cc))[0].values, { on: true, volume: 40, title: 'Spotify - Song' });
+  await MK.cast.act(cc, 'cast', 'volume', 25); assert.equal(vol, 0.25); await MK.cast.act(cc, 'cast', 'stop', 1); assert.equal(app, null);
+  const c2 = (await MK.cast.items(cc))[0]; assert.deepEqual([c2.values.on, c2.writable], [false, ['volume']]); cs.close();
+  ok('TP-Link Kasa (strip) and Tapo (KLAP login, AES, power), Samsung TV (token, KEY_POWER only when on), Chromecast (status, volume, stop)' + (wss.listening ? '' : ' (TV port busy, skipped)'));
+}
 app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
 { // house engine (CASA_URL + HEAT_VIA): its plan drives the rooms and is edited through Home; proposals keep the house rule
   const http = await import('node:http'); const { spawn } = await import('node:child_process'); const posted = [];

@@ -3,6 +3,7 @@
 //   label {de,en,ro}, fields [{k, type, secret?, req?, options?, when?}], poll(cfg) -> state, optional snap/live/act
 const KINDS = { camera: require('./camera'), ...require('./local') };
 const MORE = require('./more'); for (const k of ['sunspec', 'esphome', 'sonos']) KINDS[k] = MORE[k];
+const MORE3 = require('./more3'); for (const k of ['kasa', 'tapo', 'samsungtv', 'cast']) KINDS[k] = MORE3[k];
 const MORE2 = require('./more2'); for (const k of ['printer', 'netdev', 'pvfc', 'http']) KINDS[k] = MORE2[k];
 const SECRET = '••••••';
 // cfg for the browser: secrets never leave the server

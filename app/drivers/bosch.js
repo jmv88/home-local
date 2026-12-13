@@ -33,10 +33,10 @@ function create(cfg) {
   function call(port, method, path, body, headers = {}, opts = {}) {
     return new Promise((ok, no) => {
       const data = body == null ? null : Buffer.from(JSON.stringify(body));
-      const q = https.request({ host, port, method, path, timeout: 10000, rejectUnauthorized: false, cert: opts.noCert ? undefined : cfg.cert, key: opts.noCert ? undefined : cfg.key,
+      const q = https.request({ host, port, method, path, timeout: 10000, agent: false, rejectUnauthorized: false, cert: opts.noCert ? undefined : cfg.cert, key: opts.noCert ? undefined : cfg.key,
         headers: { 'Content-Type': 'application/json', 'api-version': '3.2', ...(data ? { 'Content-Length': data.length } : {}), ...headers } }, r => {
         const fp = r.socket.getPeerCertificate && r.socket.getPeerCertificate().fingerprint256;
-        if (cfg.fp && fp && fp !== cfg.fp) { r.destroy(); return no(new Error('certificate changed')); } if (fp) seenFp = fp;
+        if (cfg.fp && fp !== cfg.fp) { r.destroy(); return no(new Error('certificate changed')); } if (fp) seenFp = fp;   // fresh connection each time (agent: false), so the certificate is always there
         const ch = []; r.on('data', c => ch.push(c)); r.on('end', () => { const t = Buffer.concat(ch).toString(); let j = null; try { j = t ? JSON.parse(t) : null; } catch {} ok({ status: r.statusCode, j, fp }); });
       });
       q.on('timeout', () => q.destroy(new Error('timeout'))); q.on('error', e => no(new Error( e.message === 'timeout' ? 'timeout' : 'no answer')));
@@ -115,7 +115,7 @@ async function pair(host, password, label = 'Home') {
   const { cert, key } = selfSigned('oss home ' + crypto.randomBytes(3).toString('hex'));
   const id = 'oss_home_' + crypto.randomBytes(4).toString('hex');
   const r = await new Promise((ok, no) => { const data = Buffer.from(JSON.stringify({ '@type': 'client', id, name: 'OSS ' + label, primaryRole: 'ROLE_RESTRICTED_CLIENT', certificate: cert }));
-    const q = https.request({ host, port: 8443, method: 'POST', path: '/smarthome/clients', timeout: 10000, rejectUnauthorized: false, headers: { 'Content-Type': 'application/json', 'Content-Length': data.length, Systempassword: Buffer.from(String(password || '')).toString('base64') } }, rs => {
+    const q = https.request({ host, port: 8443, method: 'POST', path: '/smarthome/clients', timeout: 10000, agent: false, rejectUnauthorized: false, headers: { 'Content-Type': 'application/json', 'Content-Length': data.length, Systempassword: Buffer.from(String(password || '')).toString('base64') } }, rs => {
       const fp = rs.socket.getPeerCertificate && rs.socket.getPeerCertificate().fingerprint256; rs.resume(); rs.on('end', () => ok({ status: rs.statusCode, fp })); });
     q.on('timeout', () => q.destroy(new Error('timeout'))); q.on('error', e => no(new Error( e.message === 'timeout' ? 'timeout' : 'no answer'))); q.write(data); q.end(); });
   if (r.status === 401 || r.status === 403) throw new Error('bosch password');
