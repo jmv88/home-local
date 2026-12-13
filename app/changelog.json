@@ -1,5 +1,27 @@
 [
  {
+  "v": "0.79.0",
+  "date": "2026-12-13",
+  "de": [
+   "Geräte > Automationen: Wenn-Dann-Regeln ohne Programmieren. Auslöser Uhrzeit, Sonnenauf- und -untergang, Gerätewert (auch „seit mindestens N Minuten“), Anwesenheit, Strompreis; Bedingungen; Aktionen schalten, dimmen, Raumtemperatur, Mitteilung, Szene, warten",
+   "Jede Regel liest sich als Satz. „Testen“ zeigt, was jetzt passieren würde, ohne etwas zu schalten; „Warum?“ zeigt die letzten Läufe mit Grund; eine Regel, die zu oft läuft, pausiert von selbst",
+   "Szenen: mehrere Geräte mit einem Tipp, auch den aktuellen Zustand übernehmen",
+   "Vorlagen, z. B. „Waschmaschine fertig“ und „Licht bei Sonnenuntergang“"
+  ],
+  "en": [
+   "Devices > Automations: if-then rules without programming. Triggers time, sunrise and sunset, a device value (also \"for at least N minutes\"), presence, power price; conditions; actions switch, dim, room temperature, message, scene, wait",
+   "Every rule reads as a sentence. \"Test\" shows what would happen now without switching anything; \"Why?\" shows the last runs with the reason; a rule that runs too often pauses by itself",
+   "Scenes: several devices with one tap, can take the current state",
+   "Examples, e.g. \"Washing machine done\" and \"Lights at sunset\""
+  ],
+  "ro": [
+   "Aparate > Automatizari: reguli daca-atunci fara programare. Declansatori ora, rasarit si apus, valoarea unui aparat (si „de cel putin N minute”), prezenta, pretul curentului; conditii; actiuni porneste/opreste, luminozitate, temperatura camerei, mesaj, scena, asteapta",
+   "Fiecare regula se citeste ca o propozitie. „Testeaza” arata ce s-ar intampla acum fara sa porneasca nimic; „De ce?” arata ultimele rulari cu motivul; o regula care ruleaza prea des face singura pauza",
+   "Scene: mai multe aparate cu o atingere, pot lua starea de acum",
+   "Exemple, de ex. „Masina de spalat a terminat” si „Lumina la apus”"
+  ]
+ },
+ {
   "v": "0.78.0",
   "date": "2026-12-11",
   "de": [

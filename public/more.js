@@ -519,9 +519,9 @@ function moneyCard(e, total) {
 function flowCard(f) {
   if (!f) return ''; const o = f.out != null ? tmp(f.out) : '';
   const body = f.state === 'wait' ? `<p class="muted">${t('flWait', { n: f.cold })}</p>`
-    : f.state === 'lower' ? `<p><b>${t('flLower')}</b></p><p>${t('flLowerP', { o, r: esc(f.slow.name), v: tmp(f.slow.rate) })}</p><p class="muted">${t('flHow')}</p>`
-    : f.state === 'keep' ? `<p><b>${t('flKeep')}</b></p><p>${t('flKeepP', { o, r: f.tight.map(esc).join(', ') })}</p>`
-    : `<p><b>${t('flOk')}</b></p><p class="muted">${t('flOkP', { o, r: esc(f.slow.name), v: tmp(f.slow.rate) })}</p>`;
+    : f.state === 'lower' ? `<p><b>${t('flLower')}</b></p><p>${t('flLowerP', { o, r: esc(roomTr(f.slow.name, lang)), v: tmp(f.slow.rate) })}</p><p class="muted">${t('flHow')}</p>`
+    : f.state === 'keep' ? `<p><b>${t('flKeep')}</b></p><p>${t('flKeepP', { o, r: f.tight.map(x => esc(roomTr(x, lang))).join(', ') })}</p>`
+    : `<p><b>${t('flOk')}</b></p><p class="muted">${t('flOkP', { o, r: esc(roomTr(f.slow.name, lang)), v: tmp(f.slow.rate) })}</p>`;
   const list = f.rooms ? `<details><summary class="muted">${t('flRooms')}</summary>${f.rooms.map(r => `<p class="muted small13">${esc(r.name)}: ${t('flRoom', { v: tmp(r.rate), d: r.duty })}</p>`).join('')}</details>` : '';
   return `<section class="card"><h3>${t('flT')}</h3>${body}${list}</section>`;
 }

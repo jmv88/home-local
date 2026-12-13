@@ -212,6 +212,34 @@ for (const lg of ['de', 'en', 'ro']) Object.assign(MSG[lg], require('./plus').MS
 // electricity rules: solar surplus, cheap hours, SG-Ready heat pump, evcc, § 14a module 3 (app/energyrules.js)
 const erules = require('./energyrules').create({ getS: (...a) => getS(...a), setS: (...a) => setS(...a), note: (...a) => note(...a), TK: (...a) => TK(...a), deviceItems: () => deviceItems(), thingAct: (...a) => thingAct(...a), dynNow: t => dynNow(t),
   fetchJson: async u => { const r = await require('./things/http.js').req(u, { timeout: 5000 }); if (r.status !== 200) throw new Error('HTTP ' + r.status); return JSON.parse(r.buf.toString()); } });
+// "Wenn-Dann" rules and scenes (app/automate.js): devices and rooms ('r:<aid>') in one rule language
+for (const lg of ['de', 'en', 'ro']) Object.assign(MSG[lg], require('./automate').MSG[lg]);
+let itemsCache = { at: 0, list: [] };
+async function autoItems() {
+  if (Date.now() - itemsCache.at > 25000) { let list = []; try { list = await deviceItems(); } catch {} itemsCache = { at: Date.now(), list }; }
+  let rooms = []; try { rooms = roomsView().map(r => ({ id: 'r:' + r.aid, kind: 'room', name: r.name, values: { temp: r.temp, hum: r.humidity, target: r.target, window: !!r.window, heating: !!r.heating } })); } catch {}
+  let casa = [];   // owner's house: lights and the purifier live in the house engine
+  if (CASA_URL && !PUBLIC_DEMO) { if (Date.now() - (itemsCache.casaAt || 0) > 25000) { try { const r = await fetch(CASA_URL + '/things', { signal: AbortSignal.timeout(5000) }); if (r.ok) itemsCache.casa = (await r.json()).things.filter(x => x.kind === 'light' || x.kind === 'purifier').map(x => ({ id: 'c:' + x.id, kind: x.kind, name: x.name, offline: x.reachable === false || x.online === false, values: x.kind === 'light' ? { on: !!x.on, ...(x.dim ? { brightness: x.level ?? null } : {}) } : { on: !!x.on } })); } catch {} itemsCache.casaAt = Date.now(); } casa = itemsCache.casa || []; }
+  return itemsCache.list.concat(casa, rooms);
+}
+async function casaAct(id, prop, v) {
+  const body = { id: id.slice(2) }; if (prop === 'on') body.on = !!v; else if (prop === 'brightness') body.level = Math.round(v); else throw new Error('prop');
+  const r = await fetch(CASA_URL + '/things/act', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'HTTP ' + r.status); }
+}
+async function roomSet(id, temp, who) {
+  const aid = String(id).slice(2); if (!live.zones.some(z => z.aid === aid)) throw new Error('room');
+  const t = clampRoom(aid, Math.round(Math.max(5, Math.min(25, Number(temp))) * 2) / 2);
+  if (HEAT_VIA) { await heatVia(aid, 'set', t, who); note(aid, TK('user', { u: who, t: Number(t) })); return; }
+  if (READONLY) throw new Error('readonly');
+  await manualSet(aid, t, who);
+}
+const autos = require('./automate').create({ getS: (...a) => getS(...a), setS: (...a) => setS(...a), items: () => autoItems(),
+  act: async (id, prop, v) => { if (id.startsWith('c:')) { if (!CASA_URL) throw new Error('thing'); await casaAct(id, prop, v); itemsCache.casaAt = 0; return; } await thingAct(id, prop, v); itemsCache.at = 0; }, roomSet: (...a) => roomSet(...a),
+  push: (title, text) => notify('auto', title, text, 'auto' + title), note: msg => note(null, msg), TK: (...a) => TK(...a),
+  presence: () => { const p = presState(); if (HEAT_VIA && CASA_URL && houseOn() && house.presence) return house.presence.mode === 'away' ? 'away' : 'home'; if (getS('away', null) && (!getS('away').until || Date.now() < getS('away').until)) return 'away'; return p ? (p.state === 'home' ? 'home' : 'away') : null; },
+  sun: () => { const w = getS('weather', null); if (!w || w.sunrise == null || w.sunset == null) return null; const d0 = new Date().setHours(0, 0, 0, 0); return new Date(w.sunrise).setHours(0, 0, 0, 0) === d0 ? { rise: w.sunrise, set: w.sunset } : { rise: w.sunrise + 86400000 * Math.round((d0 - new Date(w.sunrise).setHours(0, 0, 0, 0)) / 86400000), set: w.sunset + 86400000 * Math.round((d0 - new Date(w.sunset).setHours(0, 0, 0, 0)) / 86400000) }; },
+  price: t => { const d = dynNow(t); if (d) return d.level; try { if (erules.cheapNow(new Date(t))) return 'cheap'; if (erules.dearNow(new Date(t))) return 'dear'; } catch {} return null; } });
 const deg = v => getS('lang', 'de') === 'en' ? String(v) : String(v).replace('.', ',');
 const T = (k, v = {}) => TL(getS('lang', 'de'), k, v);
 // texts in any language: numbers get the language's decimal sign
@@ -250,7 +278,7 @@ async function notify(topic, title, body, tag) {
   if (PUBLIC_DEMO) return 0;
   let n = 0;
   for (const s of db.prepare('SELECT * FROM push_subs').all()) {
-    const topics = JSON.parse(s.topics || '[]'); if (topic !== 'test' && topic !== 'alarm' && !topics.includes(topic)) continue;
+    const topics = JSON.parse(s.topics || '[]'); if (topic !== 'test' && topic !== 'alarm' && topic !== 'auto' && !topics.includes(topic)) continue;   // 'auto': a message the user wrote into a rule
     try {
       const lg = s.lang || getS('lang', 'de');
       const code = await pushLib.send({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: roomTr(R(title, lg), lg), body: roomTr(R(body, lg), lg), tag: tag || topic, url: '/' }), vapid(), PUSH_SUBJECT);
@@ -1037,7 +1065,7 @@ async function api(req, res, url) {
   const user = PUBLIC_DEMO ? { id: 0, name: 'Demo', role: 'demo' } : userOf(req);
   if (!user) return send(res, 401, { error: 'login' });
   // family accounts: may change temperatures, air rooms, mark windows, set away, get notifications; nothing else
-  const FAMILY_OK = ['/api/lan', '/api/lang', '/api/things/act', '/api/logout', '/api/set', '/api/resume', '/api/vent', '/api/boost', '/api/geo', '/api/window', '/api/away', '/api/push', '/api/password', '/api/sleep'];
+  const FAMILY_OK = ['/api/lan', '/api/lang', '/api/things/act', '/api/logout', '/api/set', '/api/resume', '/api/vent', '/api/boost', '/api/geo', '/api/window', '/api/away', '/api/push', '/api/password', '/api/sleep', '/api/scenes/run'];
   // home-network link: a ticket that logs this person in on the LAN address (only accepted there), so the app
   // still opens on the home Wi-Fi when the internet is down. Renewed by the app, the old one is dropped.
   if (p === '/api/lan' && m === 'POST') {
@@ -1051,6 +1079,15 @@ async function api(req, res, url) {
   }
   if (user.role === 'family' && m === 'POST' && !FAMILY_OK.includes(p)) return send(res, 403, { error: 'family' });
   if (p === '/api/sleep' && m === 'POST') { const b = await readBody(req); plus.sleepSet(b.on ? 'sleep' : 'wake', user.name); Object.keys(st.sent).forEach(k => delete st.sent[k]); setTimeout(scheduleTick, 50); return send(res, 200, { sleep: plus.sleepOn() }); }
+  if (p === '/api/autos' && m === 'GET') {   // rules, scenes, their traces and what can be picked
+    let items = []; try { items = await autoItems(); } catch {}
+    return send(res, 200, { ...autos.view(), items: items.map(x => ({ id: x.id, kind: x.kind, name: x.name, values: x.values || {} })), sun: (() => { const w = getS('weather', null); return w ? { rise: w.sunrise, set: w.sunset } : null; })(), presence: !!(presState() || (HEAT_VIA && CASA_URL)), price: !!(dynNow() || erules.tier()), demo: PUBLIC_DEMO });
+  }
+  if (p === '/api/autos' && m === 'POST') { if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' }); try { const c = autos.save(await readBody(req)); return send(res, 200, { ...autos.view(), ...c }); } catch (e) { return send(res, 400, { error: e.code || 'autos' }); } }
+  if (p === '/api/autos/test' && m === 'POST') { try { return send(res, 200, await autos.test((await readBody(req)).rule)); } catch (e) { return send(res, 400, { error: e.code || 'autos' }); } }
+  if (p === '/api/autos/run' && m === 'POST') { if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' }); try { return send(res, 200, { acts: await autos.runRule(String((await readBody(req)).id || ''), user.name) }); } catch (e) { return send(res, 400, { error: e.code || 'autos' }); } }
+  if (p === '/api/scenes/run' && m === 'POST') { try { return send(res, 200, { acts: await autos.runScene(String((await readBody(req)).id || ''), user.name) }); } catch (e) { return send(res, 400, { error: e.code || 'scene' }); } }
+  if (p === '/api/scenes/snap' && m === 'POST') { try { return send(res, 200, { do: await autos.snapshot((await readBody(req)).ids) }); } catch (e) { return send(res, 400, { error: 'scene' }); } }
   if (p === '/api/erules') {
     if (m === 'GET') { let items = []; try { items = (await deviceItems()).filter(x => ['outlet', 'meter', 'light'].includes(x.kind)).map(x => ({ id: x.id, kind: x.kind, name: x.name, on: x.values && x.values.on, power: x.values && x.values.power })); } catch {} return send(res, 200, { ...erules.view(), items, gain: erules.m14aGain(Number((getS('erules', {}) || {}).hpKwh) || null) }); }
     if (user.role === 'family') return send(res, 403, { error: 'family' }); if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' });
@@ -1902,6 +1939,10 @@ const server = http.createServer(async (req, res) => {
 function seedDemo() {
   db.exec('DELETE FROM rooms; DELETE FROM zones; DELETE FROM blocks; DELETE FROM samples; DELETE FROM log; DELETE FROM settings; DELETE FROM things;');
   setS('tariff', { fuel: 'oil', auto: true, price: null, kwhYear: 1000, area: 78 });
+  setS('autos', { scenes: [{ id: 'film', name: 'Filmabend', do: [{ type: 'device', id: 'h:hk-demo/2/8', prop: 'on', v: true }, { type: 'device', id: 'h:hk-demo/2/8', prop: 'brightness', v: 30 }, { type: 'device', id: 'h:hk-demo/3/8', prop: 'on', v: false }] }],
+    rules: [{ id: 'dusk', name: 'Licht bei Sonnenuntergang', on: true, when: { type: 'sun', ev: 'set', off: -15, days: [0, 1, 2, 3, 4, 5, 6] }, if: [], do: [{ type: 'device', id: 'h:hk-demo/2/8', prop: 'on', v: true }] },
+      { id: 'coffee', name: 'Kaffeemaschine nach 2 Stunden aus', on: true, when: { type: 'value', id: 'h:hk-demo/4/8', prop: 'on', op: '=', v: true, forMin: 120 }, if: [], do: [{ type: 'device', id: 'h:hk-demo/4/8', prop: 'on', v: false }] },
+      { id: 'door', name: 'Haustür steht offen', on: true, when: { type: 'value', id: 'h:hk-demo/6/8', prop: 'contact', op: '=', v: false, forMin: 5 }, if: [], do: [{ type: 'push', text: 'Die Haustür steht seit 5 Minuten offen.' }] }] });
   { const rid = a => (db.prepare('SELECT room_id FROM zones WHERE aid=?').get(a) || {}).room_id; const rs = {}; if (rid('mock:2')) rs[rid('mock:2')] = { temp: 'mock:s1', contacts: [] }; if (rid('mock:4')) rs[rid('mock:4')] = { temp: null, contacts: ['mock:s2'] }; setS('roomSensors', rs); }
   if (DRV.mock.reset) DRV.mock.reset();
   for (const k of ['sent', 'override', 'vent', 'win', 'ring']) Object.keys(st[k]).forEach(x => delete st[k][x]);
@@ -2351,6 +2392,6 @@ if (require.main === module) {
     const lan = () => { const ls = http.createServer((q, r) => server.emit('request', q, r)); ls.on('connection', so => { so.isLan = true; }); ls.on('error', e => { console.error('lan listen', e.code); setTimeout(lan, 60000); }); ls.listen(lp, lh, () => console.log(`home network: ${LAN_URL}`)); };
     lan();
   }
-  loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
+  loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => autos.tick().catch(e => console.error('autos', e.message)), 30000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
 }
 module.exports = { plus, erules, R, TK, summerNow, shadeTick, shadeCfg, mouldRisk, arriveLog, usualArrival, comingSoon, dayType, calHome, awayLimit, manualLog, learnSuggest, learnRows, learnApply, health, healthSlow, healthCache: () => healthCache, review, smartCount, rateCache, flowAdvice, sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };

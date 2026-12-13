@@ -976,6 +976,59 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   }
   ok('electricity rules: solar surplus with hysteresis and minimum time, hand-off hold, § 14a tiers and gain, SG-Ready pause limit, heat pump flow test');
 }
+{ // "Wenn-Dann" rules and scenes (app/automate.js) with a fake house and a fake clock
+  const A = require('../app/automate.js'); const SS = {}; const dev = { 'd:1:a': { on: false, power: 300 }, 'd:1:b': { on: false, brightness: 0 }, 'r:mock:1': { temp: 20, target: 21 } };
+  let T = new Date(2027, 0, 11, 6, 59).getTime(); let pres = 'home'; let price = 'mid'; const pushes = [], notes = [], rooms = [];
+  const items = async () => Object.entries(dev).map(([id, values]) => ({ id, kind: id.startsWith('r:') ? 'room' : 'outlet', name: id, values: { ...values } }));
+  const a = A.create({ getS: (k, d) => k in SS ? JSON.parse(SS[k]) : d, setS: (k, v) => { SS[k] = JSON.stringify(v); }, items, act: async (id, prop, v) => { if (id === 'd:9:x') throw new Error('offline'); dev[id][prop] = v; },
+    roomSet: async (id, t) => { rooms.push([id, t]); dev[id].target = t; }, push: async (who, text) => pushes.push(text), note: m => notes.push(m), TK: (k, v) => k + ':' + (v.n || ''),
+    presence: () => pres, sun: () => ({ rise: new Date(2027, 0, 11, 8, 10).getTime(), set: new Date(2027, 0, 11, 16, 40).getTime() }), price: () => price, now: () => new Date(T) });
+  const tick = async (min = 1) => { T += min * 60000; await a.tick(); };
+  assert.throws(() => A.cleanRule({ name: 'x', when: { type: 'time', at: '25:00' }, do: [{ type: 'push', text: 'x' }] }));
+  assert.throws(() => A.cleanRule({ name: 'x', when: { type: 'time', at: '07:00' }, do: [{ type: 'wait', min: 5 }] }), 'only waiting is not a rule');
+  assert.throws(() => A.cleanRule({ name: '', when: { type: 'time', at: '07:00' }, do: [{ type: 'push', text: 'x' }] }));
+  assert.equal(A.cleanRule({ name: 'x', when: { type: 'time', at: '07:00' }, do: [{ type: 'device', id: 'r:mock:1', prop: 'on', v: true }, { type: 'push', text: 'y' }] }).do.length, 1, 'a room is not a switch');
+  a.save({ scenes: [{ id: 'evening', name: 'Abend', do: [{ type: 'device', id: 'd:1:b', prop: 'brightness', v: 40 }, { type: 'device', id: 'd:1:b', prop: 'on', v: true }] }],
+    rules: [
+      { id: 'morning', name: 'Morgens', when: { type: 'time', at: '07:00', days: [1, 2, 3, 4, 5] }, if: [{ type: 'presence', state: 'home' }], do: [{ type: 'device', id: 'd:1:a', prop: 'on', v: true }, { type: 'wait', min: 30 }, { type: 'device', id: 'd:1:a', prop: 'on', v: false }] },
+      { id: 'washer', name: 'Waschmaschine fertig', when: { type: 'value', id: 'd:1:a', prop: 'power', op: '<', v: 5, forMin: 3 }, do: [{ type: 'push', text: 'Waschmaschine ist fertig' }] },
+      { id: 'dusk', name: 'Dämmerung', when: { type: 'sun', ev: 'set', off: -10 }, do: [{ type: 'scene', sid: 'evening' }] },
+      { id: 'cold', name: 'Kalt', when: { type: 'value', id: 'r:mock:1', prop: 'temp', op: '<', v: 18 }, if: [{ type: 'time', from: '06:00', to: '22:00' }], do: [{ type: 'room', id: 'r:mock:1', temp: 22 }] },
+      { id: 'gone', name: 'Weg', when: { type: 'presence', state: 'away' }, do: [{ type: 'device', id: 'd:9:x', prop: 'on', v: false }, { type: 'push', text: 'Alle weg' }] },
+      { id: 'bad', name: 'Kaputt', when: { type: 'time', at: '07:00', days: [0] }, do: [{ type: 'scene', sid: 'nope' }, { type: 'push', text: 'z' }] },
+    ] });
+  assert.equal(JSON.parse(SS.autos).rules.find(r => r.id === 'bad').do.length, 1, 'a missing scene is dropped on save');
+  await a.tick(); assert.equal(dev['d:1:a'].on, false, '06:59: nothing yet');
+  await tick(); assert.equal(dev['d:1:a'].on, true, '07:00 on a Monday, someone home -> on'); await a.tick(); assert.equal(JSON.parse(SS.autosRuns).morning.length, 1, 'once per minute only');
+  await tick(29); assert.equal(dev['d:1:a'].on, true); await tick(1); assert.equal(dev['d:1:a'].on, false, 'after waiting 30 min -> off');
+  // washer: power must stay low for 3 minutes, start-up never fires
+  dev['d:1:a'].power = 300; await tick(); dev['d:1:a'].power = 2; await tick(); await tick(); assert.equal(pushes.length, 0, 'not yet 3 min'); await tick(); await tick(); assert.deepEqual(pushes, ['Waschmaschine ist fertig']);
+  await tick(); await tick(); assert.equal(pushes.length, 1, 'fires once per drop'); dev['d:1:a'].power = 1500; await tick(); dev['d:1:a'].power = 1; await tick(); await tick(3); assert.equal(pushes.length, 2, 'again after the next run');
+  // sunset -10 min runs the scene; cold room inside the time window
+  T = new Date(2027, 0, 11, 16, 29).getTime(); await tick(); assert.deepEqual(dev['d:1:b'], { on: true, brightness: 40 }, 'scene at sunset - 10');
+  dev['r:mock:1'].temp = 17.5; await tick(); assert.deepEqual(rooms, [['r:mock:1', 22]], 'room below 18 -> 22');
+  // presence edge with a failing device: the rest still runs, the trace has the error
+  pres = 'away'; await tick(); assert.equal(pushes.at(-1), 'Alle weg'); const tr = JSON.parse(SS.autosRuns).gone[0]; assert.equal(tr.acts[0].ok, false); assert.equal(tr.acts[1].ok, true); assert.ok(notes.includes('autoErr:Weg'));
+  // a condition that fails is traced as skipped
+  T = new Date(2027, 0, 12, 6, 59).getTime(); await tick(); const mr = JSON.parse(SS.autosRuns).morning[0]; assert.equal(mr.kind, 'skip'); assert.equal(mr.conds[0].ok, false);
+  // loop protection: 12 runs per hour at most
+  a.save({ rules: [{ id: 'loop', name: 'Schleife', when: { type: 'value', id: 'd:1:a', prop: 'on', op: '=', v: true }, do: [{ type: 'push', text: 'l' }] }] });
+  const p0 = pushes.length; dev['d:1:a'].on = false; await tick(); for (let i = 0; i < 15; i++) { dev['d:1:a'].on = true; await tick(); dev['d:1:a'].on = false; await tick(); }
+  assert.equal(pushes.length - p0, 12, 'at most 12 an hour'); assert.ok(notes.includes('autoLoop:Schleife'));
+  // test button: nothing switched, every part explained
+  const before = JSON.stringify(dev); const tt = await a.test({ name: 'T', when: { type: 'value', id: 'r:mock:1', prop: 'temp', op: '<', v: 18 }, if: [{ type: 'presence', state: 'home' }], do: [{ type: 'device', id: 'd:1:a', prop: 'on', v: true }, { type: 'device', id: 'd:7:gone', prop: 'on', v: true }] });
+  assert.equal(JSON.stringify(dev), before); assert.equal(tt.trigger.now, true); assert.equal(tt.trigger.cur, 17.5); assert.equal(tt.conds[0].ok, false); assert.deepEqual(tt.acts.map(x => x.ok), [true, false]); assert.equal(tt.wouldRun, false);
+  const t2 = await a.test({ name: 'T', when: { type: 'time', at: '07:00', days: [1] }, do: [{ type: 'push', text: 'x' }] }); assert.equal(new Date(t2.trigger.next).getDay(), 1);
+  assert.deepEqual(await a.snapshot(['d:1:b', 'r:mock:1', 'x:none']), [{ type: 'device', id: 'd:1:b', prop: 'on', v: true }, { type: 'device', id: 'd:1:b', prop: 'brightness', v: 40 }, { type: 'room', id: 'r:mock:1', temp: 22 }]);
+  // through the server: list, save, test, run a scene on the simulated house
+  const g = await (await fetch(base + '/api/autos', { headers: { cookie } })).json(); assert.ok(Array.isArray(g.items) && g.items.some(x => x.id.startsWith('r:')) && g.items.some(x => x.id.startsWith('h:')));
+  const lamp = g.items.find(x => x.id.startsWith('h:') && typeof (x.values || {}).on === 'boolean');
+  const sv = await fetch(base + '/api/autos', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ scenes: [{ name: 'Alles an', do: [{ type: 'device', id: lamp.id, prop: 'on', v: true }] }], rules: [] }) }); assert.equal(sv.status, 200); const sj = await sv.json();
+  const rs = await fetch(base + '/api/scenes/run', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ id: sj.scenes[0].id }) }); assert.equal(rs.status, 200); assert.ok((await rs.json()).acts[0].ok);
+  const bad = await fetch(base + '/api/autos', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ rules: [{ name: 'x', when: { type: 'nope' }, do: [] }] }) }); assert.equal(bad.status, 400);
+  const te = await fetch(base + '/api/autos/test', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ rule: { name: 'x', when: { type: 'time', at: '07:00' }, do: [{ type: 'device', id: lamp.id, prop: 'on', v: false }] } }) }); assert.equal(te.status, 200); assert.ok((await te.json()).acts[0].ok);
+  ok('rules and scenes: time + days + presence, wait, value held for minutes (washer done), sunset offset, room temperature, failing device traced, skipped runs traced, loop protection, test without switching, scene from current state, API');
+}
 app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
 { // house engine (CASA_URL + HEAT_VIA): its plan drives the rooms and is edited through Home; proposals keep the house rule
   const http = await import('node:http'); const { spawn } = await import('node:child_process'); const posted = [];

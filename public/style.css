@@ -617,3 +617,17 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 .tbl th { font-weight: 600; color: var(--muted, #666); font-size: 12.5px; }
 .tbl td.ok { color: #1b7f3b; } .tbl td.warn { color: #b25e00; }
 .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+/* automations (public/autos.js) */
+.aurow { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid rgba(0,0,0,.06); }
+.aurow > span:first-child { display: grid; gap: 2px; min-width: 0; flex: 1 1 auto; } .aurow small { color: #5a5e67; font-size: 12.5px; overflow-wrap: anywhere; }
+.aurow .sw { margin: 0; flex: 1 1 auto; min-width: 0; } .aurow select { width: auto; max-width: 40%; } .aunum { width: 74px; flex: 0 0 74px; }
+.aubtns { display: flex; gap: 6px; align-items: center; flex: 0 0 auto; } .aubtns .btn { min-height: 38px; padding: 6px 14px; width: auto; }
+.sw.mini { margin: 0; grid-template-columns: auto; } .sw.mini span { display: none; }
+.audays { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+.audy { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; padding: 6px 10px; border-radius: 99px; background: rgba(255,255,255,.7); border: 1px solid rgba(0,0,0,.08); cursor: pointer; }
+.audy input { width: 16px; height: 16px; margin: 0; accent-color: #ff7a2e; }
+.autpl { display: flex; flex-wrap: wrap; gap: 6px; } .autpl .wbtn { margin: 0; }
+.aupart { padding: 12px 14px; margin: 8px 0; } .aupart .hrow { margin: 0 0 6px; }
+.auout ul, .auruns { margin: 6px 0; padding-left: 18px; } .auout li.auok { color: #1f7a3a; } .auout li.aubad { color: #b4480f; } .auruns li { margin: 4px 0; font-size: 13px; }
+.row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; } .row3 > label { min-width: 0; }
+.aufld { margin: 8px 0; min-width: 0; } .aufld select, .aufld input { width: 100%; margin: 0; }
