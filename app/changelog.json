@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.88.1",
+  "date": "2026-12-13",
+  "de": [
+   "Erweiterte Hauseinstellungen: Fehler „d.ip.split“ behoben (ein Handy ohne IP-Adresse hat die Seite angehalten)"
+  ],
+  "en": [
+   "Advanced house settings: fixed the \"d.ip.split\" error (a phone without an IP address stopped the page)"
+  ],
+  "ro": [
+   "Setari avansate ale casei: reparata eroarea „d.ip.split” (un telefon fara adresa IP oprea pagina)"
+  ]
+ },
+ {
   "v": "0.88.0",
   "date": "2026-12-13",
   "de": [
