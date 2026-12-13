@@ -1114,7 +1114,7 @@ async function api(req, res, url) {
   }
   if (p === '/api/autos' && m === 'GET') {   // rules, scenes, their traces and what can be picked
     let items = []; try { items = await autoItems(); } catch {}
-    return send(res, 200, { ...autos.view(), items: items.map(x => ({ id: x.id, kind: x.kind, name: x.name, values: x.values || {} })), sun: (() => { const w = getS('weather', null); return w ? { rise: w.sunrise, set: w.sunset } : null; })(), presence: !!(presState() || (HEAT_VIA && CASA_URL)), price: !!(dynNow() || erules.tier()), demo: PUBLIC_DEMO });
+    return send(res, 200, { ...autos.view(), items: items.map(x => ({ id: x.id, kind: x.kind, name: x.name, ...(x.tn ? { tn: x.tn } : {}), values: x.values || {} })), sun: (() => { const w = getS('weather', null); return w ? { rise: w.sunrise, set: w.sunset } : null; })(), presence: !!(presState() || (HEAT_VIA && CASA_URL)), price: !!(dynNow() || erules.tier()), demo: PUBLIC_DEMO });
   }
   if (p === '/api/autos' && m === 'POST') { if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' }); try { const c = autos.save(await readBody(req)); return send(res, 200, { ...autos.view(), ...c }); } catch (e) { return send(res, 400, { error: e.code || 'autos' }); } }
   if (p === '/api/autos/test' && m === 'POST') { try { return send(res, 200, await autos.test((await readBody(req)).rule)); } catch (e) { return send(res, 400, { error: e.code || 'autos' }); } }

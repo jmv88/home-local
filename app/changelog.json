@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.85.0",
+  "date": "2026-12-13",
+  "de": [
+   "Neue Geräte: Synology NAS (Speicher, Temperatur, Festplatten), dieser Computer (Prozessor, Arbeitsspeicher, Speicherplatz, Temperatur), Strommix Deutschland (Anteil erneuerbar jetzt und grünste Stunde, Energy-Charts), Reolink-Bewegung",
+   "Geräte: Namen von Prozessor, Speicher und Strommix in der gewählten Sprache"
+  ],
+  "en": [
+   "New devices: Synology NAS (storage, temperature, disks), this computer (processor, memory, storage, temperature), German power mix (renewable share now and greenest hour, Energy-Charts), Reolink motion",
+   "Devices: names of processor, storage and power mix in the chosen language"
+  ],
+  "ro": [
+   "Aparate noi: Synology NAS (spatiu, temperatura, discuri), acest calculator (procesor, memorie, spatiu, temperatura), mixul de curent din Germania (partea regenerabila acum si cea mai verde ora, Energy-Charts), miscare Reolink",
+   "Aparate: numele pentru procesor, spatiu si mixul de curent in limba aleasa"
+  ]
+ },
+ {
   "v": "0.84.0",
   "date": "2026-12-13",
   "de": [

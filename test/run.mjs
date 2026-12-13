@@ -909,7 +909,7 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
     for (const u of ['http://127.0.0.1:3093/', 'http://localhost/', 'http://fritz.box/', 'http://[::1]/', 'http://192.168.178.1/', 'http://x.local/']) await assert.rejects(ng.assertPublic(u), /address/, u);
     await ng.assertPublic('https://93.184.215.14/');
     const { req } = require('../app/things/http.js'); await assert.rejects(req('http://127.0.0.1:1/'), /address/);
-    const th = require('../app/things/index.js'); assert.deepEqual(th.kinds().map(k => k.kind).sort(), ['camera', 'http', 'pvfc', 'shellycloud']);
+    const th = require('../app/things/index.js'); assert.deepEqual(th.kinds().map(k => k.kind).sort(), ['camera', 'gridco2', 'http', 'pvfc', 'shellycloud']);
   } finally { delete process.env.HOSTED; }
   ok('hosted: private, loopback and home-network addresses refused, only internet device kinds offered');
 }
@@ -1252,6 +1252,34 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   await MK.cast.act(cc, 'cast', 'volume', 25); assert.equal(vol, 0.25); await MK.cast.act(cc, 'cast', 'stop', 1); assert.equal(app, null);
   const c2 = (await MK.cast.items(cc))[0]; assert.deepEqual([c2.values.on, c2.writable], [false, ['volume']]); cs.close();
   ok('TP-Link Kasa (strip) and Tapo (KLAP login, AES, power), Samsung TV (token, KEY_POWER only when on), Chromecast (status, volume, stop)' + (wss.listening ? '' : ' (TV port busy, skipped)'));
+}
+{ // Synology (login, session renew), this computer, grid share (Energy-Charts), Reolink motion
+  const http = require('node:http'); const M4 = require('../app/things/more4.js'); const MK = require('../app/things/index.js').KINDS;
+  const listen = s => new Promise(r => s.listen(0, '127.0.0.1', () => r(s.address().port)));
+  let sid = 0; const logins = [];
+  const syn = http.createServer((q, r) => { const u = new URL(q.url, 'http://x'); const P = Object.fromEntries(u.searchParams); r.setHeader('Content-Type', 'application/json');
+    if (u.pathname === '/webapi/auth.cgi') { logins.push(P.account); return r.end(JSON.stringify(P.passwd === 'pw' ? { success: true, data: { sid: 'S' + (++sid) } } : { success: false, error: { code: 400 } })); }
+    if (P._sid !== 'S' + sid) return r.end(JSON.stringify({ success: false, error: { code: 119 } }));
+    if (P.api === 'SYNO.Core.System') return r.end(JSON.stringify({ success: true, data: { model: 'DS920+', sys_temp: 41 } }));
+    if (P.api === 'SYNO.Storage.CGI.Storage') return r.end(JSON.stringify({ success: true, data: { volumes: [{ id: 'volume_1', vol_path: '/volume1', status: 'normal', size: { total: '8000000000000', used: '6000000000000' } }], disks: [{ status: 'normal' }, { status: 'normal' }] } }));
+    r.end('{}'); });
+  const sp = await listen(syn); const sc = { url: 'http://127.0.0.1:' + sp, user: 'home', pass: 'pw' };
+  await assert.rejects(MK.synology.items({ ...sc, pass: 'no' }), /login/);
+  const si = await MK.synology.items(sc); assert.deepEqual(si.map(x => [x.kind, x.values.temp ?? x.values.pct ?? x.values.ok]), [['temp', 41], ['disk', 75], ['health', true]]); assert.equal(si[1].values.free, 2000);
+  sid++;   // session expired on the NAS: one new login
+  await MK.synology.items(sc); assert.ok(logins.filter(x => x === 'home').length <= 3); syn.close();
+  const sm = await MK.sysmon.items({}); assert.ok(sm.some(x => x.key === 'cpu' && x.values.pct >= 0 && x.values.pct <= 100) && sm.some(x => x.key === 'mem'));
+  // Energy-Charts /signal: share now and the greenest quarter hour of the next day, cached 15 min
+  const t0 = Math.floor(Date.now() / 900000) * 900; let gc = 0;
+  const ec = http.createServer((q, r) => { gc++; assert.equal(q.url, '/signal?country=de'); r.end(JSON.stringify({ unix_seconds: [t0 - 900, t0, t0 + 900, t0 + 1800], share: [40, 52.4, 81.2, 60], signal: [0, 1, 2, 1] })); });
+  process.env.ENERGY_CHARTS_URL = 'http://127.0.0.1:' + await listen(ec); M4._reset();
+  const g = await MK.gridco2.items({}); await MK.gridco2.items({}); ec.close(); delete process.env.ENERGY_CHARTS_URL; M4._reset();
+  assert.deepEqual(g[0].values, { share: 52, signal: 1, bestAt: (t0 + 900) * 1000, bestShare: 81 }); assert.equal(gc, 1);
+  // Reolink GetMdState
+  let md = 1; const ro = http.createServer((q, r) => { const P = Object.fromEntries(new URL(q.url, 'http://x').searchParams); r.end(JSON.stringify(P.password === 'pw' ? [{ cmd: 'GetMdState', code: 0, value: { state: md } }] : [{ cmd: 'GetMdState', code: 1, error: { detail: 'login failed', rspCode: -6 } }])); });
+  const rc = { url: 'http://127.0.0.1:' + await listen(ro), user: 'admin', pass: 'pw', ch: '0' };
+  assert.equal((await MK.reolink.items(rc))[0].values.motion, true); md = 0; assert.equal((await MK.reolink.items(rc))[0].values.motion, false); await assert.rejects(MK.reolink.items({ ...rc, pass: 'x' }), /login/); ro.close();
+  ok('Synology NAS (volume, temperature, disks, session renew), this computer, grid share from Energy-Charts (cached), Reolink motion');
 }
 app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
 { // house engine (CASA_URL + HEAT_VIA): its plan drives the rooms and is edited through Home; proposals keep the house rule

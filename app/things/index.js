@@ -4,6 +4,7 @@
 const KINDS = { camera: require('./camera'), ...require('./local') };
 const MORE = require('./more'); for (const k of ['sunspec', 'esphome', 'sonos']) KINDS[k] = MORE[k];
 const MORE3 = require('./more3'); for (const k of ['kasa', 'tapo', 'samsungtv', 'cast']) KINDS[k] = MORE3[k];
+const MORE4 = require('./more4'); for (const k of ['synology', 'sysmon', 'gridco2', 'reolink']) KINDS[k] = MORE4[k];
 const MORE2 = require('./more2'); for (const k of ['printer', 'netdev', 'pvfc', 'http']) KINDS[k] = MORE2[k];
 const SECRET = '••••••';
 // cfg for the browser: secrets never leave the server
@@ -25,5 +26,5 @@ function cleanCfg(kind, input, old = {}) {
   return out;
 }
 // hosted on our server: only what works over the internet (cameras with a public address, Shelly Cloud)
-const kinds = () => Object.values(KINDS).filter(K => process.env.HOSTED !== '1' || ['camera', 'shellycloud', 'pvfc', 'http'].includes(K.kind)).map(K => ({ kind: K.kind, label: K.label, multi: !!K.multi, fields: K.fields.map(f => ({ ...f })) }));
+const kinds = () => Object.values(KINDS).filter(K => process.env.HOSTED !== '1' || ['camera', 'shellycloud', 'pvfc', 'http', 'gridco2'].includes(K.kind)).map(K => ({ kind: K.kind, label: K.label, multi: !!K.multi, fields: K.fields.map(f => ({ ...f })) }));
 module.exports = { KINDS, SECRET, publicCfg, cleanCfg, kinds };

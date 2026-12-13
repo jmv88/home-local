@@ -71,7 +71,7 @@ const sunspec = {
           const b = await m.read(at + 2, Math.min(len, 120));
           if (id === 1) name = [str(b, 0, 16), str(b, 16, 16)].filter(Boolean).join(' ') || name;
           const iv = inverter(id, b); if (iv) out.push({ key: 'inv' + n++, kind: 'solar', name, values: iv, writable: [], range: {} });
-          const mt = meter(id, b); if (mt) out.push({ key: 'meter' + n++, kind: 'meter', name: name + ' Zähler', values: mt, writable: [], range: {} });
+          const mt = meter(id, b); if (mt) out.push({ key: 'meter' + n++, kind: 'meter', name, values: mt, writable: [], range: {} });
         }
         at += 2 + len;
       }
