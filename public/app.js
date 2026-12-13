@@ -135,7 +135,7 @@ async function qrLogin() {
 // the phone: a QR code was scanned (#qr=...) or a code typed in Settings -> ask before logging that device in
 async function qrAsk(q) {
   let i; try { i = await api('/api/qrlogin/info', q); } catch (x) { alert(t(x.code === 'wait' ? 'wait' : 'qlGone')); return; }
-  const c = openSheet(`<section><h2>${t('qlAskT')}</h2><p>${t('qlAskP', { d: esc(i.device), n: esc(me.user || '') })}</p><p class="muted">${t(i.here ? 'qlHere' : 'qlElse')}</p>
+  const c = openSheet(`<section><h2>${t('qlAskT')}</h2><p>${t('qlAskP', { d: esc(i.device), n: esc(me.user || '') })}</p><p class="${i.here ? 'muted' : 'err'}">${t(i.here ? 'qlHere' : 'qlElse')}</p>
     <div class="row2"><button class="btn" id="qno">${t('qlNo')}</button><button class="btn primary" id="qyes">${t('qlYes')}</button></div></section>`);
   const ans = async ok => { try { await api('/api/qrlogin/answer', { id: i.id, ok }); } catch {} closeSheet(); if (ok) alert(t('qlDone')); };
   c.querySelector('#qyes').onclick = () => ans(true); c.querySelector('#qno').onclick = () => ans(false);
