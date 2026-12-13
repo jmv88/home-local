@@ -8,12 +8,14 @@
 #   POST /set    {aid, target?, mode?}   thermostat; aid is a number (first pairing) or "alias/aid"
 #   POST /thing  {key, prop, value}      key "alias/aid/sid" from /things
 #   POST /unpair {alias?}
+#   POST /atv/pair|state|cmd|unpair {host, pin?, prop?, value?}   Apple TV via pyatv (hk/atv.py)
 # Pairing keys: $HK_DATA/pairing.json
 import asyncio, json, logging, os, pathlib, time, traceback, urllib.request
 from zeroconf.asyncio import AsyncServiceBrowser, AsyncZeroconf
 from aiohomekit import Controller
 from aiohomekit.characteristic_cache import CharacteristicCacheFile
 from aiohomekit.zeroconf import ZeroconfServiceListener
+import sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import atv   # Apple TV (pyatv, optional)
 
 DATA = os.environ.get('HK_DATA', '/data')
 PAIRING = os.path.join(DATA, 'pairing.json')
@@ -291,6 +293,10 @@ async def handle(reader, writer):
             elif method == 'GET' and path == '/things': out = await asyncio.wait_for(B.things(), 120)
             elif method == 'POST' and path == '/thing': out = await asyncio.wait_for(B.thing(body), 20)
             elif method == 'GET' and path == '/pairings': out = B.pairings()
+            elif method == 'POST' and path == '/atv/pair': out = await asyncio.wait_for(atv.pair(body), 60)
+            elif method == 'POST' and path == '/atv/state': out = await asyncio.wait_for(atv.state(body), 25)
+            elif method == 'POST' and path == '/atv/cmd': out = await asyncio.wait_for(atv.cmd(body), 25)
+            elif method == 'POST' and path == '/atv/unpair': out = atv.unpair(body)
             else: out, code = {'error': 'not found'}, 404
             code = locals().get('code', 200)
         except Exception as e:

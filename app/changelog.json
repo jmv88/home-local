@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.88.0",
+  "date": "2026-12-13",
+  "de": [
+   "Neue Geräte: DLNA (Fernseher, Receiver, Lautsprecher), Android TV / Google TV (Koppeln mit dem Code am Fernseher; ein/aus, Lautstärke, laufende App) und Apple TV (im Docker-Paket; ein/aus, Lautstärke, was läuft)"
+  ],
+  "en": [
+   "New devices: DLNA (TVs, receivers, speakers), Android TV / Google TV (pairing with the code on the TV; on/off, volume, app in front) and Apple TV (in the Docker package; on/off, volume, what is playing)"
+  ],
+  "ro": [
+   "Aparate noi: DLNA (televizoare, receivere, boxe), Android TV / Google TV (asociere cu codul de pe televizor; pornit/oprit, volum, aplicatia deschisa) si Apple TV (in pachetul Docker; pornit/oprit, volum, ce ruleaza)"
+  ]
+ },
+ {
   "v": "0.87.0",
   "date": "2026-12-13",
   "de": [

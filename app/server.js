@@ -1212,7 +1212,8 @@ async function api(req, res, url) {
     const rid = b.room_id && db.prepare('SELECT id FROM rooms WHERE id=?').get(Number(b.room_id)) ? Number(b.room_id) : null;
     let state; try { if (K.prepare) cfg = await K.prepare(cfg); state = { ...(await K.poll(cfg)), error: null }; } catch (e) { state = { ok: false, error: String(e.message).slice(0, 120) }; }
     if (b.test) return send(res, 200, { state });
-    if (K.prepare && !state.ok && state.error === 'link') return send(res, 200, { state });   // Hue: nothing saved until the bridge button was pressed
+    if (K.prepare && !state.ok && state.error === 'link') return send(res, 200, { state });
+    if (!state.ok && (state.error === 'tv code' || state.error === 'tv code2')) return send(res, 200, { state });   // Android TV: the code on the TV screen goes into the form, then save again   // Hue: nothing saved until the bridge button was pressed
     let id = old ? old.id : null;
     if (old) db.prepare('UPDATE things SET name=?, room_id=?, cfg=?, state=?, at=? WHERE id=?').run(name, rid, JSON.stringify(cfg), JSON.stringify(state), Date.now(), id);
     else id = Number(db.prepare('INSERT INTO things (kind, name, room_id, cfg, state, at, sort) VALUES (?,?,?,?,?,?,(SELECT COALESCE(MAX(sort),-1)+1 FROM things))').run(kind, name, rid, JSON.stringify(cfg), JSON.stringify(state), Date.now()).lastInsertRowid);
@@ -2458,7 +2459,8 @@ async function loop() { try { autoBackup(); autoUpdate(); } catch {} meterWx().c
 { const fz = getS('fritz', null); if (fz && fz.url && HK_URL !== 'mock') DRV.fritz = fritzDrv.create(fz); }   // FRITZ!Box set up in the app
 extStart();
 require('./things/more2').setLoc(() => getS('location', null));
-require('./things/more3').setStore({ get: k => getS(k, null), set: (k, v) => setS(k, v) });   // Samsung TV tokens   // solar forecast at the house location
+require('./things/more3').setStore({ get: k => getS(k, null), set: (k, v) => setS(k, v) });
+require('./things/more6').setStore({ get: k => getS(k, null), set: (k, v) => setS(k, v) });   // Android TV pairing certificates   // Samsung TV tokens   // solar forecast at the house location
 // self-check with repairs (app/doctor.js): stateless HTTP drivers are created again, the rest keeps its connection
 const doctor = doctorLib.create({ db, DRV, live, things, netlist, getS, setS, note, VERSION, dataDir: DATA,
   poll, thingsTick, reloadDrivers: () => {

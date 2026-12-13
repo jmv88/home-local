@@ -1375,6 +1375,58 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   [st, g] = await api({ on: false }); assert.equal(g.running, false);
   ok('HomeKit bridge: pairing (SRP, wrong code refused, only one owner), pair-verify, encrypted session, read, switch and room target via Apple Home, unpair');
 }
+{ // DLNA renderer (SSDP + SOAP), Android TV Remote v2 (pairing with the code on the TV, remote session), Apple TV via the Python side
+  const http = await import('node:http'); const dgram = require('node:dgram'), tls = require('node:tls'), crypto = require('node:crypto'); const M6 = require('../app/things/more6.js'); const MK = require('../app/things/index.js').KINDS;
+  const soapLog = []; let playing = true, vol = 30;
+  const dl = http.createServer((q, r) => { let b = ''; q.on('data', x => b += x); q.on('end', () => {
+    if (q.url === '/desc.xml') return r.end(`<root><device><friendlyName>Wohnzimmer TV</friendlyName><manufacturer>LG</manufacturer><serviceList><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>/avt</controlURL></service><service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType><controlURL>rc</controlURL></service></serviceList></device></root>`);
+    const act = /#(\w+)"/.exec(q.headers.soapaction)[1]; soapLog.push(q.url + ' ' + act);
+    if (act === 'Pause') { r.statusCode = 500; return r.end('<s:Envelope><s:Body><s:Fault><detail><UPnPError><errorCode>701</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>'); }
+    if (act === 'Stop') playing = false; if (act === 'Play') playing = true; if (act === 'SetVolume') vol = Number(/<DesiredVolume>(\d+)/.exec(b)[1]);
+    r.end(`<s:Envelope><s:Body><u:${act}Response>${act === 'GetTransportInfo' ? `<CurrentTransportState>${playing ? 'PLAYING' : 'STOPPED'}</CurrentTransportState>` : act === 'GetVolume' ? `<CurrentVolume>${vol}</CurrentVolume>` : act === 'GetPositionInfo' ? '<TrackMetaData>&lt;DIDL-Lite&gt;&lt;item&gt;&lt;dc:title&gt;Tagesschau&lt;/dc:title&gt;&lt;/item&gt;&lt;/DIDL-Lite&gt;</TrackMetaData>' : ''}</u:${act}Response></s:Body></s:Envelope>`); }); }).listen(0, '127.0.0.1');
+  await new Promise(r => dl.once('listening', r));
+  const ss = dgram.createSocket({ type: 'udp4', reuseAddr: true }); ss.on('message', (m, ri) => { if (/M-SEARCH/.test(m) && /MediaRenderer/.test(m)) ss.send(Buffer.from(`HTTP/1.1 200 OK\r\nST: urn:schemas-upnp-org:device:MediaRenderer:1\r\nLOCATION: http://127.0.0.1:${dl.address().port}/desc.xml\r\n\r\n`), ri.port, ri.address); });
+  await new Promise(r => ss.bind(1900, '127.0.0.1', r));
+  const di = await MK.dlna.items({ host: '127.0.0.1' }); assert.deepEqual(di[0].values, { on: true, volume: 30, title: 'Tagesschau' }); assert.equal(di[0].name, 'Wohnzimmer TV');
+  await MK.dlna.act({ host: '127.0.0.1' }, 'player', 'on', false); await MK.dlna.act({ host: '127.0.0.1' }, 'player', 'volume', 55);   // pause refused -> stop
+  assert.deepEqual([playing, vol], [false, 55]); assert.ok(soapLog.includes('/rc SetVolume')); ss.close(); dl.close();
+  // Android TV: the mock TV computes its code the way the TV does, from both certificates
+  const tvC = require('../app/drivers/bosch.js').selfSigned('tv'); const keys = []; let tvOn = true, tvVol = 10; let shown = null;
+  const { pb, pbDec, frame } = M6._pb; const rd = (sk, f) => { let b = Buffer.alloc(0); sk.on('data', d => { b = Buffer.concat([b, d]); while (b.length && b.length > b[0]) { const m = pbDec(b.subarray(1, 1 + b[0])); b = b.subarray(1 + b[0]); f(m); } }); };
+  const hx = s => Buffer.from(s.length % 2 ? '0' + s : s, 'hex');
+  const pairSrv = tls.createServer({ ...tvC, requestCert: true, rejectUnauthorized: false }, sk => rd(sk, m => {
+    const ok = body => sk.write(frame(pb([[1, 2], [2, 200], ...body])));
+    if (m[10]) ok([[11, [[1, 'TV']]]]); else if (m[20]) ok([[20, [[1, [[1, 3], [2, 6]]], [3, 1]]]]);
+    else if (m[30]) { ok([[31, []]]); const cl = sk.getPeerCertificate(), me = new crypto.X509Certificate(tvC.cert).publicKey.export({ format: 'jwk' }); const tail = crypto.randomBytes(2).toString('hex').toUpperCase();
+      const h = crypto.createHash('sha256').update(hx(cl.modulus)).update(hx('0' + cl.exponent.slice(2))).update(Buffer.from(me.n, 'base64url')).update(hx('0' + Buffer.from(me.e, 'base64url').toString('hex').replace(/^0+/, ''))).update(Buffer.from(tail, 'hex')).digest();
+      shown = { code: h.subarray(0, 1).toString('hex').toUpperCase() + tail, secret: h }; }
+    else if (m[40]) { const sec = pbDec(m[40][0])[1][0]; sk.write(frame(pb([[1, 2], [2, shown && sec.equals(shown.secret) ? 200 : 402], [41, []]]))); } }));
+  const remSrv = tls.createServer({ ...tvC, requestCert: true, rejectUnauthorized: false }, sk => { let step = 0; const send = b => sk.write(frame(pb(b)));
+    send([[1, [[1, 1], [2, [[1, 'BRAVIA']]]]]]);
+    rd(sk, m => { if (m[1] && step === 0) { step = 1; send([[2, [[1, 1]]]]); } else if (m[2] && step === 1) { step = 2; send([[8, [[1, 7]]]]); send([[40, [[1, tvOn]]]]); send([[50, [[6, 50], [7, tvVol], [8, false]]]]); send([[20, [[1, [[12, 'com.netflix.ninja']]]]]]); }
+      else if (m[9]) assert.equal(pbDec(m[9][0])[1][0], 7); else if (m[10]) { const k = pbDec(m[10][0])[1][0]; keys.push(k); if (k === 26) tvOn = !tvOn; if (k === 24) tvVol++; if (k === 25) tvVol--; } }); });
+  let P = 46466; for (;; P += 2) { try { await new Promise((ok, no) => { remSrv.once('error', no); remSrv.listen(P, '127.0.0.1', ok); }); await new Promise((ok, no) => { pairSrv.once('error', no); pairSrv.listen(P + 1, '127.0.0.1', ok); }); break; } catch { remSrv.close(); } }
+  const store = {}; M6.setStore({ get: k => store[k] ?? null, set: (k, v) => { store[k] = v; } }); const ac = { host: '127.0.0.1:' + P };
+  await assert.rejects(MK.androidtv.items(ac), /tv code/); assert.match(shown.code, /^[0-9A-F]{6}$/);
+  const wrong = (shown.code.slice(0, 2) === '00' ? '01' : '00') + shown.code.slice(2); await assert.rejects(MK.androidtv.items({ ...ac, code: wrong }), /tv wrong code/);   // first byte check, nothing sent
+  await assert.rejects(MK.androidtv.items(ac), /tv code/); const ai = await MK.androidtv.items({ ...ac, code: shown.code.toLowerCase() });
+  assert.deepEqual(ai[0].values, { on: true, volume: 20, muted: false, title: 'Netflix' }); assert.ok(store.atvRemote['127.0.0.1'].cert);
+  await MK.androidtv.act(ac, 'tv', 'volume', 30); assert.equal(tvVol, 15); await MK.androidtv.act(ac, 'tv', 'on', true); assert.deepEqual(keys.filter(k => k === 26), []);
+  await MK.androidtv.act(ac, 'tv', 'on', false); assert.equal(tvOn, false); remSrv.close(); pairSrv.close();
+  // Apple TV: Home's Python side answers (pairing in two steps)
+  let paired = 0; const pins = []; const hk = http.createServer((q, r) => { let b = ''; q.on('data', x => b += x); q.on('end', () => { const j = JSON.parse(b || '{}'); r.setHeader('Content-Type', 'application/json');
+    if (q.url === '/atv/state') { if (paired < 2) { r.statusCode = 400; return r.end('{"error":"tv code"}'); } return r.end(JSON.stringify({ name: 'Apple TV 4K', on: true, playing: true, title: 'Ted Lasso', volume: 40 })); }
+    if (q.url === '/atv/pair') { if (j.pin) { pins.push(j.pin); paired++; } return r.end(JSON.stringify(paired === 0 ? { code: 'Companion' } : paired === 1 ? { code: 'AirPlay' } : { paired: true })); }
+    if (q.url === '/atv/cmd') return r.end(JSON.stringify({ ok: true, ...j })); r.statusCode = 404; r.end('{}'); }); }).listen(0, '127.0.0.1');
+  await new Promise(r => hk.once('listening', r)); const hk0 = process.env.HK_URL; process.env.HK_URL = 'http://127.0.0.1:' + hk.address().port;
+  try {
+    await assert.rejects(MK.appletv.items({ host: '127.0.0.1' }), /tv code$/); await assert.rejects(MK.appletv.items({ host: '127.0.0.1', code: '1234' }), /tv code2/);
+    await assert.rejects(MK.appletv.items({ host: '127.0.0.1', code: '1234' }), /tv code2/);   // same code again is not sent twice
+    const at = await MK.appletv.items({ host: '127.0.0.1', code: '5678' }); assert.deepEqual(pins, ['1234', '5678']); assert.deepEqual(at[0].values, { on: true, playing: true, volume: 40, title: 'Ted Lasso' });
+    process.env.HK_URL = 'mock'; await assert.rejects(MK.appletv.items({ host: '127.0.0.1' }), /atv docker/);
+  } finally { process.env.HK_URL = hk0; hk.close(); }
+  ok('DLNA (SSDP, description, pause falls back to stop, volume), Android TV Remote v2 (code from both certificates, wrong code, volume keys, power) and Apple TV pairing in two steps');
+}
 app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
 { // house engine (CASA_URL + HEAT_VIA): its plan drives the rooms and is edited through Home; proposals keep the house rule
   const http = await import('node:http'); const { spawn } = await import('node:child_process'); const posted = [];
