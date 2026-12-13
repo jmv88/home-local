@@ -241,6 +241,19 @@ const autos = require('./automate').create({ getS: (...a) => getS(...a), setS: (
   presence: () => { const p = presState(); if (HEAT_VIA && CASA_URL && houseOn() && house.presence) return house.presence.mode === 'away' ? 'away' : 'home'; if (getS('away', null) && (!getS('away').until || Date.now() < getS('away').until)) return 'away'; return p ? (p.state === 'home' ? 'home' : 'away') : null; },
   sun: () => { const w = getS('weather', null); if (!w || w.sunrise == null || w.sunset == null) return null; const d0 = new Date().setHours(0, 0, 0, 0); return new Date(w.sunrise).setHours(0, 0, 0, 0) === d0 ? { rise: w.sunrise, set: w.sunset } : { rise: w.sunrise + 86400000 * Math.round((d0 - new Date(w.sunrise).setHours(0, 0, 0, 0)) / 86400000), set: w.sunset + 86400000 * Math.round((d0 - new Date(w.sunset).setHours(0, 0, 0, 0)) / 86400000) }; },
   price: t => { const d = dynNow(t); if (d) return d.level; try { if (erules.cheapNow(new Date(t))) return 'cheap'; if (erules.dearNow(new Date(t))) return 'dear'; } catch {} return null; } });
+// HomeKit bridge (app/hap.js): chosen devices and rooms in Apple Home / Siri; off until the user switches it on
+for (const lg of ['de', 'en', 'ro']) Object.assign(MSG[lg], { de: { hkbPaired: 'Apple Home verbunden', hkbUnpaired: 'Apple Home getrennt' }, en: { hkbPaired: 'Apple Home connected', hkbUnpaired: 'Apple Home disconnected' }, ro: { hkbPaired: 'Apple Home conectat', hkbUnpaired: 'Apple Home deconectat' } }[lg]);
+const hkb = require('./hap').create({ opts: () => hkMock ? { noMdns: true, host: '127.0.0.1', port: 0 } : process.env.HAP_MDNS === 'off' ? { noMdns: true } : {}, getS: (k, d) => getS(k, d), setS: (k, v) => setS(k, v), items: () => autoItems(), log: m => console.error(m),
+  label: x => x.kind === 'room' ? require('../public/rooms-i18n.js').roomTr(x.name, getS('lang', 'de')) : x.name,
+  note: k => note(null, TK(k === 'paired' ? 'hkbPaired' : 'hkbUnpaired')),
+  write: async (x, prop, v) => {
+    if (x.kind === 'room') {   // Apple Home "off" = frost protection 5°, "heat" = back to the last wish (else 20°)
+      if (prop === 'mode') { const last = getS('hkbLast', {}) || {}; return roomSet(x.id, v ? (last[x.id] || 20) : 5, 'Apple Home'); }
+      const t = Math.round(Number(v) * 2) / 2; if (t > 5) setS('hkbLast', { ...(getS('hkbLast', {}) || {}), [x.id]: t }); return roomSet(x.id, t, 'Apple Home');
+    }
+    if (x.id.startsWith('c:')) { if (!CASA_URL) throw new Error('thing'); await casaAct(x.id, prop, v); itemsCache.casaAt = 0; return; }
+    await thingAct(x.id, prop, v); itemsCache.at = 0;
+  } });
 // history of every device value + energy per device (app/history.js)
 const hist = require('./history').create({ db: { prepare: (...a) => db.prepare(...a), exec: (...a) => db.exec(...a) }, items: () => autoItems(), getS: (...a) => getS(...a), setS: (...a) => setS(...a) });
 const powerCt = () => { const v = Number(getS('powerCt', null)); if (v > 0 && v < 200) return v; const p = prices.standard(getS('priceFeed', null)).prices.power; return p ? Math.round(p * 1000) / 10 : null; };
@@ -1128,7 +1141,7 @@ async function api(req, res, url) {
   }
   if (['/api/plus', '/api/heater', '/api/hkv', '/api/oil', '/api/hpcheck'].includes(p)) { const r = await plus.api(req, res, p, m, user, readBody, send); if (r != null) return; }
   // full family access: everything except inviting people and pairing/unpairing the thermostats (main user only)
-  if (user.role === 'family_full' && (p === '/api/users' || (m === 'POST' && ['/api/setup/pair', '/api/setup/unpair', '/api/register'].includes(p)))) return send(res, 403, { error: 'family' });
+  if (user.role === 'family_full' && (p === '/api/users' || (m === 'POST' && ['/api/setup/pair', '/api/setup/unpair', '/api/register', '/api/hkbridge'].includes(p)))) return send(res, 403, { error: 'family' });
   // with HEAT_VIA the other controller runs airing, boost, away and the care rules: refuse instead of pretending
   if (HEAT_VIA && m === 'POST' && ['/api/care'].concat(CASA_URL ? [] : ['/api/away', '/api/limits']).concat(houseOn() ? [] : ['/api/plan', '/api/copy-plan', '/api/energy/apply']).includes(p)) return send(res, 409, { error: 'via' });   // with the house engine the plan is edited there
   if (p === '/api/lang' && m === 'POST') {   // the person's own language, kept on the account so every phone shows the same
@@ -1709,6 +1722,22 @@ ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}${plus.reportHtml(X, e,
     return send(res, 200, { ok: live.ok, at: live.at, devices: [...devs, ...sens] });
   }
   if (p === '/api/ha' && m === 'GET') { const c = getS('haBridge', null) || { on: false, url: process.env.MQTT_URL || 'mqtt://127.0.0.1:1883' }; return send(res, 200, { ...c, url: String(c.url || '').replace(/:\/\/([^:@/]+):[^@/]+@/, '://$1:***@'), info: HA ? HA.info() : null }); }
+  if (p === '/api/hkbridge' && m === 'GET') {
+    let items = []; try { items = (await autoItems()).filter(x => hkb.supported(x)).map(x => ({ id: x.id, name: x.name, kind: x.kind, tn: x.tn })); } catch {}
+    return send(res, 200, { ...hkb.status(), avail: !PUBLIC_DEMO && !HOSTED, items });
+  }
+  if (p === '/api/hkbridge' && m === 'POST') {
+    if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' }); if (HOSTED) return send(res, 403, { error: 'hosted' });
+    const b = await readBody(req);
+    if (b.reset) { await hkb.stop(); hkb.reset(); if ((getS('hkBridge', null) || {}).on) await hkb.start().catch(() => {}); return send(res, 200, hkb.status()); }
+    const c = { on: false, ids: [], port: 51830, ...(getS('hkBridge', null) || {}) };
+    if (b.on != null) c.on = !!b.on;
+    if (Array.isArray(b.ids)) c.ids = [...new Set(b.ids.map(String).filter(x => /^[a-z]:[\w:./-]{1,120}$/.test(x)))].slice(0, 148);
+    if (b.name != null) c.name = String(b.name).replace(/[^\p{L}\p{N} '-]/gu, '').trim().slice(0, 40) || undefined;
+    setS('hkBridge', c);
+    try { if (!c.on) await hkb.stop(); else { await hkb.start(); hkb.refresh(); } } catch (e) { c.on = false; setS('hkBridge', c); return send(res, 409, { error: e.code === 'EADDRINUSE' ? 'port' : 'start' }); }
+    return send(res, 200, hkb.status());
+  }
   if (p === '/api/ha' && m === 'POST') {
     if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' });
     const b = await readBody(req); let u = String(b.url || '').trim(); const old = (getS('haBridge', null) || {}).url || '';
@@ -2441,6 +2470,7 @@ const doctor = doctorLib.create({ db, DRV, live, things, netlist, getS, setS, no
 if (require.main === module) {
   server.listen(PORT, HOST, () => console.log(`Home ${VERSION} on ${HOST}:${PORT}, drivers ${Object.keys(DRV).join(', ')}${READONLY ? ', READONLY' : ''}`));
   if (PUBLIC_DEMO) { seedDemo(); setInterval(seedDemo, 3600000); }
+  if (!PUBLIC_DEMO && !HOSTED) hkb.start().catch(e => console.error('homekit bridge', e.message));
   if (!PUBLIC_DEMO) { setTimeout(() => doctor.run().catch(e => console.error('doctor', e.message)), 90000); setInterval(() => doctor.run().catch(e => console.error('doctor', e.message)), 5 * 60000); }
   if (process.env.SETUP && !getS('setup', null)) {   // answers from the setup wizard on home.jurma.site (lang:devices:run:remote), applied once
     const [lg, dv, run, rm] = String(process.env.SETUP).split(':');

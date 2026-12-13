@@ -1315,6 +1315,66 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   await assert.rejects(MK.unifi.items({ ...uc, pass: 'x' }), /login/); await assert.rejects(MK.unifi.items({ ...uc, macs: 'nix' }), /field:macs/); uni.close();
   ok('Z-Wave JS (schema, values, dimmer/switch commands, sensors, door) and UniFi presence (UniFi OS login, cookie, CSRF)');
 }
+{ // HomeKit bridge: a controller written here from the HAP spec pairs (SRP + Ed25519), verifies (X25519), reads and switches
+  const net = require('node:net'), crypto = require('node:crypto'); const HAP = require('../app/hap.js'); const { tlvEnc, tlvDec } = HAP._tlv;
+  const long = crypto.randomBytes(600); assert.deepEqual(tlvDec(tlvEnc([[6, 1], [3, long], [1, 'ab']])), { 6: Buffer.from([1]), 3: long, 1: Buffer.from('ab') });   // fragments of 255
+  assert.equal(HAP.serviceFor({ kind: 'outlet', values: { on: 1 } }).type, '47'); assert.equal(HAP.serviceFor({ kind: 'pc', values: {} }), null);
+  const H = { 'Content-Type': 'application/json', cookie }; const api = async (b) => { const r = await fetch(base + '/api/hkbridge', b ? { method: 'POST', headers: H, body: JSON.stringify(b) } : { headers: { cookie } }); return [r.status, await r.json()]; };
+  let [st, g] = await api(); assert.equal(st, 200); assert.equal(g.on, false); assert.equal(g.running, false); assert.match(g.code, /^\d{3}-\d{2}-\d{3}$/);
+  const room = g.items.find(x => x.kind === 'room'), sw = g.items.find(x => x.kind === 'outlet' || x.kind === 'light'); assert.ok(room && sw, 'mock has a room and a switch');
+  [st, g] = await api({ on: true, ids: [room.id, sw.id, 'x:nope', '<script>'] }); assert.equal(st, 200); assert.ok(g.running); assert.deepEqual(g.ids, [room.id, sw.id, 'x:nope']);
+  const sk = net.connect(g.port, '127.0.0.1'); await new Promise(r => sk.once('connect', r));
+  let enc = null, rx = 0, tx = 0, inb = Buffer.alloc(0); const waiters = []; const nonce = n => { const b = Buffer.alloc(12); b.writeBigUInt64LE(BigInt(n), 4); return b; };
+  const seal = (k, n, d, aad = Buffer.alloc(0)) => { const c = crypto.createCipheriv('chacha20-poly1305', k, n, { authTagLength: 16 }); c.setAAD(aad, { plaintextLength: d.length }); return Buffer.concat([c.update(d), c.final(), c.getAuthTag()]); };
+  const open = (k, n, d, aad = Buffer.alloc(0)) => { const x = crypto.createDecipheriv('chacha20-poly1305', k, n, { authTagLength: 16 }); x.setAAD(aad, { plaintextLength: d.length - 16 }); x.setAuthTag(d.subarray(-16)); return Buffer.concat([x.update(d.subarray(0, -16)), x.final()]); };
+  let plain = Buffer.alloc(0);
+  sk.on('data', d => { if (enc) { inb = Buffer.concat([inb, d]); while (inb.length >= 2) { const n = inb.readUInt16LE(0); if (inb.length < n + 18) break; plain = Buffer.concat([plain, open(enc.a2c, nonce(rx++), inb.subarray(2, n + 18), inb.subarray(0, 2))]); inb = inb.subarray(n + 18); } } else plain = Buffer.concat([plain, d]); pump(); });
+  function pump() { const e = plain.indexOf('\r\n\r\n'); if (e < 0 || !waiters.length) return; const head = plain.subarray(0, e).toString(); const len = Number((/content-length: *(\d+)/i.exec(head) || [])[1] || 0); if (plain.length < e + 4 + len) return; const body = plain.subarray(e + 4, e + 4 + len); plain = plain.subarray(e + 4 + len); waiters.shift()({ status: Number(head.split(' ')[1]), head, body }); pump(); }
+  const req = (method, path, body, type = 'application/pairing+tlv8') => new Promise(r => { waiters.push(r); const b = body || Buffer.alloc(0); const raw = Buffer.concat([Buffer.from(`${method} ${path} HTTP/1.1\r\nHost: x\r\nContent-Type: ${type}\r\nContent-Length: ${b.length}\r\n\r\n`), b]);
+    if (!enc) return sk.write(raw); const aad = Buffer.alloc(2); aad.writeUInt16LE(raw.length); sk.write(Buffer.concat([aad, seal(enc.c2a, nonce(tx++), raw, aad)])); });
+  assert.equal((await req('GET', '/accessories')).status, 470);   // nothing without pairing
+  const { N, K_SRP } = HAP._srp; const Hs = (...b) => crypto.createHash('sha512').update(Buffer.concat(b)).digest(); const big = b => BigInt('0x' + b.toString('hex')); const pad = (n, l) => Buffer.from(n.toString(16).padStart(l * 2, '0'), 'hex');
+  const mp = (b, e, m) => { let r = 1n; b %= m; while (e > 0n) { if (e & 1n) r = r * b % m; e >>= 1n; b = b * b % m; } return r; };
+  async function setup(pin) {
+    const m2 = tlvDec((await req('POST', '/pair-setup', tlvEnc([[6, 1], [0, 0]]))).body); assert.equal(m2[6][0], 2); if (m2[7]) return { err: m2[7][0] };
+    const salt = m2[2], Bb = m2[3]; assert.equal(Bb.length, 384); const a = big(crypto.randomBytes(32)), A = mp(5n, a, N), Ab = pad(A, 384);
+    const u = big(Hs(Ab, Bb)), x = big(Hs(salt, Hs(Buffer.from('Pair-Setup:' + pin)))); let base = (big(Bb) - K_SRP * mp(5n, x, N)) % N; if (base < 0n) base += N;
+    const K = Hs(pad(mp(base, a + u * x, N), 384)); const hg = Buffer.from(Hs(pad(N, 384)).map((v, i) => v ^ Hs(Buffer.from([5]))[i]));
+    const M1 = Hs(hg, Hs(Buffer.from('Pair-Setup')), salt, Ab, Bb, K);
+    const m4 = tlvDec((await req('POST', '/pair-setup', tlvEnc([[6, 3], [3, Ab], [4, M1]]))).body); if (m4[7]) return { err: m4[7][0] }; assert.deepEqual(m4[4], Hs(Ab, M1, K));
+    return { K };
+  }
+  assert.equal((await setup('000-00-000')).err, 2);   // wrong code
+  const { K } = await setup(g.code); const hk = (salt, info) => Buffer.from(crypto.hkdfSync('sha512', K, salt, info, 32));
+  const ctrl = crypto.generateKeyPairSync('ed25519'); const cpk = Buffer.from(ctrl.publicKey.export({ format: 'jwk' }).x, 'base64url'); const cid = Buffer.from('test-controller');
+  const sig = crypto.sign(null, Buffer.concat([hk('Pair-Setup-Controller-Sign-Salt', 'Pair-Setup-Controller-Sign-Info'), cid, cpk]), ctrl.privateKey); const ek = hk('Pair-Setup-Encrypt-Salt', 'Pair-Setup-Encrypt-Info');
+  const m6 = tlvDec((await req('POST', '/pair-setup', tlvEnc([[6, 5], [5, seal(ek, Buffer.concat([Buffer.alloc(4), Buffer.from('PS-Msg05')]), tlvEnc([[1, cid], [3, cpk], [10, sig]]))]]))).body);
+  const acc = tlvDec(open(ek, Buffer.concat([Buffer.alloc(4), Buffer.from('PS-Msg06')]), m6[5])); const apkLT = acc[3];
+  assert.ok(crypto.verify(null, Buffer.concat([hk('Pair-Setup-Accessory-Sign-Salt', 'Pair-Setup-Accessory-Sign-Info'), acc[1], apkLT]), crypto.createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: apkLT.toString('base64url') }, format: 'jwk' }), acc[10]));
+  assert.equal(tlvDec((await req('POST', '/pair-setup', tlvEnc([[6, 1], [0, 0]]))).body)[7][0], 6);   // already paired: nobody else can pair
+  // pair-verify
+  const eph = crypto.generateKeyPairSync('x25519'); const epk = Buffer.from(eph.publicKey.export({ format: 'jwk' }).x, 'base64url');
+  const v2 = tlvDec((await req('POST', '/pair-verify', tlvEnc([[6, 1], [3, epk]]))).body); const shared = crypto.diffieHellman({ privateKey: eph.privateKey, publicKey: crypto.createPublicKey({ key: { kty: 'OKP', crv: 'X25519', x: v2[3].toString('base64url') }, format: 'jwk' }) });
+  const vk = Buffer.from(crypto.hkdfSync('sha512', shared, 'Pair-Verify-Encrypt-Salt', 'Pair-Verify-Encrypt-Info', 32)); const sub = tlvDec(open(vk, Buffer.concat([Buffer.alloc(4), Buffer.from('PV-Msg02')]), v2[5]));
+  assert.ok(crypto.verify(null, Buffer.concat([v2[3], sub[1], epk]), crypto.createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: apkLT.toString('base64url') }, format: 'jwk' }), sub[10]));
+  const s3 = crypto.sign(null, Buffer.concat([epk, cid, v2[3]]), ctrl.privateKey);
+  assert.equal(tlvDec((await req('POST', '/pair-verify', tlvEnc([[6, 3], [5, seal(vk, Buffer.concat([Buffer.alloc(4), Buffer.from('PV-Msg03')]), tlvEnc([[1, cid], [10, s3]]))]]))).body)[6][0], 4);
+  enc = { c2a: Buffer.from(crypto.hkdfSync('sha512', shared, 'Control-Salt', 'Control-Write-Encryption-Key', 32)), a2c: Buffer.from(crypto.hkdfSync('sha512', shared, 'Control-Salt', 'Control-Read-Encryption-Key', 32)) };
+  const A = JSON.parse((await req('GET', '/accessories')).body).accessories; assert.equal(A.length, 3); assert.equal(A[0].aid, 1);
+  const svc = A.flatMap(a => a.services.filter(s => s.primary).map(s => [a.aid, s])); const th = svc.find(([, s]) => s.type === '4A'); const on = svc.flatMap(([aid, s]) => s.characteristics.filter(c => c.type === '25').map(c => [aid, c]))[0];
+  assert.ok(th && on); const tg = th[1].characteristics.find(c => c.type === '35');
+  const r1 = await req('GET', `/characteristics?id=${on[0]}.${on[1].iid},${th[0]}.${tg.iid}`); assert.equal(r1.status, 200);
+  const put = await req('PUT', '/characteristics', Buffer.from(JSON.stringify({ characteristics: [{ aid: on[0], iid: on[1].iid, value: !on[1].value }, { aid: th[0], iid: tg.iid, value: 19 }] })), 'application/hap+json'); assert.equal(put.status, 204);
+  let its = []; for (let i = 0; i < 20; i++) { its = (await (await fetch(base + '/api/autos', { headers: { cookie } })).json()).items || []; if (its.find(x => x.id === room.id).values.target === 19) break; await new Promise(r => setTimeout(r, 250)); }
+  assert.equal(its.find(x => x.id === sw.id).values.on, !on[1].value); assert.equal(its.find(x => x.id === room.id).values.target, 19);
+  const bad = await req('PUT', '/characteristics', Buffer.from(JSON.stringify({ characteristics: [{ aid: th[0], iid: th[1].characteristics.find(c => c.type === '11').iid, value: 30 }] })), 'application/hap+json'); assert.equal(bad.status, 207);   // current temperature is read-only
+  [st, g] = await api(); assert.ok(g.paired); assert.equal(g.controllers, 1);
+  // removing the only admin pairing unpairs the bridge and drops the connection
+  const rm = tlvDec((await req('POST', '/pairings', tlvEnc([[6, 1], [0, 4], [1, cid]]))).body); assert.equal(rm[6][0], 2); await new Promise(r => sk.once('close', r));
+  [st, g] = await api(); assert.equal(g.paired, false);
+  [st, g] = await api({ on: false }); assert.equal(g.running, false);
+  ok('HomeKit bridge: pairing (SRP, wrong code refused, only one owner), pair-verify, encrypted session, read, switch and room target via Apple Home, unpair');
+}
 app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
 { // house engine (CASA_URL + HEAT_VIA): its plan drives the rooms and is edited through Home; proposals keep the house rule
   const http = await import('node:http'); const { spawn } = await import('node:child_process'); const posted = [];

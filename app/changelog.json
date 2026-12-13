@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.87.0",
+  "date": "2026-12-13",
+  "de": [
+   "Apple Home: ausgewählte Geräte und Räume in der Home-App von Apple, mit Siri, Widgets und Apple Watch. Ohne Cloud, im Heimnetz (Einstellungen > Apple Home)"
+  ],
+  "en": [
+   "Apple Home: chosen devices and rooms in Apple's Home app, with Siri, widgets and Apple Watch. No cloud, on the home network (Settings > Apple Home)"
+  ],
+  "ro": [
+   "Apple Home: aparatele si camerele alese in aplicatia Home de la Apple, cu Siri, widgeturi si Apple Watch. Fara cloud, in reteaua de acasa (Setari > Apple Home)"
+  ]
+ },
+ {
   "v": "0.86.0",
   "date": "2026-12-13",
   "de": [
