@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.88.2",
+  "date": "2026-12-13",
+  "de": [
+   "Erweiterte Hauseinstellungen und Wandbildschirm jetzt in der in Home gewählten Sprache (vorher nur Rumänisch)"
+  ],
+  "en": [
+   "Advanced house settings and the wall screen now in the language chosen in Home (before: Romanian only)"
+  ],
+  "ro": [
+   "Setarile avansate ale casei si ecranul de perete sunt acum in limba aleasa in Home (inainte doar in romana)"
+  ]
+ },
+ {
   "v": "0.88.1",
   "date": "2026-12-13",
   "de": [

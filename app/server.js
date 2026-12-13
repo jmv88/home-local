@@ -1987,7 +1987,8 @@ async function casa(req, res, url) {
   if (!f.startsWith(CASA_PUB + path.sep) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return send(res, 404, { error: 'not found' });
   if (f.endsWith('.html')) {
     res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache', ...SEC, 'Content-Security-Policy': CASA_CSP });
-    return res.end(fs.readFileSync(f, 'utf8').replace(/(\/casa\/(?:app\.js|extra\.js|style\.css))"/g, `$1?v=${VERSION}"`));
+    const lg = ['de', 'en', 'ro'].includes(user.lang) ? user.lang : getS('lang', 'de');   // the engine's pages follow the language chosen in Home
+    return res.end(fs.readFileSync(f, 'utf8').replace('<html lang="ro">', `<html lang="${lg}">`).replace(/(\/casa\/(?:app\.js|extra\.js|i18n\.js|style\.css)|\/(?:rooms|casa)-i18n\.js)"/g, `$1?v=${VERSION}"`));
   }
   res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'max-age=86400', ...SEC, 'Content-Security-Policy': CASA_CSP });
   fs.createReadStream(f).pipe(res);

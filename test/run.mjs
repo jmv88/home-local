@@ -1427,6 +1427,17 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   } finally { process.env.HK_URL = hk0; hk.close(); }
   ok('DLNA (SSDP, description, pause falls back to stop, volume), Android TV Remote v2 (code from both certificates, wrong code, volume keys, power) and Apple TV pairing in two steps');
 }
+{ // the house engine's pages (/casa/, Romanian source) follow the language chosen in Home
+  const vm = require('node:vm'); const src = fs.readFileSync(new URL('../casa/public/i18n.js', import.meta.url), 'utf8');
+  const load = lang => { const w = { alert() {}, confirm() {}, prompt() {} }; vm.runInNewContext(src, { window: w, document: { documentElement: { getAttribute: () => lang }, body: null, addEventListener() {} }, MutationObserver: class { observe() {} }, Intl }); return w.casaUiTr; };
+  const de = load('de'), en = load('en'); assert.equal(load('ro'), undefined);
+  assert.equal(de('Setari avansate ale casei'), 'Erweiterte Hauseinstellungen'); assert.equal(en('Dispozitive'), 'Devices');
+  assert.equal(de('Baie: fereastra deschisa, caldura oprita'), 'Bad: Fenster offen, Wärme aus');
+  assert.equal(en('Maine vine gunoiul: gunoi menajer (negru) si hartie (albastru), scoate-l diseara'), 'Tomorrow is bin day: general waste (black) and paper (blue), put it out tonight');
+  assert.equal(de('Rares-s-S24-FE · sta acasa'), 'Rares-s-S24-FE · bleibt zu Hause'); assert.equal(de('4.8 zile urmarit · plecari in 5 zile · 70 h in retea'), '4.8 Tage verfolgt · weg an 5 Tagen · 70 h im Netz');
+  assert.equal(de('Text, den es nicht gibt'), 'Text, den es nicht gibt');
+  ok('house engine pages: Romanian texts shown in German / English (exact, with numbers, rooms, bins, alerts)');
+}
 app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
 { // house engine (CASA_URL + HEAT_VIA): its plan drives the rooms and is edited through Home; proposals keep the house rule
   const http = await import('node:http'); const { spawn } = await import('node:child_process'); const posted = [];
