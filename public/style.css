@@ -631,3 +631,8 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 .auout ul, .auruns { margin: 6px 0; padding-left: 18px; } .auout li.auok { color: #1f7a3a; } .auout li.aubad { color: #b4480f; } .auruns li { margin: 4px 0; font-size: 13px; }
 .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; } .row3 > label { min-width: 0; }
 .aufld { margin: 8px 0; min-width: 0; } .aufld select, .aufld input { width: 100%; margin: 0; }
+/* history + electricity per device (public/hist.js) */
+.hichart { width: 100%; height: auto; margin: 6px 0; } .svgc .hiband { fill: rgba(255,122,46,.16); stroke: none; }
+.herow { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid rgba(0,0,0,.06); }
+.herow > span:first-child { display: grid; gap: 2px; min-width: 0; } .herow small { color: #5a5e67; font-size: 12.5px; overflow-wrap: anywhere; }
+.hey { display: grid; text-align: right; flex: 0 0 auto; } .hey b { font-size: 16px; }

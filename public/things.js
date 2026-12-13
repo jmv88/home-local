@@ -51,6 +51,7 @@ async function thingsView() {
   if (TH.admin && me && me.hosted) { el.insertAdjacentHTML('beforeend', `<button class="card casa-link" id="fzopen"><b>FRITZ!Box</b><small>${t('fzCard')}</small></button>`); $('#fzopen').onclick = () => { const c = openSheet('<section id="fzs"></section>'); fritzBox(c.querySelector('#fzs'), async () => { closeSheet(); thingsView(); }); }; }
   if (TH.admin && !(me && me.publicDemo) && !(me && me.hosted)) { el.insertAdjacentHTML('beforeend', `<button class="card casa-link" id="netopen"><b>${t('netT')}</b><small>${t('netP')}</small></button>`); $('#netopen').onclick = () => netSheet(); }
   if (window.autosEntry && !(me && me.hosted && !TH.admin)) autosEntry(el);
+  if (window.histEntry) histEntry(el);
   el.querySelectorAll('[data-sys]').forEach(b => b.onclick = () => thForm(TH.things.find(x => x.id === Number(b.dataset.sys))));
   const ha = $('#hkadd'); if (ha) ha.onclick = () => hkPairSheet();
   const ma = $('#mtadd'); if (ma) ma.onclick = () => mtPairSheet();

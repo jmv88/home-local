@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.80.0",
+  "date": "2026-12-13",
+  "de": [
+   "Geräte > Verlauf der Geräte: jeder Messwert jedes Geräts als Kurve, 24 Stunden bis 1 Jahr, mit Minimum und Maximum und CSV-Export (Stundenwerte bleiben für immer)",
+   "Sparen > Strom je Gerät: kWh heute und in 30 Tagen, Kosten im Jahr und die Grundlast in der Nacht für jedes Gerät mit Leistungsmessung; eigener Strompreis einstellbar"
+  ],
+  "en": [
+   "Devices > Device history: every reading of every device as a curve, 24 hours to 1 year, with minimum and maximum and CSV export (hourly values are kept for good)",
+   "Saving > Electricity per device: kWh today and in 30 days, cost per year and the base load at night for every device that measures power; own power price can be set"
+  ],
+  "ro": [
+   "Aparate > Istoricul aparatelor: fiecare valoare a fiecarui aparat ca grafic, de la 24 de ore la 1 an, cu minim si maxim si export CSV (valorile pe ora raman pentru totdeauna)",
+   "Economii > Curent pe aparat: kWh azi si in 30 de zile, costul pe an si consumul de baza noaptea pentru fiecare aparat care masoara puterea; pretul curentului se poate seta"
+  ]
+ },
+ {
   "v": "0.79.0",
   "date": "2026-12-13",
   "de": [

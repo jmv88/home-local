@@ -1,0 +1,95 @@
+// History of every device value and electricity per device (server: app/history.js).
+// Devices > "Device history": pick a device and a value, 24 h / 7 / 30 days / 1 year, min-max band, CSV download.
+// Saving > "Electricity per device": kWh and euros per device, year estimate, base load at night.
+Object.assign(L.de, {
+  hiT: 'Verlauf der Geräte', hiCard: 'Jeder Messwert jedes Geräts: Temperatur, Leistung, ein/aus ... als Kurve, bis zu einem Jahr, mit CSV-Export.',
+  hiP: 'Home schreibt alle 5 Minuten jeden Wert auf. Die einzelnen Punkte bleiben 10 Tage, die Stundenwerte (Minimum, Mittel, Maximum) für immer.',
+  hiNone: 'Noch keine Werte. Die ersten erscheinen etwa 5 Minuten nach dem Start.', hiDev: 'Gerät', hiVal: 'Wert', hiCsv: 'Als CSV laden', hiSince: 'Aufgezeichnet seit {x}',
+  hiR: { '24h': '24 Std.', '7d': '7 Tage', '30d': '30 Tage', '1y': '1 Jahr' }, hiMin: 'Min.', hiMax: 'Max.', hiAvg: 'Mittel', hiOnShare: 'eingeschaltet {p} % der Zeit', hiNoData: 'Keine Werte in diesem Zeitraum.',
+  heT: 'Strom je Gerät', heP: 'Aus der Leistung der Geräte mit Messung (Steckdosen, Zähler). Die Grundlast ist, was nachts zwischen 2 und 5 Uhr mindestens läuft.',
+  heToday: 'heute', he30: '30 Tage', heYear: 'im Jahr etwa', heBase: 'Grundlast {w} W, etwa {e} im Jahr', heBaseAll: 'Alle Geräte zusammen laufen nachts mindestens mit {w} W: etwa {e} im Jahr nur dafür.',
+  heCt: 'Strompreis (ct/kWh)', heCtStd: 'leer = Durchschnitt in Deutschland', heLearn: 'Noch {d} Tage Messung, dann ist die Jahresschätzung belastbar.',
+});
+Object.assign(L.en, {
+  hiT: 'Device history', hiCard: 'Every reading of every device: temperature, power, on/off ... as a curve, up to a year, with CSV export.',
+  hiP: 'Home writes down every value every 5 minutes. Single points are kept 10 days, hourly values (minimum, mean, maximum) for good.',
+  hiNone: 'No values yet. The first ones appear about 5 minutes after the start.', hiDev: 'Device', hiVal: 'Value', hiCsv: 'Download as CSV', hiSince: 'Recorded since {x}',
+  hiR: { '24h': '24 h', '7d': '7 days', '30d': '30 days', '1y': '1 year' }, hiMin: 'Min', hiMax: 'Max', hiAvg: 'Mean', hiOnShare: 'switched on {p} % of the time', hiNoData: 'No values in this period.',
+  heT: 'Electricity per device', heP: 'From the power of devices that measure it (plugs, meters). The base load is what runs at least at night between 2 and 5.',
+  heToday: 'today', he30: '30 days', heYear: 'per year about', heBase: 'base load {w} W, about {e} a year', heBaseAll: 'All devices together run at least {w} W at night: about {e} a year just for that.',
+  heCt: 'Power price (ct/kWh)', heCtStd: 'empty = German average', heLearn: '{d} more days of measuring, then the year estimate is reliable.',
+});
+Object.assign(L.ro, {
+  hiT: 'Istoricul aparatelor', hiCard: 'Fiecare valoare a fiecarui aparat: temperatura, putere, pornit/oprit ... ca grafic, pana la un an, cu export CSV.',
+  hiP: 'Home noteaza fiecare valoare la fiecare 5 minute. Punctele raman 10 zile, valorile pe ora (minim, medie, maxim) pentru totdeauna.',
+  hiNone: 'Inca nu sunt valori. Primele apar la cam 5 minute dupa pornire.', hiDev: 'Aparat', hiVal: 'Valoare', hiCsv: 'Descarca CSV', hiSince: 'Inregistrat din {x}',
+  hiR: { '24h': '24 h', '7d': '7 zile', '30d': '30 zile', '1y': '1 an' }, hiMin: 'Min.', hiMax: 'Max.', hiAvg: 'Medie', hiOnShare: 'pornit {p} % din timp', hiNoData: 'Nu sunt valori in perioada asta.',
+  heT: 'Curent pe aparat', heP: 'Din puterea aparatelor care o masoara (prize, contoare). Consumul de baza e ce merge cel putin noaptea intre 2 si 5.',
+  heToday: 'azi', he30: '30 zile', heYear: 'pe an cam', heBase: 'consum de baza {w} W, cam {e} pe an', heBaseAll: 'Toate aparatele impreuna merg noaptea cu cel putin {w} W: cam {e} pe an doar pentru asta.',
+  heCt: 'Pretul curentului (ct/kWh)', heCtStd: 'gol = media din Germania', heLearn: 'Inca {d} zile de masurat, apoi estimarea pe an e sigura.',
+});
+L.de.guide.push(['Verlauf und Strom je Gerät', 'Geräte > Verlauf der Geräte: jedes Gerät und jeder Wert als Kurve (24 Stunden bis 1 Jahr), mit Minimum und Maximum, als CSV ladbar. Sparen > Strom je Gerät: kWh heute und in 30 Tagen, Kosten im Jahr und die Grundlast in der Nacht, für alle Geräte mit Leistungsmessung.']);
+L.en.guide.push(['History and electricity per device', 'Devices > Device history: every device and every value as a curve (24 hours to 1 year), with minimum and maximum, downloadable as CSV. Saving > Electricity per device: kWh today and in 30 days, cost per year and the base load at night, for every device that measures power.']);
+L.ro.guide.push(['Istoric si curent pe aparat', 'Aparate > Istoricul aparatelor: fiecare aparat si fiecare valoare ca grafic (24 de ore pana la 1 an), cu minim si maxim, de descarcat ca CSV. Economii > Curent pe aparat: kWh azi si in 30 de zile, costul pe an si consumul de baza noaptea, pentru toate aparatele care masoara puterea.']);
+
+const hiNum = (v, d = 1) => v == null ? '--' : Number(v).toLocaleString(lang === 'en' ? 'en-GB' : 'de-DE', { maximumFractionDigits: d });
+const hiEur = v => v == null ? '--' : Number(v).toLocaleString(lang === 'en' ? 'en-GB' : 'de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: v >= 100 ? 0 : 2 });
+const hiName = x => (typeof auItemName === 'function' ? auItemName(x) : roomTr(x.name, lang));
+const hiProp = p => (t('auProps') || {})[p] || p;
+function hiChart(pts, bool, range) {
+  if (pts.length < 2) return `<p class="muted">${t('hiNoData')}</p>`;
+  const W = 320, H = 120, t0 = pts[0].at, t1 = pts[pts.length - 1].at;
+  let lo = Math.min(...pts.map(p => p.mn ?? p.v)), hi = Math.max(...pts.map(p => p.mx ?? p.v)); if (bool) { lo = 0; hi = 1; } if (hi - lo < 1e-6) { hi += 1; lo -= 1; }
+  const pad = (hi - lo) * 0.08; const pos = lo >= 0; lo -= bool ? 0 : pad; hi += bool ? 0 : pad; if (pos) lo = Math.max(0, lo);
+  const x = at => ((at - t0) / Math.max(1, t1 - t0)) * W, y = v => H - ((v - lo) / (hi - lo)) * H;
+  const band = pts.some(p => p.mn != null && p.mx != null && p.mx - p.mn > 1e-9) ? `<path class="hiband" d="${pts.map((p, i) => (i ? 'L' : 'M') + x(p.at).toFixed(1) + ' ' + y(p.mx).toFixed(1)).join(' ')} ${pts.slice().reverse().map(p => 'L' + x(p.at).toFixed(1) + ' ' + y(p.mn).toFixed(1)).join(' ')} Z"/>` : '';
+  const line = bool ? pts.map((p, i) => (i ? `L${x(p.at).toFixed(1)} ${y(pts[i - 1].v).toFixed(1)} ` : 'M') + x(p.at).toFixed(1) + ' ' + y(p.v).toFixed(1)).join(' ') : pts.map((p, i) => (i ? 'L' : 'M') + x(p.at).toFixed(1) + ' ' + y(p.v).toFixed(1)).join(' ');
+  const fmt = at => { const d = new Date(at); return range === '24h' ? d.toTimeString().slice(0, 5) : d.toLocaleDateString(lang === 'en' ? 'en-GB' : 'de-DE', { day: 'numeric', month: 'numeric' }); };
+  return `<svg viewBox="0 0 ${W} ${H + 14}" class="svgc hichart">${band}<path d="${line}" class="cl"/>${bool ? '' : `<text x="2" y="10" class="ax">${hiNum(hi)}</text><text x="2" y="${H - 2}" class="ax">${hiNum(lo)}</text>`}
+    <text x="0" y="${H + 13}" class="ax">${fmt(t0)}</text><text x="${W}" y="${H + 13}" class="ax" text-anchor="end">${fmt(t1)}</text></svg>`;
+}
+async function histEntry(el) {
+  if (!el) return;
+  el.insertAdjacentHTML('beforeend', `<button class="card casa-link" id="hiopen"><b>${t('hiT')}</b><small>${t('hiCard')}</small></button>`);
+  el.querySelector('#hiopen').onclick = () => histSheet();
+}
+async function histSheet(pre) {
+  const c = openSheet(`<section id="his"><h2>${t('hiT')}</h2><p class="muted">...</p></section>`); const box = c.querySelector('#his');
+  let L2; try { L2 = (await api('/api/hist/list')).list; } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  if (!L2.length) { box.innerHTML = `<h2>${t('hiT')}</h2><p class="muted">${t('hiP')}</p><p>${t('hiNone')}</p>`; return; }
+  L2.sort((a, b) => hiName(a).localeCompare(hiName(b)));
+  let cur = (pre && L2.find(x => x.id === pre)) || L2[0]; let prop = cur.props.includes('power') ? 'power' : cur.props.includes('temp') ? 'temp' : cur.props[0]; let range = '24h';
+  const draw = async () => {
+    box.innerHTML = `<h2>${t('hiT')}</h2><p class="muted">${t('hiP')}</p>
+      <label>${t('hiDev')}<select id="hidev">${L2.map(x => `<option value="${esc(x.id)}" ${x.id === cur.id ? 'selected' : ''}>${esc(hiName(x))}</option>`).join('')}</select></label>
+      <label>${t('hiVal')}<select id="hiprop">${cur.props.map(p => `<option value="${esc(p)}" ${p === prop ? 'selected' : ''}>${esc(hiProp(p))}</option>`).join('')}</select></label>
+      <div class="seg">${['24h', '7d', '30d', '1y'].map(r => `<button class="${r === range ? 'on' : ''}" data-r="${r}">${t('hiR')[r]}</button>`).join('')}</div>
+      <div id="hich"><p class="muted">...</p></div>
+      <p class="muted"><small>${t('hiSince', { x: new Date(cur.since).toLocaleDateString(lang === 'en' ? 'en-GB' : 'de-DE') })}</small></p>
+      <a class="btn wide" id="hicsv" href="/api/hist/csv?id=${encodeURIComponent(cur.id)}&prop=${encodeURIComponent(prop)}&range=${range}" download>${t('hiCsv')}</a>`;
+    box.querySelector('#hidev').onchange = e => { cur = L2.find(x => x.id === e.target.value); prop = cur.props.includes(prop) ? prop : cur.props.includes('power') ? 'power' : cur.props[0]; draw(); };
+    box.querySelector('#hiprop').onchange = e => { prop = e.target.value; draw(); };
+    box.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { range = b.dataset.r; draw(); });
+    let j; try { j = await api(`/api/hist?id=${encodeURIComponent(cur.id)}&prop=${encodeURIComponent(prop)}&range=${range}`); } catch (e) { box.querySelector('#hich').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+    const pts = j.points, bool = pts.length && pts.every(p => (p.mn ?? p.v) >= 0 && (p.mx ?? p.v) <= 1) && ['on', 'contact', 'motion', 'occupancy', 'open', 'leak', 'smoke', 'window', 'heating', 'active'].includes(prop);
+    const vals = pts.map(p => p.v); const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+    box.querySelector('#hich').innerHTML = hiChart(pts, bool, range) + (pts.length ? `<p class="muted">${bool ? t('hiOnShare', { p: Math.round(avg * 100) }) : `${t('hiMin')} ${hiNum(Math.min(...pts.map(p => p.mn ?? p.v)))} · ${t('hiAvg')} ${hiNum(avg)} · ${t('hiMax')} ${hiNum(Math.max(...pts.map(p => p.mx ?? p.v)))}`}</p>` : '');
+  };
+  draw();
+}
+async function histEnergyCard(anchor) {
+  if (!anchor) return; let E; try { E = await api('/api/hist/energy'); } catch { return; }
+  if (!E.devices.length) return;
+  const ro = !(S && S.role !== 'family') || (me && me.publicDemo);
+  const el = document.createElement('section'); el.className = 'card'; anchor.after(el);
+  const draw = () => {
+    const minDays = Math.min(...E.devices.map(d => d.days));
+    el.innerHTML = `<h2>${t('heT')}</h2><p class="muted">${t('heP')}</p>
+      ${E.devices.map(d => `<div class="herow"><span><b>${esc(hiName(d))}</b><small>${t('heToday')} ${hiNum(d.today, 2)} kWh · ${t('he30')} ${hiNum(d.d30, 1)} kWh${d.eur30 != null ? ' (' + hiEur(d.eur30) + ')' : ''}</small>${d.base != null && d.base >= 1 ? `<small>${t('heBase', { w: hiNum(d.base, 0), e: hiEur(d.eurBase) })}</small>` : ''}</span><span class="hey">${d.eurYear != null ? `<small>${t('heYear')}</small><b>${hiEur(d.eurYear)}</b>` : ''}</span></div>`).join('')}
+      ${E.base >= 1 && E.baseEurYear != null ? `<p class="etip">${t('heBaseAll', { w: hiNum(E.base, 0), e: hiEur(E.baseEurYear) })}</p>` : ''}
+      ${minDays < 7 ? `<p class="muted"><small>${t('heLearn', { d: Math.ceil(7 - minDays) })}</small></p>` : ''}
+      ${ro ? '' : `<label>${t('heCt')}<input type="number" inputmode="decimal" step="0.1" min="1" max="199" id="hect" value="${E.ct ?? ''}" placeholder="${t('heCtStd')}"></label>`}`;
+    const ct = el.querySelector('#hect'); if (ct) ct.onchange = async () => { try { E = await api('/api/hist/energy', { ct: ct.value === '' ? null : Number(ct.value) }); draw(); } catch {} };
+  };
+  draw();
+}

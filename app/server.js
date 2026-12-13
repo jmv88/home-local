@@ -240,6 +240,9 @@ const autos = require('./automate').create({ getS: (...a) => getS(...a), setS: (
   presence: () => { const p = presState(); if (HEAT_VIA && CASA_URL && houseOn() && house.presence) return house.presence.mode === 'away' ? 'away' : 'home'; if (getS('away', null) && (!getS('away').until || Date.now() < getS('away').until)) return 'away'; return p ? (p.state === 'home' ? 'home' : 'away') : null; },
   sun: () => { const w = getS('weather', null); if (!w || w.sunrise == null || w.sunset == null) return null; const d0 = new Date().setHours(0, 0, 0, 0); return new Date(w.sunrise).setHours(0, 0, 0, 0) === d0 ? { rise: w.sunrise, set: w.sunset } : { rise: w.sunrise + 86400000 * Math.round((d0 - new Date(w.sunrise).setHours(0, 0, 0, 0)) / 86400000), set: w.sunset + 86400000 * Math.round((d0 - new Date(w.sunset).setHours(0, 0, 0, 0)) / 86400000) }; },
   price: t => { const d = dynNow(t); if (d) return d.level; try { if (erules.cheapNow(new Date(t))) return 'cheap'; if (erules.dearNow(new Date(t))) return 'dear'; } catch {} return null; } });
+// history of every device value + energy per device (app/history.js)
+const hist = require('./history').create({ db: { prepare: (...a) => db.prepare(...a), exec: (...a) => db.exec(...a) }, items: () => autoItems(), getS: (...a) => getS(...a), setS: (...a) => setS(...a) });
+const powerCt = () => { const v = Number(getS('powerCt', null)); if (v > 0 && v < 200) return v; const p = prices.standard(getS('priceFeed', null)).prices.power; return p ? Math.round(p * 1000) / 10 : null; };
 const deg = v => getS('lang', 'de') === 'en' ? String(v) : String(v).replace('.', ',');
 const T = (k, v = {}) => TL(getS('lang', 'de'), k, v);
 // texts in any language: numbers get the language's decimal sign
@@ -1079,6 +1082,15 @@ async function api(req, res, url) {
   }
   if (user.role === 'family' && m === 'POST' && !FAMILY_OK.includes(p)) return send(res, 403, { error: 'family' });
   if (p === '/api/sleep' && m === 'POST') { const b = await readBody(req); plus.sleepSet(b.on ? 'sleep' : 'wake', user.name); Object.keys(st.sent).forEach(k => delete st.sent[k]); setTimeout(scheduleTick, 50); return send(res, 200, { sleep: plus.sleepOn() }); }
+  if (p === '/api/hist/list' && m === 'GET') return send(res, 200, { list: hist.list() });
+  if ((p === '/api/hist' || p === '/api/hist/csv') && m === 'GET') {
+    const id = url.searchParams.get('id') || '', prop = url.searchParams.get('prop') || '', range = url.searchParams.get('range') || '24h';
+    if (!/^[a-z]:[\w:.\-/]{1,160}$/.test(id) || !/^[a-zA-Z]{1,20}$/.test(prop) || !['24h', '7d', '30d', '1y'].includes(range)) return send(res, 400, { error: 'hist' });
+    if (p === '/api/hist') return send(res, 200, { id, prop, range, points: hist.series(id, prop, range) });
+    const body = hist.csv(id, prop, range); res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="home-${prop}-${range}.csv"`, 'Cache-Control': 'no-store' }); return res.end(body);
+  }
+  if (p === '/api/hist/energy' && m === 'GET') return send(res, 200, hist.energy(powerCt()));
+  if (p === '/api/hist/energy' && m === 'POST') { if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' }); const b = await readBody(req); const v = b.ct == null || b.ct === '' ? null : Number(b.ct); if (v != null && !(v > 0 && v < 200)) return send(res, 400, { error: 'ct' }); setS('powerCt', v); return send(res, 200, hist.energy(powerCt())); }
   if (p === '/api/autos' && m === 'GET') {   // rules, scenes, their traces and what can be picked
     let items = []; try { items = await autoItems(); } catch {}
     return send(res, 200, { ...autos.view(), items: items.map(x => ({ id: x.id, kind: x.kind, name: x.name, values: x.values || {} })), sun: (() => { const w = getS('weather', null); return w ? { rise: w.sunrise, set: w.sunset } : null; })(), presence: !!(presState() || (HEAT_VIA && CASA_URL)), price: !!(dynNow() || erules.tier()), demo: PUBLIC_DEMO });
@@ -2392,6 +2404,6 @@ if (require.main === module) {
     const lan = () => { const ls = http.createServer((q, r) => server.emit('request', q, r)); ls.on('connection', so => { so.isLan = true; }); ls.on('error', e => { console.error('lan listen', e.code); setTimeout(lan, 60000); }); ls.listen(lp, lh, () => console.log(`home network: ${LAN_URL}`)); };
     lan();
   }
-  loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => autos.tick().catch(e => console.error('autos', e.message)), 30000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
+  loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => autos.tick().catch(e => console.error('autos', e.message)), 30000); setTimeout(() => hist.tick().catch(() => {}), 60000); setInterval(() => hist.tick().catch(e => console.error('hist', e.message)), 5 * 60000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
 }
 module.exports = { plus, erules, R, TK, summerNow, shadeTick, shadeCfg, mouldRisk, arriveLog, usualArrival, comingSoon, dayType, calHome, awayLimit, manualLog, learnSuggest, learnRows, learnApply, health, healthSlow, healthCache: () => healthCache, review, smartCount, rateCache, flowAdvice, sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };

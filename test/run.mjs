@@ -1029,6 +1029,32 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   const te = await fetch(base + '/api/autos/test', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ rule: { name: 'x', when: { type: 'time', at: '07:00' }, do: [{ type: 'device', id: lamp.id, prop: 'on', v: false }] } }) }); assert.equal(te.status, 200); assert.ok((await te.json()).acts[0].ok);
   ok('rules and scenes: time + days + presence, wait, value held for minutes (washer done), sunset offset, room temperature, failing device traced, skipped runs traced, loop protection, test without switching, scene from current state, API');
 }
+{ // history of every device value, hourly roll-up, energy per device and base load (app/history.js)
+  const { DatabaseSync } = await import('node:sqlite'); const mdb = new DatabaseSync(':memory:'); const SS = {};
+  let W = 2000; const lamp = { on: true, brightness: 50 };
+  const Hs = require('../app/history.js').create({ db: mdb, getS: (k, d) => k in SS ? SS[k] : d, setS: (k, v) => { SS[k] = v; },
+    items: async () => [{ id: 'd:1:fridge', kind: 'outlet', name: 'Kühlschrank', values: { on: true, power: W } }, { id: 'h:x/1', kind: 'light', name: 'Lampe', values: lamp }, { id: 'r:z', kind: 'room', name: 'R', values: { temp: 20 } }, { id: 'h:x/2', kind: 'sensor', name: 'S', values: { label: 'x', temp: null } }] });
+  const t0 = new Date(2027, 0, 4, 0, 0).getTime();   // Monday 00:00
+  for (let m = 0; m < 4 * 24 * 60; m += 5) { const h = new Date(t0 + m * 60000).getHours(); W = h >= 2 && h < 5 ? 40 : 2000; lamp.on = h >= 18; await Hs.tick(t0 + m * 60000); }
+  const now = t0 + 4 * 24 * 60 * 60000 - 60000;
+  assert.equal(mdb.prepare("SELECT COUNT(*) n FROM hist WHERE id='r:z'").get().n, 0, 'rooms not here'); assert.equal(mdb.prepare("SELECT COUNT(*) n FROM hist WHERE id='h:x/2'").get().n, 0, 'no numbers, nothing kept');
+  const hh = mdb.prepare("SELECT * FROM hist_h WHERE id='d:1:fridge' AND prop='power' ORDER BY hour").all(); assert.equal(hh.length, 4 * 24 - 1, 'finished hours rolled up'); assert.equal(hh[0].av, 2000); assert.equal(hh[3].av, 40);
+  const s24 = Hs.series('h:x/1', 'on', '24h', now); assert.ok(s24.length > 280 && s24.length <= 289, 'raw 5-minute points for a day');
+  const s7 = Hs.series('d:1:fridge', 'power', '7d', now); assert.equal(s7.length, 96, 'hours for a week (finished + current)');
+  const e = Hs.energy(35, now); const f = e.devices.find(d => d.id === 'd:1:fridge');
+  assert.ok(Math.abs(f.today - (21 * 2 + 3 * 0.04) ) < 2.1, 'kWh today ' + f.today); assert.equal(f.base, 40, 'base load = lowest night hour'); assert.equal(Math.round(f.baseYear), 350); assert.equal(f.eurBase, Math.round(350.4 * 35) / 100);
+  assert.ok(f.year > 15000 && f.year < 16500, 'year estimate ' + f.year); assert.equal(e.devices.length, 1, 'only devices with power');
+  assert.match(Hs.csv('d:1:fridge', 'power', '7d'), /^time;value;min;max\n\d{4}-/);
+  // raw points older than 10 days go, hours stay
+  await Hs.tick(t0 + 12 * 86400000); assert.equal(mdb.prepare("SELECT COUNT(*) n FROM hist WHERE at < ?").get(t0 + 2 * 86400000).n, 0); assert.ok(mdb.prepare("SELECT COUNT(*) n FROM hist_h").get().n > 200);
+  assert.ok(Hs.list().some(x => x.id === 'h:x/1' && x.props.includes('brightness') && x.name === 'Lampe'));
+  // through the server
+  const r1 = await fetch(base + '/api/hist?id=x&prop=on', { headers: { cookie } }); assert.equal(r1.status, 400);
+  const r2 = await fetch(base + '/api/hist?id=h:hk-demo/2/8&prop=on&range=7d', { headers: { cookie } }); assert.equal(r2.status, 200); assert.ok(Array.isArray((await r2.json()).points));
+  const r3 = await fetch(base + '/api/hist/energy', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ ct: 31.5 }) }); assert.equal((await r3.json()).ct, 31.5);
+  const r4 = await fetch(base + '/api/hist/energy', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ ct: -3 }) }); assert.equal(r4.status, 400);
+  ok('history: every device value every 5 min, hourly roll-up kept, raw 10 days, chart ranges, CSV, energy per device with base load and year estimate, API');
+}
 app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
 { // house engine (CASA_URL + HEAT_VIA): its plan drives the rooms and is edited through Home; proposals keep the house rule
   const http = await import('node:http'); const { spawn } = await import('node:child_process'); const posted = [];
