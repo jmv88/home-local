@@ -528,11 +528,12 @@ async function settings() {
     shell(`<header class="top"><div><h1>${t('settings')}</h1><p>${t('famIs', { n: esc(me.user) })}</p></div></header>
       <div class="card langc"><label>${t('lang')}<select id="langsel">${['de', 'en', 'ro'].map(l => `<option value="${l}" ${lang === l ? 'selected' : ''}>${{ de: 'Deutsch', en: 'English', ro: 'Romana' }[l]}</option>`).join('')}</select></label></div>
       <section class="card" id="pushc"></section>
+      <section class="card"><h3>${t('feelT')}</h3><div id="feelc"></div></section>
       <form class="card" id="pw"><h3>${t('password')}</h3><label>${t('oldPass')}<input type="password" name="old" autocomplete="current-password" required></label><label>${t('newPass')}<input type="password" name="pass" autocomplete="new-password" required minlength="8"></label><p class="err" id="pwerr"></p><button class="btn">${t('save')}</button></form>
       ${me.publicDemo ? '' : `<form class="card" id="qrc"><h3>${t('qlDevT')}</h3><p class="muted">${t('qlDevP')}</p><div class="row2"><input name="c" maxlength="7" autocomplete="off" autocapitalize="characters" placeholder="ABC-DEF"><button class="btn">${t('qlDevGo')}</button></div><button type="button" class="btn wide" id="qrscan">${t('qlScan')}</button></form>`}
       <div class="card" id="helpc"></div>
       <div class="card row2"><button class="btn" id="hlp">${t('help')}</button><button class="btn" id="lo">${t('logout')}</button></div>`);
-    bindTabs(); pushSection($('#pushc')); lanSection(); helpSection(); { const g = document.createElement('section'); g.className = 'card'; g.innerHTML = `<h3>${t('geoT')}</h3><div></div>`; $('#pushc').closest('.card, section').after(g); geoSection(g.querySelector('div')); }
+    bindTabs(); pushSection($('#pushc')); if (window.feelSection) feelSection($('#feelc')); lanSection(); helpSection(); { const g = document.createElement('section'); g.className = 'card'; g.innerHTML = `<h3>${t('geoT')}</h3><div></div>`; $('#pushc').closest('.card, section').after(g); geoSection(g.querySelector('div')); }
     $('#langsel').onchange = async e => { lang = e.target.value; localStorage.setItem('tl_lang', lang); sessionStorage.setItem('tl_dlang', lang); await api('/api/lang', { lang }); me.lang = lang; pushLang(); S = await api('/api/state'); settings(); };
     $('#pw').onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target); try { await api('/api/password', { old: f.get('old'), pass: f.get('pass') }); $('#pwerr').textContent = t('saved'); e.target.reset(); } catch (x) { $('#pwerr').textContent = t(x.code === 'pass8' ? 'pass8' : 'wrong'); } };
     if (me.cloud) $('#pw').innerHTML = `<p class="muted">${t('clAccP')}</p><a class="btn" href="/konto">${t('clAcc')}</a>`;
@@ -542,6 +543,7 @@ async function settings() {
   }
   if (me.publicDemo) {
     shell(`<header class="top"><div><h1>${t('settings')}</h1></div></header><div class="card"><label>${t('lang')}<select id="dl">${['de', 'en', 'ro'].map(l => `<option value="${l}" ${lang === l ? 'selected' : ''}>${{ de: 'Deutsch', en: 'English', ro: 'Romana' }[l]}</option>`).join('')}</select></label><p class="muted">${t('demoSet')}</p></div><section class="card" id="pres"></section>`);
+    $('#app .card').insertAdjacentHTML('afterend', `<section class="card"><h3>${t('feelT')}</h3><div id="feelc"></div></section>`); if (window.feelSection) feelSection($('#feelc'));
     bindTabs(); presSection(); $('#dl').onchange = e => { lang = e.target.value; localStorage.setItem('tl_lang', lang); sessionStorage.setItem('tl_dlang', lang); settings(); }; return;
   }
   const s = await api('/api/settings');

@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.93.1",
+  "date": "2026-12-14",
+  "de": [
+   "Sehr schmale Handys (iPhone SE der 1. Generation): der Plus-Knopf der Raumtemperatur passt wieder ganz auf den Bildschirm",
+   "Die Einstellung „Vibration beim Tippen“ gibt es jetzt auch für Familienmitglieder und in der Demo"
+  ],
+  "en": [
+   "Very narrow phones (1st generation iPhone SE): the plus button of the room temperature fits on the screen again",
+   "The \"Vibrate on tap\" setting is now also there for family members and in the demo"
+  ],
+  "ro": [
+   "Telefoane foarte inguste (iPhone SE prima generatie): butonul plus de la temperatura camerei incape din nou pe ecran",
+   "Setarea \"Vibratie la apasare\" exista acum si pentru membrii familiei si in demo"
+  ]
+ },
+ {
   "v": "0.93.0",
   "date": "2026-12-14",
   "de": [
