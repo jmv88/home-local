@@ -1427,7 +1427,8 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   } finally { process.env.HK_URL = hk0; hk.close(); }
   ok('DLNA (SSDP, description, pause falls back to stop, volume), Android TV Remote v2 (code from both certificates, wrong code, volume keys, power) and Apple TV pairing in two steps');
 }
-{ // the house engine's pages (/casa/, Romanian source) follow the language chosen in Home
+if (!fs.existsSync(new URL('../casa/public/i18n.js', import.meta.url))) ok('house engine pages: skipped, casa/ is not part of this copy (public repo)');
+else { // the house engine's pages (/casa/, Romanian source) follow the language chosen in Home
   const vm = require('node:vm'); const src = fs.readFileSync(new URL('../casa/public/i18n.js', import.meta.url), 'utf8');
   const load = lang => { const w = { alert() {}, confirm() {}, prompt() {} }; vm.runInNewContext(src, { window: w, document: { documentElement: { getAttribute: () => lang }, body: null, addEventListener() {} }, MutationObserver: class { observe() {} }, Intl }); return w.casaUiTr; };
   const de = load('de'), en = load('en'); assert.equal(load('ro'), undefined);
