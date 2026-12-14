@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.93.0",
+  "date": "2026-12-14",
+  "de": [
+   "Knöpfe reagieren sofort sichtbar beim Antippen, pulsieren solange das Haus antwortet, zeigen kurz einen grünen Ring wenn es geklappt hat und wackeln wenn nicht",
+   "Neue Einstellung „Bedienung“: Vibration beim Tippen, nur für dieses Gerät (aus, bis man sie einschaltet)"
+  ],
+  "en": [
+   "Buttons respond visibly the moment you tap them, pulse while the house answers, show a short green ring when it worked and shake when it did not",
+   "New setting \"Controls\": vibrate on tap, only for this device (off until you turn it on)"
+  ],
+  "ro": [
+   "Butoanele raspund vizibil imediat ce le atingi, pulseaza cat timp casa raspunde, arata scurt un inel verde cand a mers si tremura cand nu",
+   "Setare noua \"Butoane\": vibratie la apasare, doar pe acest aparat (oprita pana o pornesti)"
+  ]
+ },
+ {
   "v": "0.92.1",
   "date": "2026-12-14",
   "de": [

@@ -550,6 +550,7 @@ async function settings() {
     <div class="card langc"><label>${t('lang')}<select id="langsel">${['de', 'en', 'ro'].map(l => `<option value="${l}" ${lang === l ? 'selected' : ''}>${{ de: 'Deutsch', en: 'English', ro: 'Romana' }[l]}</option>`).join('')}</select></label></div>
     <div class="card"><h3>${t('roomsT')}</h3><div class="row2"><button class="btn" id="mgr">${t('manage')}</button><button class="btn" id="adddev">${t('addRad')}</button><button class="btn" id="hlp">${t('help')}</button></div></div>
     ${F(t('pushT'), '<div id="pushc"></div>', 'push')}
+    ${F(t('feelT'), '<div id="feelc"></div>', 'feel')}
     ${me.lanOn || me.lan ? F(t('lanT'), '<div id="lanc"></div>', 'lan') : ''}
     ${F(t('general'), `<form id="sf">
       <fieldset><legend>${t('weekendDays')}</legend><div class="days">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label class="dchip"><input type="checkbox" name="wd" value="${d}" ${s.weekend.includes(d) ? 'checked' : ''}><span>${t('days')[d]}</span></label>`).join('')}</div></fieldset>
@@ -593,7 +594,7 @@ async function settings() {
   };
   $('#langsel').onchange = async e => { lang = e.target.value; localStorage.setItem('tl_lang', lang); sessionStorage.setItem('tl_dlang', lang); await api('/api/settings', { lang }); pushLang(); S = await api('/api/state'); me.lang = lang; settings(); };
   $('#news').onclick = () => { view = 'news'; render(); scrollTo(0, 0); }; updSection($('#upd'));
-  presSection(); pushSection($('#pushc')); lanSection(); helpSection(); cloudSection(); doctorSection(); famSection($('#fam')); careSection($('#carec')); geoSection($('#geoc')); haSection($('#hac')); hkbSection($('#hkbc')); healthSection($('#hlc')); icsSection($('#icsc')); if (window.widgetSection) widgetSection($('#wgc')); bkSection($('#bkc'));
+  presSection(); pushSection($('#pushc')); if (window.feelSection) feelSection($('#feelc')); lanSection(); helpSection(); cloudSection(); doctorSection(); famSection($('#fam')); careSection($('#carec')); geoSection($('#geoc')); haSection($('#hac')); hkbSection($('#hkbc')); healthSection($('#hlc')); icsSection($('#icsc')); if (window.widgetSection) widgetSection($('#wgc')); bkSection($('#bkc'));
   $('#app').querySelectorAll('.fold details').forEach(d => { const k = 'tl_fold_' + d.dataset.k; if (localStorage.getItem(k) === '1') d.open = true; d.addEventListener('toggle', () => localStorage.setItem(k, d.open ? '1' : '0')); });
   $('#adddev').onclick = () => { addState = { step: 1, kind: null, known: (S.devices || []).map(d => d.aid) }; view = 'add'; render(); scrollTo(0, 0); };
   $('#mgr').onclick = () => { view = 'rooms'; render(); scrollTo(0, 0); };

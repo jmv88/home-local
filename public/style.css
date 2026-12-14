@@ -191,7 +191,7 @@ body.wallmode #app { max-width: none; padding: 20px 22px 24px; }
 
 /* ═══ mobile pass (2026-12-09) ═══ */
 html { -webkit-text-size-adjust: 100%; }
-button, a, input, select, label { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+button, a, input, select, label, summary, .acc, .scene, [role=button] { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 body.locked { overflow: hidden; }
 #app { padding-top: max(18px, env(safe-area-inset-top)); padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 .btn.small { min-height: 38px; padding: 8px 14px; }
@@ -644,3 +644,16 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 .qrlog { background: #fff; border-radius: 16px; padding: 8px; width: min(260px, 70vw); margin: 8px auto; }
 .qrlog svg { display: block; width: 100%; height: auto; }
 .qrcode { font: 600 28px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .12em; text-align: center; margin: 4px 0 8px; }
+
+/* button feel (0.93.0): press shows at once, pulse while the house answers, green ring when done, shake when not */
+button, .btn, .acc, .scene, [role=button], label.sw, label.dchip, summary { transition: transform .24s cubic-bezier(.34,1.56,.64,1), filter .2s, background .2s, box-shadow .25s; }
+.pressing { transform: scale(.95); filter: brightness(.93); transition: transform .05s ease-out, filter .05s; }
+.pressing.fbig { transform: scale(.985); }
+.btn.primary.pressing { box-shadow: 0 2px 6px -4px rgba(242,107,29,.8); }
+.busy { pointer-events: none; animation: fbusy .9s ease-in-out infinite; }
+.fok { animation: fok .8s ease-out; }
+.fbad { animation: fbad .5s ease-in-out; }
+@keyframes fbusy { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+@keyframes fok { 0% { box-shadow: 0 0 0 0 rgba(34,160,107,.6); } 100% { box-shadow: 0 0 0 10px rgba(34,160,107,0); } }
+@keyframes fbad { 0%, 100% { transform: translateX(0); box-shadow: 0 0 0 2px rgba(220,60,50,.55); } 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(3px); } }
+@media (prefers-reduced-motion: reduce) { .pressing, .pressing.fbig { transform: none; } .fbad { animation: fok .6s ease-out; } }
