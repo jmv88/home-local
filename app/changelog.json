@@ -1,5 +1,24 @@
 [
  {
+  "v": "0.92.1",
+  "date": "2026-12-14",
+  "de": [
+   "Spülmaschine: wenn Home Connect bisher nur das Anzeigen erlaubt, zeigt das Fenster „Starten erlauben“ (einmal auf home-connect.com bestätigen)",
+   "Fehlermeldungen der Spülmaschine in der gewählten Sprache",
+   "QR-Anmeldung: nach der Anmeldung auf dem Handy erscheint die Frage „Erlauben“ zuverlässig"
+  ],
+  "en": [
+   "Dishwasher: if Home Connect so far only allows showing it, the window offers \"Allow starting\" (confirm once on home-connect.com)",
+   "Dishwasher error messages in the chosen language",
+   "QR sign-in: after signing in on the phone, the \"Allow\" question now always appears"
+  ],
+  "ro": [
+   "Masina de spalat vase: daca Home Connect permite doar afisarea, fereastra arata \"Permite pornirea\" (confirmi o data pe home-connect.com)",
+   "Mesajele de eroare ale masinii in limba aleasa",
+   "Login QR: dupa login pe telefon apare sigur intrebarea \"Permite\""
+  ]
+ },
+ {
   "v": "0.92.0",
   "date": "2026-12-13",
   "de": [

@@ -100,6 +100,13 @@
     [/^Zile ca weekend din Home: ([^;]*)(?:; zile libere: (.*))?$/, (i, w, d) => { const D = { Du: ['So', 'Sun'], Lu: ['Mo', 'Mon'], Ma: ['Di', 'Tue'], Mi: ['Mi', 'Wed'], Jo: ['Do', 'Thu'], Vi: ['Fr', 'Fri'], Sa: ['Sa', 'Sat'] }; const ww = w === 'niciuna' ? ['keine', 'none'][i] : w.split(', ').map(x => (D[x] || [x, x])[i]).join(', '); return ['Wie Wochenende geheizt (aus Home): ', 'Heated like the weekend (from Home): '][i] + ww + (d ? ['; freie Tage: ', '; days off: '][i] + (i ? d : d.replace(/(\d{4})-(\d\d)-(\d\d)/g, '$3.$2.$1')) : ''); }],
     [/^Imprimanta: cerneala pe terminate/, 'Drucker: Tinte fast leer', 'Printer: ink running low'],
     [/^Imprimanta: pagina de intretinere printata/, 'Drucker: Pflegeseite gedruckt (Tinte trocknet nicht ein)', 'Printer: care page printed (ink does not dry)'],
+    // dishwasher errors shown in the Home sheet (owner 2026-12-14: Romanian error in the German app)
+    [/^Lipseste permisiunea de comanda/, 'Home Connect erlaubt das Starten noch nicht: oben „Starten erlauben“ tippen.', 'Home Connect does not allow starting yet: tap "Allow starting" above.'],
+    [/^Masina nu accepta pornirea acum/, 'Die Maschine nimmt den Start gerade nicht an: einschalten, Tür schließen und am Gerät „Fernstart“ aktivieren.', 'The machine does not accept the start now: switch it on, close the door and enable "Remote start" on it.'],
+    [/^Masina nu accepta oprirea de la distanta acum/, 'Die Maschine lässt sich gerade nicht aus der Ferne stoppen.', 'The machine cannot be stopped remotely right now.'],
+    [/^Home Connect nu e conectat$/, 'Home Connect ist nicht verbunden.', 'Home Connect is not connected.'],
+    [/^Program necunoscut$/, 'Unbekanntes Programm.', 'Unknown programme.'],
+    [/^Pornirea intarziata: intre 1 minut si 24 de ore$/, 'Startverzögerung: 1 Minute bis 24 Stunden.', 'Delayed start: 1 minute to 24 hours.'],
     [/^(.+) conectat(?:: .*)?$/, (i, d) => /^(FRITZ!Box|Sensibo|Home Connect)$/.test(d) ? d + [' verbunden', ' connected'][i] : null],
   ];
   // the journal line in the reader's language; null = no translation (left out in German and English)
