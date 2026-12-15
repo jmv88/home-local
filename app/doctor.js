@@ -70,7 +70,8 @@ function create(ctx) {
         checks.push({ code: 'cloud', title: 'Fernzugriff home.jurma.site', ok: st.online || st.lastErr === 'key', detail: st.online ? '' : `Keine Verbindung zum Portal: ${st.lastErr || 'unbekannt'}` });
       }
       // 5. database, once a day
-      if (now - lastDbCheck > 86400000) { lastDbCheck = now; try { dbOk = (ctx.db.prepare('PRAGMA quick_check').get() || {}).quick_check === 'ok'; } catch { dbOk = false; } }
+      if (now - lastDbCheck > 86400000) { lastDbCheck = now; let r = ''; try { r = (ctx.db.prepare('PRAGMA quick_check').get() || {}).quick_check; } catch (e) { r = e.message; } dbOk = r === 'ok';
+        if (!dbOk && ctx.dbHeal && ctx.dbHeal(String(r).slice(0, 200))) repaired('db', 'Selbstdiagnose: Datenbank beschädigt, neueste gute Sicherung wird zurückgespielt, Home startet neu'); }
       checks.push({ code: 'db', title: 'Datenbank', ok: dbOk, detail: dbOk ? '' : 'Die Datenbank meldet Fehler (PRAGMA quick_check). Sicherung zurückspielen.' });
       // 6. disk space of the data folder
       try {

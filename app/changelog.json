@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.93.2",
+  "date": "2026-12-15",
+  "de": [
+   "Datensicherung: neue Einstellung „Beschädigte Datenbank von selbst reparieren“. Meldet die Datenbank Fehler, spielt Home die neueste gute automatische Sicherung zurück und startet neu; der beschädigte Stand bleibt als Kopie (aus, bis man sie einschaltet)",
+   "Automatische Sicherung auf Wunsch jeden Tag statt jede Woche (die letzten 7 bleiben)"
+  ],
+  "en": [
+   "Backup: new setting \"Repair a damaged database by itself\". If the database reports errors, Home restores the newest good automatic backup and restarts; the damaged state is kept as a copy (off until you turn it on)",
+   "Automatic backup every day instead of every week if you like (the last 7 are kept)"
+  ],
+  "ro": [
+   "Backup: setare noua \"Repara singur o baza de date stricata\". Daca baza de date are erori, Home pune inapoi cel mai nou backup automat bun si reporneste; starea stricata ramane ca o copie (oprita pana o pornesti)",
+   "Backup automat, la alegere, in fiecare zi in loc de saptamanal (raman ultimele 7)"
+  ]
+ },
+ {
   "v": "0.93.1",
   "date": "2026-12-14",
   "de": [

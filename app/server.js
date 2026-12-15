@@ -146,16 +146,44 @@ fs.mkdirSync(DATA, { recursive: true });
 const DBFILE = fs.existsSync(path.join(DATA, 'tado-local.db')) ? path.join(DATA, 'tado-local.db') : path.join(DATA, 'home.db');   // older installs keep their file
 const HK_DATA = process.env.HK_DATA || '';   // HomeKit pairing keys (Docker: /data/homekit)
 // a restore uploaded in Settings is put in place here, before the database is opened; the old files are kept next to it
-(function applyRestore() {
+function applyRestore() {
   const R = path.join(DATA, 'restore-pending'); if (!fs.existsSync(path.join(R, 'home.db'))) return;
   const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
   for (const ext of ['', '-wal', '-shm']) if (fs.existsSync(DBFILE + ext)) fs.renameSync(DBFILE + ext, path.join(DATA, 'before-restore-' + ts + '.db' + ext));
   fs.renameSync(path.join(R, 'home.db'), DBFILE);
   const hk = path.join(R, 'homekit');
   if (HK_DATA && fs.existsSync(hk)) { fs.mkdirSync(HK_DATA, { recursive: true }); for (const f of fs.readdirSync(hk)) fs.copyFileSync(path.join(hk, f), path.join(HK_DATA, f)); }
+  const why = path.join(R, 'healed.json');   // put there by the automatic repair: Home says so once it runs
+  if (fs.existsSync(why)) fs.writeFileSync(path.join(DATA, 'healed.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(why, 'utf8')), kept: 'before-restore-' + ts + '.db' }));
   fs.rmSync(R, { recursive: true, force: true });
   console.log('backup restored, previous database kept as before-restore-' + ts + '.db');
-})();
+}
+applyRestore();
+// damaged database: with "restore by itself" on, the newest automatic backup that passes the check takes its place
+// (the damaged files stay next to it). The switch is a file, because the settings live in the database that broke.
+const HEAL_FLAG = path.join(DATA, 'auto-restore.on');
+function dbDamage(open) {
+  try { const r = open().prepare('PRAGMA quick_check').get().quick_check; return r === 'ok' ? '' : String(r).slice(0, 200); }
+  catch (e) { return /malformed|not a database|corrupt/i.test(e.message) ? e.message.slice(0, 200) : ''; }   // other errors (disk, rights) a backup does not fix
+}
+function healStage(reason) {
+  if (!fs.existsSync(HEAL_FLAG)) return null;
+  for (const f of listBackups()) {
+    try {
+      stageRestore(fs.readFileSync(path.join(DATA, 'backups', f)));
+      fs.rmSync(path.join(DATA, 'restore-pending', 'homekit'), { recursive: true, force: true });   // the pairings on disk are newer than the backup's
+      fs.writeFileSync(path.join(DATA, 'restore-pending', 'healed.json'), JSON.stringify({ at: Date.now(), from: f, reason }));
+      return f;
+    } catch {}
+  }
+  console.error('database damaged, no good automatic backup to go back to:', reason);
+  return null;
+}
+if (fs.existsSync(HEAL_FLAG) && fs.existsSync(DBFILE)) {
+  let t = null; const bad = dbDamage(() => (t = new DatabaseSync(DBFILE)));
+  try { if (t) t.close(); } catch {}
+  if (bad && healStage(bad)) applyRestore();
+}
 const db = new DatabaseSync(DBFILE);
 db.exec(`PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT);
@@ -249,6 +277,9 @@ const awayDev = require('./awaydev').create({ getS: (k, d) => getS(k, d), setS: 
   label: x => x.id.startsWith('c:') ? require('../public/casa-i18n.js').casaName(x.name, getS('lang', 'de')) : x.kind === 'room' ? require('../public/rooms-i18n.js').roomTr(x.name, getS('lang', 'de')) : x.name });
 async function awayAct(id, prop, v) { if (id.startsWith('c:')) { if (!CASA_URL) throw new Error('thing'); await casaAct(id, prop, v); itemsCache.casaAt = 0; return; } await thingAct(id, prop, v); itemsCache.at = 0; }
 // HomeKit bridge (app/hap.js): chosen devices and rooms in Apple Home / Siri; off until the user switches it on
+Object.assign(MSG.de, { dbHealed: 'Die Datenbank war beschädigt. Home hat die Sicherung {f} zurückgespielt, der beschädigte Stand liegt als {k} im Datenordner.' });
+Object.assign(MSG.en, { dbHealed: 'The database was damaged. Home restored the backup {f}; the damaged state is kept as {k} in the data folder.' });
+Object.assign(MSG.ro, { dbHealed: 'Baza de date era stricata. Home a pus inapoi backup-ul {f}; starea stricata ramane ca {k} in folderul de date.' });
 Object.assign(MSG.de, { qrLogged: '{n} hat ein Gerät per QR angemeldet ({d})' }); Object.assign(MSG.en, { qrLogged: '{n} signed in a device by QR ({d})' }); Object.assign(MSG.ro, { qrLogged: '{n} a logat un dispozitiv prin QR ({d})' });
 for (const lg of ['de', 'en', 'ro']) Object.assign(MSG[lg], { de: { hkbPaired: 'Apple Home verbunden', hkbUnpaired: 'Apple Home getrennt' }, en: { hkbPaired: 'Apple Home connected', hkbUnpaired: 'Apple Home disconnected' }, ro: { hkbPaired: 'Apple Home conectat', hkbUnpaired: 'Apple Home deconectat' } }[lg]);
 const hkb = require('./hap').create({ opts: () => hkMock ? { noMdns: true, host: '127.0.0.1', port: 0 } : process.env.HAP_MDNS === 'off' ? { noMdns: true } : {}, getS: (k, d) => getS(k, d), setS: (k, v) => setS(k, v), items: () => autoItems(), log: m => console.error(m),
@@ -1849,8 +1880,11 @@ ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}${plus.reportHtml(X, e,
     res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': `attachment; filename="home-backup-${day}.gz"`, 'Content-Length': gz.length, 'Cache-Control': 'no-store', ...SEC });
     return res.end(gz);
   }
-  if (p === '/api/backup/info' && m === 'GET') return send(res, 200, { auto: getS('backupAuto', true), last: getS('backupLast', 0), dir: path.join(DATA, 'backups'), files: listBackups().map(f => ({ name: f, size: fs.statSync(path.join(DATA, 'backups', f)).size })) });
-  if (p === '/api/backup/auto' && m === 'POST') { if ((user.role || 'admin') !== 'admin') return send(res, 403, { error: 'role' }); const b = await readBody(req); setS('backupAuto', !!b.on); return send(res, 200, { ok: true }); }
+  if (p === '/api/backup/info' && m === 'GET') return send(res, 200, { auto: getS('backupAuto', true), daily: !!getS('backupDaily', false), heal: fs.existsSync(HEAL_FLAG), last: getS('backupLast', 0), dir: path.join(DATA, 'backups'), files: listBackups().map(f => ({ name: f, size: fs.statSync(path.join(DATA, 'backups', f)).size })) });
+  if (p === '/api/backup/auto' && m === 'POST') { if ((user.role || 'admin') !== 'admin') return send(res, 403, { error: 'role' }); const b = await readBody(req);
+    if ('on' in b) setS('backupAuto', !!b.on); if ('daily' in b) setS('backupDaily', !!b.daily);
+    if ('heal' in b) { if (b.heal) fs.writeFileSync(HEAL_FLAG, 'on\n'); else fs.rmSync(HEAL_FLAG, { force: true }); }
+    return send(res, 200, { ok: true }); }
   if (p === '/api/restore' && m === 'POST') {
     if ((user.role || 'admin') !== 'admin') return send(res, 403, { error: 'role' });
     if (PUBLIC_DEMO || HOSTED) return send(res, 403, { error: 'demo' });
@@ -2507,14 +2541,15 @@ function stageRestore(raw) {
 function readRaw(req, max) {
   return new Promise((ok, bad) => { let n = 0; const ch = []; req.on('data', c => { n += c.length; if (n > max) { bad(new Error('too big')); req.destroy(); } else ch.push(c); }); req.on('end', () => ok(Buffer.concat(ch))); req.on('error', bad); });
 }
-const listBackups = () => { try { return fs.readdirSync(path.join(DATA, 'backups')).filter(f => /^home-backup-[\d-]+\.gz$/.test(f)).sort().reverse(); } catch { return []; } };
-// automatic: once a week into data/backups, the newest 4 are kept (setting, default on)
+function listBackups() { try { return fs.readdirSync(path.join(DATA, 'backups')).filter(f => /^home-backup-[\d-]+\.gz$/.test(f)).sort().reverse(); } catch { return []; } }
+// automatic: once a week into data/backups, the newest 4 are kept (setting, default on); every day keeps 7 (setting, off by default)
 function autoBackup() {
-  if (PUBLIC_DEMO || !getS('backupAuto', true) || Date.now() - (getS('backupLast', 0) || 0) < 7 * 86400000) return;
+  const daily = !!getS('backupDaily', false);
+  if (PUBLIC_DEMO || !getS('backupAuto', true) || Date.now() - (getS('backupLast', 0) || 0) < (daily ? 20 * 3600000 : 7 * 86400000)) return;
   try {
     const dir = path.join(DATA, 'backups'); fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(dir, 'home-backup-' + new Date().toISOString().slice(0, 10) + '.gz'), backupBundle(), { mode: 0o600 }); setS('backupLast', Date.now());
-    for (const f of listBackups().slice(4)) fs.rmSync(path.join(dir, f), { force: true });
+    for (const f of listBackups().slice(daily ? 7 : 4)) fs.rmSync(path.join(dir, f), { force: true });
   } catch (e) { console.error('auto backup', e.message); }
 }
 async function loop() { try { autoBackup(); autoUpdate(); } catch {} meterWx().catch(() => {}); tankTick().catch(e => console.error('tank', e.message)); thingAtTick().catch(e => console.error('thingAt', e.message)); erules.tick().catch(e => console.error('erules', e.message)); try { haTick(); } catch (e) { console.error('ha', e.message); } dynTick().catch(() => {}); calTick().catch(e => console.error('cal', e)); icsTick().catch(() => {}); priceTick().catch(() => {}); latestTick().catch(() => {}); await poll(); sample(); alertsTick().catch(e => console.error('alerts', e)); await wxTick(); await presTick().catch(e => console.error('presence', e)); await scheduleTick().catch(e => console.error('tick', e)); }
@@ -2524,7 +2559,11 @@ require('./things/more2').setLoc(() => getS('location', null));
 require('./things/more3').setStore({ get: k => getS(k, null), set: (k, v) => setS(k, v) });
 require('./things/more6').setStore({ get: k => getS(k, null), set: (k, v) => setS(k, v) });   // Android TV pairing certificates   // Samsung TV tokens   // solar forecast at the house location
 // self-check with repairs (app/doctor.js): stateless HTTP drivers are created again, the rest keeps its connection
-const doctor = doctorLib.create({ db, DRV, live, things, netlist, getS, setS, note, VERSION, dataDir: DATA,
+// the database broke while running: stage the newest good backup and restart (pm2 / Docker start Home again)
+function dbHeal(reason) { if (!healStage(reason)) return false; setTimeout(() => process.exit(1), 1500); return true; }
+{ const hf = path.join(DATA, 'healed.json');   // said once after an automatic restore
+  if (fs.existsSync(hf)) { try { const h = JSON.parse(fs.readFileSync(hf, 'utf8')); const m = TK('dbHealed', { f: h.from, k: h.kept }); note(null, m); notify('alarm', m, m, 'dbheal').catch(() => {}); } catch {} fs.rmSync(hf, { force: true }); } }
+const doctor = doctorLib.create({ db, DRV, live, things, netlist, getS, setS, note, VERSION, dataDir: DATA, dbHeal,
   poll, thingsTick, reloadDrivers: () => {
     if (DRV.homekit && HK_URL !== 'mock' && HK_URL !== 'off') DRV.homekit = require('./drivers/homekit').create(HK_URL);
     const fz = getS('fritz', null); if (DRV.fritz && fz && fz.url) DRV.fritz = fritzDrv.create(fz);

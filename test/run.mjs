@@ -1573,4 +1573,36 @@ app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
   app.setS('backupAuto', false); app.setS('backupLast', 0); app.autoBackup(); assert.equal(app.listBackups().length, 1, 'setting off'); app.setS('backupAuto', true);
   ok('automatic weekly backup in data/backups, can be switched off');
 }
+{ // damaged database: with the setting on, Home goes back to the newest good automatic backup by itself
+  const d7 = fs.mkdtempSync(path.join(os.tmpdir(), 'heal-')); const port = 45800 + Math.floor(Math.random() * 1000); const b7 = 'http://127.0.0.1:' + port;
+  const env = { ...process.env, DATA: d7, PORT: String(port), HOST: '127.0.0.1', HK_URL: 'mock' }; delete env.LAN_LISTEN; delete env.HK_DATA;
+  let ch7; const start = async () => { ch7 = kid(process.execPath, ['app/server.js'], { env, stdio: 'ignore' }); for (let i = 0; i < 100; i++) { try { await fetch(b7 + '/api/hello'); return; } catch { await new Promise(r => setTimeout(r, 100)); } } throw new Error('no start'); };
+  const stop = async () => { const ex = new Promise(r => ch7.once('exit', r)); ch7.kill(); await ex; };
+  await start();
+  const rr = await fetch(b7 + '/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'heal', pass: 'longenough1' }) }); const c7 = rr.headers.get('set-cookie').split(';')[0];
+  const post = (u, b) => fetch(b7 + u, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: c7 }, body: JSON.stringify(b) });
+  assert.equal((await post('/api/backup/auto', { daily: true, heal: true })).status, 200);
+  const inf = await (await fetch(b7 + '/api/backup/info', { headers: { cookie: c7 } })).json(); assert.ok(inf.daily && inf.heal && inf.auto, JSON.stringify(inf));
+  assert.ok(fs.existsSync(path.join(d7, 'auto-restore.on')));
+  await post('/api/settings', { holidays: ['2026-12-31'] });
+  // the newest automatic backup = the state with user and holiday (an older, emptier one stays behind it)
+  fs.mkdirSync(path.join(d7, 'backups'), { recursive: true });
+  fs.writeFileSync(path.join(d7, 'backups', 'home-backup-2099-01-01.gz'), Buffer.from(await (await fetch(b7 + '/api/backup', { headers: { cookie: c7 } })).arrayBuffer()));
+  fs.writeFileSync(path.join(d7, 'backups', 'home-backup-2099-01-02.gz'), 'broken');   // newest file unusable: the next one is taken
+  await stop();
+  const dbf = fs.readdirSync(d7).find(f => /^(tado-local|home)\.db$/.test(f)); const fp = path.join(d7, dbf);
+  for (const x of ['-wal', '-shm']) fs.rmSync(fp + x, { force: true });
+  const buf = fs.readFileSync(fp); buf.fill(0x5a, 100, Math.min(buf.length, 8192)); fs.writeFileSync(fp, buf);   // schema pages overwritten
+  await start();
+  assert.ok(fs.readdirSync(d7).some(f => /^before-restore-.*\.db$/.test(f)), 'damaged copy kept');
+  const lr = await fetch(b7 + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'heal', pass: 'longenough1' }) }); assert.equal(lr.status, 200, 'login after the repair');
+  const c8 = lr.headers.get('set-cookie').split(';')[0];
+  const st8 = await (await fetch(b7 + '/api/settings', { headers: { cookie: c8 } })).json(); assert.deepEqual(st8.holidays, ['2026-12-31']);
+  assert.ok(!fs.existsSync(path.join(d7, 'healed.json')), 'the message was given');
+  assert.equal((await post('/api/backup/auto', { heal: false })).status, 401);   // old session is gone with the restore
+  const p8 = (u, b) => fetch(b7 + u, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: c8 }, body: JSON.stringify(b) });
+  await p8('/api/backup/auto', { heal: false }); assert.ok(!fs.existsSync(path.join(d7, 'auto-restore.on')), 'switched off');
+  await stop(); fs.rmSync(d7, { recursive: true, force: true });
+  ok('damaged database: newest good automatic backup restored by itself (setting), damaged copy kept, daily backups');
+}
 console.log('ALL OK', n); process.exit(0);
