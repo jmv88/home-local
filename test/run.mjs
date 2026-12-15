@@ -373,6 +373,23 @@ app.st.vent['mock:5'].until = 0; await app.scheduleTick(); await app.poll(); ass
   assert.equal(app.live.zones.find(z => z.aid === 'mock:2').target, 23); assert.equal(app.live.zones.find(z => z.aid === 'mock:6').target, 23); ok('room temperature goes to every radiator');
   await post('/api/plan', { aid: 'mock:2', work: [{ time: '00:00', temp: 19 }, { time: '07:00', temp: 21.5 }] });
   assert.equal(app.db.prepare("SELECT COUNT(*) n FROM blocks WHERE aid='mock:6' AND day='work'").get().n, 2); ok('one schedule for the room');
+  { // week editor: one weekday's own plan, its group, the whole week, back to the group plan
+    const wed = new Date(); wed.setDate(wed.getDate() + ((3 - wed.getDay() + 7) % 7 || 7)); wed.setHours(10, 0, 0, 0); const thu = new Date(wed.getTime() + 86400000);
+    let r2 = await post('/api/plan/day', { aid: 'mock:2', dow: 3, scope: 'day', rows: [{ time: '00:00', temp: 18 }, { time: '09:00', temp: 23.5 }] }); assert.equal(r2.status, 200);
+    assert.equal(app.db.prepare("SELECT COUNT(*) n FROM blocks WHERE aid='mock:6' AND day='d3'").get().n, 2, 'both radiators of the room');
+    if (app.dayType(wed) === 'work') { assert.equal(app.wanted('mock:2', wed).temp, 23.5, 'Wednesday uses its own plan'); assert.equal(app.wanted('mock:2', thu).temp, 21.5, 'Thursday the workday plan'); }
+    let pg = await (await fetch(base + '/api/plan?aid=mock:2', { headers: { cookie } })).json(); assert.equal(pg.days.d3.length, 2); assert.equal(pg.work.length, 2);
+    assert.equal((await post('/api/plan/day', { aid: 'mock:2', dow: 9, scope: 'day', rows: [{ time: '00:00', temp: 18 }] })).status, 400);
+    assert.equal((await post('/api/plan/day', { aid: 'mock:2', dow: 3, scope: 'x', rows: [{ time: '00:00', temp: 18 }] })).status, 400);
+    await post('/api/plan/day', { aid: 'mock:2', dow: 1, scope: 'group', rows: [{ time: '00:00', temp: 20 }] });
+    pg = await (await fetch(base + '/api/plan?aid=mock:2', { headers: { cookie } })).json(); assert.equal(pg.days.d3, undefined, 'all workdays: own workday plans gone'); assert.deepEqual(pg.work, [{ min: 0, temp: 20 }]);
+    await post('/api/plan/day', { aid: 'mock:2', dow: 6, scope: 'day', rows: [{ time: '00:00', temp: 19 }] }); await post('/api/plan/day', { aid: 'mock:2', dow: 6, scope: 'reset' });
+    pg = await (await fetch(base + '/api/plan?aid=mock:2', { headers: { cookie } })).json(); assert.equal(pg.days.d6, undefined, 'back to the weekend plan');
+    const we0 = pg.weekend; await post('/api/plan/day', { aid: 'mock:2', dow: 2, scope: 'week', rows: [{ time: '00:00', temp: 21 }], allRooms: true });
+    for (const a of ['mock:2', 'mock:3']) { const q = await (await fetch(base + '/api/plan?aid=' + a, { headers: { cookie } })).json(); assert.deepEqual([q.work, q.weekend], [[{ min: 0, temp: 21 }], [{ min: 0, temp: 21 }]], 'whole week, all rooms ' + a); }
+    await post('/api/plan', { aid: 'mock:2', work: [{ time: '00:00', temp: 19 }, { time: '07:00', temp: 21.5 }], weekend: we0.map(r => ({ time: String(Math.floor(r.min / 60)).padStart(2, '0') + ':' + String(r.min % 60).padStart(2, '0'), temp: r.temp })) });
+    ok('week editor: a weekday\'s own plan, all workdays, back to the weekend plan, whole week for all rooms');
+  }
   for (const a of ['mock:2', 'mock:6']) { delete app.st.sent[a]; delete app.st.override[a]; }
   await app.poll(); const z2 = app.live.zones.find(x => x.aid === 'mock:2');
   app.st.ring['mock:2'] = [{ at: Date.now() - 5 * 60000, temp: z2.temp + 1.5 }]; app.st.ring['mock:6'] = [];
@@ -1528,6 +1545,9 @@ app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
   const p4 = await g('/api/plan?aid=' + encodeURIComponent(z0.aid)); assert.deepEqual(p4.work, [{ min: 0, temp: 22 }, { min: 450, temp: 21 }, { min: 885, temp: 22 }]); assert.equal(p4.house.night.rest, 22);
   assert.equal((await j('/api/plan', { aid: z0.aid, work: [{ time: '00:00', temp: 21.5 }, { time: '06:00', temp: 22 }], weekend: [{ time: '00:00', temp: 22 }] }, c4)).status, 200);
   const pp = posted.find(x => x.url === '/house/plan'); assert.equal(pp.body.room, z0.name); assert.deepEqual(pp.body.work, [['00:00', 21.5], ['06:00', 22]]); assert.equal(pp.body.who, 'Ana');
+  assert.equal((await j('/api/plan/day', { aid: z0.aid, dow: 5, scope: 'day', rows: [{ time: '00:00', temp: 18 }, { time: '06:00', temp: 23 }] }, c4)).status, 200);
+  { const q = posted.filter(x => x.url === '/house/plan').pop().body; assert.deepEqual(q.days.d5, [['00:00', 21], ['06:00', 23]], 'Friday own plan, nothing below the house minimum ' + JSON.stringify(q)); assert.ok(q.work && q.weekend); }
+  ok('week editor in the house: a weekday plan goes to the engine, floored at the house minimum');
   assert.equal((await j('/api/house/night', { temp: 30, rest: 22 }, c4)).status, 400); assert.equal((await j('/api/house/night', { temp: 21, rest: 22 }, c4)).status, 200);
   assert.deepEqual(posted.filter(x => x.url === '/house/night').pop().body, { temp: 21, rest: 22 });
   const en = await g('/api/energy'); const er = en.rooms.find(r => r.aid === z0.aid); assert.equal(er.sched, true);

@@ -34,7 +34,7 @@ function planDraw(day) {
   function setRow(r, min, temp) { if (min != null) r.el.querySelector('[type=time]').value = m2h(min); if (temp != null) r.el.querySelector('[type=number]').value = temp; }
   function act(k) {
     const rs = read(); const r = rs.find(x => x.el === sel.el); if (!r) return;
-    if (k === '+' || k === '-') setRow(r, null, Math.max(5, Math.min(25, r.temp + (k === '+' ? 0.5 : -0.5))));
+    if (k === '+' || k === '-') setRow(r, null, Math.max(Number(day.dataset.min) || 5, Math.min(25, r.temp + (k === '+' ? 0.5 : -0.5))));
     else if (k === 'del') { r.el.remove(); sel = null; }
     else if (k === 'split') {
       const ps = parts(rs).filter(q => q[2].el === r.el).sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0]; if (!ps || ps[1] - ps[0] < 30) return;

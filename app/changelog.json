@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.95.0",
+  "date": "2026-12-15",
+  "de": [
+   "Neu: Wochenansicht im Zeitplan. Jeder Tag als Balken, ein Tag antippen und bearbeiten, speichern nur für diesen Tag, für alle Werktage, das Wochenende oder die ganze Woche, auf Wunsch für alle Räume. Ein Tag kann einen eigenen Plan haben (z. B. Freitag)"
+  ],
+  "en": [
+   "New: week view in the schedule. Every day as a bar, tap a day to edit it, save for that day only, all workdays, the weekend or the whole week, for all rooms if you like. A day can have its own plan (e.g. Friday)"
+  ],
+  "ro": [
+   "Nou: vedere pe saptamana in Program. Fiecare zi ca o bara, atingi o zi si o modifici, salvezi doar pentru ziua aceea, pentru toate zilele lucratoare, weekend sau toata saptamana, daca vrei pentru toate camerele. O zi poate avea planul ei (de ex. vineri)"
+  ]
+ },
+ {
   "v": "0.94.2",
   "date": "2026-12-15",
   "de": [

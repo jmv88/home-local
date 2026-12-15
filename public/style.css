@@ -666,3 +666,8 @@ button, .btn, .acc, .scene, [role=button], label.sw, label.dchip, summary { tran
 .dnsl li .btn { flex: none; padding: 6px 12px; font-size: 13px; }
 #dnsc select, #dnsc input:not([type=checkbox]) { width: 100%; min-width: 0; max-width: 100%; } #dnsc form.row2 input:not([type=checkbox]) { flex: 1; width: auto; }
 .day h3 .pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #fde8d7; color: #b4500f; vertical-align: middle; } .day h3 small { font-weight: 500; }
+.pill { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: #fde8d7; color: #b4500f; vertical-align: middle; }
+.pwk { display: grid; grid-template-columns: 86px minmax(0, 1fr); gap: 10px; align-items: center; width: 100%; background: none; border: 0; padding: 6px; margin: 2px 0; border-radius: 12px; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.pwk.on { background: #fde8d7; } .pwk-d { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .pwk-d small { color: #8a8e96; font-size: 11px; } .pwk .pbar { height: 24px; }
+.pwk-ax { margin: 0 6px 8px 102px; }
+.pscope .psr { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid rgba(0,0,0,.06); } .pscope .psr input { width: auto; margin: 0; }

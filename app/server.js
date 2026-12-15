@@ -629,9 +629,17 @@ function savePlan(aid, day, rows) {
 let tadoImp = null;
 function planFor(aid, day) {
   const hp = houseOn() && house.plan[roomOfAid(aid)];   // owner's house: the engine's plan is the real one
-  if (hp) return (hp[day] || []).map(([tm, c]) => ({ min: hm2min(tm), temp: c }));
+  if (hp) return ((/^d[0-6]$/.test(day) ? (hp.days || {})[day] : hp[day]) || []).map(([tm, c]) => ({ min: hm2min(tm), temp: c }));
   return db.prepare('SELECT min, temp FROM blocks WHERE aid=? AND day=? ORDER BY min').all(aid, day);
 }
+// the plan of a date: the weekday's own plan (d0..d6) if it has one, else workdays / weekend. Holidays, days off and
+// 'at home' days follow the weekend plan (2026-12-15)
+function planOn(aid, date) {
+  const type = dayType(date), normal = type === ((getS('weekend', [0, 6]) || []).map(Number).includes(date.getDay()) ? 'weekend' : 'work');
+  if (normal) { const own = planFor(aid, 'd' + date.getDay()); if (own.length) return own; }
+  return planFor(aid, type);
+}
+const planDays = aid => Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => ['d' + d, planFor(aid, 'd' + d)]));
 // owner's house rule for proposals: never below the away minimum, at night the bedroom / other rooms night temperatures
 const houseFloor = aid => { if (!houseOn()) return null; const n = house.night || {}; return { min: house.minTemp || 0, night: roomOfAid(aid) === n.bedroom ? n.temp : n.rest }; };
 // a 'home' event in the calendar (home office, sick, day off) that covers part of the day 06-18 makes it a weekend-like day
@@ -792,10 +800,10 @@ function sunExtra(aid, from, to) {
 }
 function wanted(aid, now = new Date()) {
   const m = now.getHours() * 60 + now.getMinutes();
-  const today = planFor(aid, dayType(now));
+  const today = planOn(aid, now);
   if (!today.length) return null;
   const tom = new Date(now.getTime() + 86400000);
-  const plan = { today, tomorrow: planFor(aid, dayType(tom)) };
+  const plan = { today, tomorrow: planOn(aid, tom) };
   let temp = sched.tempAt(plan.today, m);
   const nx = sched.nextChange(plan.today, plan.tomorrow, m);
   let why = 'plan';
@@ -1498,7 +1506,7 @@ async function api(req, res, url) {
   const hp = houseOn() ? house.plan[roomOfAid(url.searchParams.get('aid') || '')] : null;
   if (p === '/api/plan' && m === 'GET' && hp) {
     const conv = l => (l || []).map(([tm, c]) => ({ min: hm2min(tm), temp: c }));
-    return send(res, 200, { work: conv(hp.work), weekend: conv(hp.weekend), weekendDays: getS('weekend', [0, 6]), today: dayType(new Date()), house: { custom: !!hp.custom, night: house.night, local: !!house.local, minTemp: house.minTemp } });
+    return send(res, 200, { work: conv(hp.work), weekend: conv(hp.weekend), days: Object.fromEntries(Object.entries(hp.days || {}).map(([k, v]) => [k, conv(v)])), todayOwn: dayType(new Date()) === ((getS('weekend', [0, 6]) || []).map(Number).includes(new Date().getDay()) ? 'weekend' : 'work'), weekendDays: getS('weekend', [0, 6]), today: dayType(new Date()), house: { custom: !!hp.custom, night: house.night, local: !!house.local, minTemp: house.minTemp } });
   }
   if (p === '/api/house/auto') {
     if (!houseOn()) return send(res, 404, { error: 'house' });
@@ -1514,18 +1522,52 @@ async function api(req, res, url) {
     const flags = {}; for (const k of ['tv', 'windows', 'leaveWindows']) if (typeof b[k] === 'boolean') flags[k] = b[k];
     try { return send(res, 200, await houseCall('/house/night', { temp: n(b.temp), rest: n(b.rest), ...flags })); } catch (e) { return send(res, 502, { error: e.message }); }
   }
+  // the week editor: rows for one weekday, saved for that day only, its group (workdays / weekend) or the whole week,
+  // for this room or every room. In the owner's house nothing below the house minimum (it would not apply anyway).
+  if (p === '/api/plan/day' && m === 'POST') {
+    const b = await readBody(req); const dow = Number(b.dow), scope = String(b.scope || '');
+    if (!Number.isInteger(dow) || dow < 0 || dow > 6 || !['day', 'group', 'week', 'reset'].includes(scope)) return send(res, 400, { error: 'scope' });
+    const cl = scope === 'reset' ? [{ min: 0, temp: 20 }] : sched.clean(Array.isArray(b.rows) ? b.rows : []); if (cl.error || !cl.length) return send(res, 400, { error: cl.error || 'rows' });
+    const wk = (getS('weekend', [0, 6]) || []).map(Number), grp = [0, 1, 2, 3, 4, 5, 6].filter(d => wk.includes(d) === wk.includes(dow));
+    const change = (work, weekend, days, rows) => {
+      days = { ...days };
+      if (scope === 'day') days['d' + dow] = rows;
+      else if (scope === 'reset') delete days['d' + dow];
+      else if (scope === 'group') { if (wk.includes(dow)) weekend = rows; else work = rows; grp.forEach(d => delete days['d' + d]); }
+      else { work = rows; weekend = rows; days = {}; }
+      return { work, weekend, days };
+    };
+    try {
+      if (houseOn()) {
+        const fl = Number(house.minTemp) || 0, hh = x => String(Math.floor(x / 60)).padStart(2, '0') + ':' + String(x % 60).padStart(2, '0');
+        const rows = cl.map(r => [hh(r.min), Math.max(fl, r.temp)]);
+        const rooms = b.allRooms ? Object.keys(house.plan) : [roomOfAid(b.aid)]; if (!rooms.every(r => house.plan[r])) return send(res, 404, { error: 'room' });
+        for (const room of rooms) { const hp = house.plan[room]; await houseCall('/house/plan', { room, ...change(hp.work, hp.weekend, hp.days || {}, rows), who: user.name }); }
+      } else {
+        const aids = b.allRooms ? db.prepare('SELECT aid FROM zones').all().map(x => x.aid) : [String(b.aid)];
+        for (const aid of aids) {
+          const n = change(planFor(aid, 'work'), planFor(aid, 'weekend'), Object.fromEntries(Object.entries(planDays(aid)).filter(([, v]) => v.length)), cl);
+          savePlan(aid, 'work', n.work); savePlan(aid, 'weekend', n.weekend);
+          for (let d = 0; d < 7; d++) { if (n.days['d' + d]) savePlan(aid, 'd' + d, n.days['d' + d]); else for (const a of members(aid)) db.prepare('DELETE FROM blocks WHERE aid=? AND day=?').run(a, 'd' + d); }
+          for (const a of members(aid)) delete st.sent[a];
+        }
+        setTimeout(scheduleTick, 50);
+      }
+      return send(res, 200, { ok: true });
+    } catch (e) { return send(res, 400, { error: e.message }); }
+  }
   if (houseOn() && (p === '/api/plan' || p === '/api/copy-plan') && m === 'POST') {
     const b = await readBody(req);
     const toRows = l => (Array.isArray(l) ? l : []).map(r => [String(r.time || '').slice(0, 5), Number(r.temp)]);
     try {
       if (p === '/api/plan') { const room = roomOfAid(b.aid); if (!house.plan[room]) return send(res, 404, { error: 'room' }); await houseCall('/house/plan', { room, work: toRows(b.work), weekend: toRows(b.weekend), reset: !!b.reset, who: user.name }); }
-      else { const src = house.plan[roomOfAid(b.from)]; if (!src) return send(res, 404, { error: 'room' }); for (const to of [...new Set((b.to || []).map(roomOfAid))]) if (to && to !== roomOfAid(b.from) && house.plan[to]) await houseCall('/house/plan', { room: to, work: src.work, weekend: src.weekend, who: user.name }); }
+      else { const src = house.plan[roomOfAid(b.from)]; if (!src) return send(res, 404, { error: 'room' }); for (const to of [...new Set((b.to || []).map(roomOfAid))]) if (to && to !== roomOfAid(b.from) && house.plan[to]) await houseCall('/house/plan', { room: to, work: src.work, weekend: src.weekend, days: src.days || {}, who: user.name }); }
       return send(res, 200, { ok: true });
     } catch (e) { return send(res, 400, { error: e.message }); }
   }
   if (p === '/api/plan' && m === 'GET') {
     const aid = String(url.searchParams.get('aid'));
-    return send(res, 200, { work: planFor(aid, 'work'), weekend: planFor(aid, 'weekend'), weekendDays: getS('weekend', [0, 6]), today: dayType(new Date()) });
+    return send(res, 200, { work: planFor(aid, 'work'), weekend: planFor(aid, 'weekend'), days: Object.fromEntries(Object.entries(planDays(aid)).filter(([, v]) => v.length)), todayOwn: dayType(new Date()) === ((getS('weekend', [0, 6]) || []).map(Number).includes(new Date().getDay()) ? 'weekend' : 'work'), weekendDays: getS('weekend', [0, 6]), today: dayType(new Date()) });
   }
   if (p === '/api/plan' && m === 'POST') {
     const b = await readBody(req); const aid = String(b.aid);
@@ -2321,7 +2363,7 @@ function healthPush() {
 // 28 days per room. The same change at about the same time on 3 different days -> a proposal to change the plan.
 function manualLog(aid, temp, now = new Date()) {
   const room = roomName(aid); if (!room || temp == null) return;
-  const m = now.getHours() * 60 + now.getMinutes(); const pl = planFor(aid, dayType(now)); const plan = pl.length ? sched.tempAt(pl, m) : null;
+  const m = now.getHours() * 60 + now.getMinutes(); const pl = planOn(aid, now); const plan = pl.length ? sched.tempAt(pl, m) : null;
   let L = getS('manualLog', []) || []; L = L.filter(x => now.getTime() - x.at < 28 * 86400000);
   const last = L[L.length - 1];
   if (last && last.room === room && Math.abs(now.getTime() - last.at) < 15 * 60000) L.pop();   // corrections within 15 min: the last one counts
