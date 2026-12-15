@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.94.2",
+  "date": "2026-12-15",
+  "de": [
+   "Zeitplan zeigt jetzt, welche Tage zu Werktage und Wochenende gehören, welcher Plan heute gilt und die Mindesttemperatur des Hauses"
+  ],
+  "en": [
+   "Schedule now shows which days belong to workdays and weekend, which plan applies today and the house minimum temperature"
+  ],
+  "ro": [
+   "Programul arata acum ce zile sunt lucratoare si weekend, ce plan se aplica azi si temperatura minima a casei"
+  ]
+ },
+ {
   "v": "0.94.1",
   "date": "2026-12-15",
   "de": [

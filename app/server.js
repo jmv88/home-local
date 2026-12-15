@@ -1498,7 +1498,7 @@ async function api(req, res, url) {
   const hp = houseOn() ? house.plan[roomOfAid(url.searchParams.get('aid') || '')] : null;
   if (p === '/api/plan' && m === 'GET' && hp) {
     const conv = l => (l || []).map(([tm, c]) => ({ min: hm2min(tm), temp: c }));
-    return send(res, 200, { work: conv(hp.work), weekend: conv(hp.weekend), house: { custom: !!hp.custom, night: house.night, local: !!house.local, minTemp: house.minTemp } });
+    return send(res, 200, { work: conv(hp.work), weekend: conv(hp.weekend), weekendDays: getS('weekend', [0, 6]), today: dayType(new Date()), house: { custom: !!hp.custom, night: house.night, local: !!house.local, minTemp: house.minTemp } });
   }
   if (p === '/api/house/auto') {
     if (!houseOn()) return send(res, 404, { error: 'house' });
@@ -1525,7 +1525,7 @@ async function api(req, res, url) {
   }
   if (p === '/api/plan' && m === 'GET') {
     const aid = String(url.searchParams.get('aid'));
-    return send(res, 200, { work: planFor(aid, 'work'), weekend: planFor(aid, 'weekend') });
+    return send(res, 200, { work: planFor(aid, 'work'), weekend: planFor(aid, 'weekend'), weekendDays: getS('weekend', [0, 6]), today: dayType(new Date()) });
   }
   if (p === '/api/plan' && m === 'POST') {
     const b = await readBody(req); const aid = String(b.aid);
