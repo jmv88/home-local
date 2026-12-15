@@ -199,6 +199,20 @@ if (m > 60 && m < 1380) {
   app.setS('presenceCfg', c0); app.setS('arrivals', []);
   ok('usual coming home: learned per weekday, preheating before it only with the setting');
 }
+{ // setting keepFrom: from a set time the schedule runs even when nobody is home (vacation still lowers)
+  const c0 = app.getS('presenceCfg', {}), p0 = app.getS('presence', null), aid = 'mock:2';
+  const hadPh = app.db.prepare('SELECT COUNT(*) n FROM phones').get().n; if (!hadPh) app.db.prepare('INSERT INTO phones (mac, name) VALUES (?, ?)').run('02:00:00:00:00:99', 'T');
+  app.setS('presenceCfg', { ...c0, on: true, awayTemp: 16, arrive: false, keepFrom: '' }); app.setS('presence', { state: 'away', since: Date.now() });
+  const at = h => { const d = new Date(); d.setHours(h, 30, 0, 0); return d; };
+  const off = app.wanted(aid, at(16)); assert.equal(off.why, 'autoAway', JSON.stringify(off)); assert.equal(off.temp, 16);
+  app.setS('presenceCfg', { ...app.getS('presenceCfg'), keepFrom: '14:45' });
+  const on = app.wanted(aid, at(16)); assert.equal(on.why, 'keep', JSON.stringify(on)); assert.ok(on.temp > 16);
+  assert.equal(app.wanted(aid, at(13)).why, 'autoAway', 'before the time still lowered');
+  assert.equal(app.keepNow(at(14)), false); assert.equal(app.keepNow(at(15)), true);
+  app.setS('presence', { state: 'vacation', since: Date.now() }); assert.notEqual(app.wanted(aid, at(16)).why, 'keep', 'vacation still lowers');
+  app.setS('presenceCfg', c0); if (p0) app.setS('presence', p0); else app.db.prepare("DELETE FROM settings WHERE k='presence'").run(); if (!hadPh) app.db.prepare('DELETE FROM phones WHERE mac=?').run('02:00:00:00:00:99');
+  ok('keep heating from a set time even when nobody is home (setting, off by default)');
+}
 { // mould at cold walls: surface humidity from the outside temperature; airing advice only when the air outside is drier
   const w = { at: Date.now(), temp: 0, hum: 80 };
   assert.equal(app.mouldRisk({ temp: 21, humidity: 45 }, w), null, '45 % is fine');

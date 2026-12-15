@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.94.1",
+  "date": "2026-12-15",
+  "de": [
+   "Neu: ab einer festen Uhrzeit heizt das Haus nach Zeitplan, auch wenn niemand zu Hause ist (Anwesenheit und Automatik im Haus, aus, bis man eine Uhrzeit einträgt)"
+  ],
+  "en": [
+   "New: from a set time the house heats by the schedule even when nobody is home (presence and house automation, off until you enter a time)"
+  ],
+  "ro": [
+   "Nou: de la o ora fixa casa se incalzeste dupa program chiar daca nu e nimeni acasa (prezenta si automat in casa, oprit pana pui o ora)"
+  ]
+ },
+ {
   "v": "0.94.0",
   "date": "2026-12-15",
   "de": [

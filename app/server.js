@@ -447,6 +447,8 @@ async function poll() {
 
 // ── presence: the family's phones on the Wi-Fi -> away / vacation automatically ──
 const presCfg = () => ({ on: true, awayAfter: 20, awayTemp: 17, vacAfter: 24, vacTemp: 15, arrive: false, ...(getS('presenceCfg', {}) || {}) });
+// setting 'keepFrom' (HH:MM, empty = off): from this time on the schedule runs even when nobody is home (warm when you come back)
+const keepNow = (now = new Date()) => { const k = String(presCfg().keepFrom || ''); return /^\d\d:\d\d$/.test(k) && now.getHours() * 60 + now.getMinutes() >= Number(k.slice(0, 2)) * 60 + Number(k.slice(3, 5)); };
 // usual coming-home time (owner 2026-12-11): every return after at least 2 h away is kept 6 weeks. Same weekday first,
 // else the same kind of day; at least 3 returns that lie close together (middle half within 90 min) -> the median.
 function arriveLog(at = Date.now(), awayFor = 0) {
@@ -831,7 +833,7 @@ function wanted(aid, now = new Date()) {
   const away = getS('away', null);
   if (away && (!away.until || Date.now() < away.until)) { temp = Math.min(temp, away.temp || 17); why = 'away'; }
   const ps = presState();
-  if (ps && ps.state !== 'home') { const c = presCfg(); const lim = ps.state === 'vacation' ? c.vacTemp : c.awayTemp; if (temp > lim) { if (ps.state === 'away' && comingSoon(aid, temp, now)) why = 'coming'; else { temp = lim; why = ps.state === 'vacation' ? 'vacation' : 'autoAway'; } } }
+  if (ps && ps.state !== 'home') { const c = presCfg(); const lim = ps.state === 'vacation' ? c.vacTemp : c.awayTemp; if (temp > lim) { if (ps.state === 'away' && keepNow(now)) why = 'keep'; else if (ps.state === 'away' && comingSoon(aid, temp, now)) why = 'coming'; else { temp = lim; why = ps.state === 'vacation' ? 'vacation' : 'autoAway'; } } }
   if (summerNow() && temp > careCfg().frost) { temp = careCfg().frost; why = 'summer'; }
   const cl = clampRoom(aid, temp); if (cl !== temp) { if (cl > temp && why !== 'summer') why = 'frost'; temp = cl; }
   return { temp, why, next: nx };
@@ -843,7 +845,7 @@ function awayLimit() {
   if (cal && (cal.events || []).some(e => (!e.kind || e.kind === 'vac') && Date.now() >= e.from && Date.now() < e.to)) lower(presCfg().vacTemp, 'vacation');
   if (cal && (cal.events || []).some(e => e.kind === 'away' && Date.now() >= e.from && Date.now() < e.to)) lower(presCfg().awayTemp, 'calAway');
   const away = getS('away', null); if (away && (!away.until || Date.now() < away.until)) lower(away.temp || 17, 'away');
-  const ps = presState(); if (ps && ps.state !== 'home') lower(ps.state === 'vacation' ? presCfg().vacTemp : presCfg().awayTemp, ps.state === 'vacation' ? 'vacation' : 'autoAway');
+  const ps = presState(); if (ps && ps.state !== 'home' && !(ps.state === 'away' && keepNow())) lower(ps.state === 'vacation' ? presCfg().vacTemp : presCfg().awayTemp, ps.state === 'vacation' ? 'vacation' : 'autoAway');
   return lim;
 }
 // rooms that keep the manufacturer's own plan (tado, FRITZ!, Netatmo ...): away still lowers them; when someone is
@@ -1671,7 +1673,7 @@ async function api(req, res, url) {
   if (p === '/api/presence/cfg' && m === 'POST') {
     if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' });
     const b = await readBody(req);
-    setS('presenceCfg', { on: !!b.on, awayAfter: Math.max(5, Math.min(240, Number(b.awayAfter) || 20)), awayTemp: Math.max(5, Math.min(21, Number(b.awayTemp) || 17)), vacAfter: Math.max(6, Math.min(168, Number(b.vacAfter) || 24)), vacTemp: Math.max(5, Math.min(19, Number(b.vacTemp) || 15)), arrive: !!b.arrive });
+    setS('presenceCfg', { on: !!b.on, awayAfter: Math.max(5, Math.min(240, Number(b.awayAfter) || 20)), awayTemp: Math.max(5, Math.min(21, Number(b.awayTemp) || 17)), vacAfter: Math.max(6, Math.min(168, Number(b.vacAfter) || 24)), vacTemp: Math.max(5, Math.min(19, Number(b.vacTemp) || 15)), arrive: !!b.arrive, keepFrom: 'keepFrom' in b ? (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(b.keepFrom)) ? String(b.keepFrom) : '') : (presCfg().keepFrom || '') });
     return send(res, 200, { ok: true });
   }
   if (p === '/api/demo-presence' && m === 'POST') {
@@ -2600,4 +2602,4 @@ if (require.main === module) {
   }
   loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => autos.tick().catch(e => console.error('autos', e.message)), 30000); setInterval(() => awayDev.tick().catch(e => console.error('awaydev', e.message)), 60000); setTimeout(() => hist.tick().catch(() => {}), 60000); setInterval(() => hist.tick().catch(e => console.error('hist', e.message)), 5 * 60000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
 }
-module.exports = { plus, erules, R, TK, summerNow, shadeTick, shadeCfg, mouldRisk, arriveLog, usualArrival, comingSoon, dayType, calHome, awayLimit, manualLog, learnSuggest, learnRows, learnApply, health, healthSlow, healthCache: () => healthCache, review, smartCount, rateCache, flowAdvice, sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };
+module.exports = { plus, erules, R, TK, keepNow, summerNow, shadeTick, shadeCfg, mouldRisk, arriveLog, usualArrival, comingSoon, dayType, calHome, awayLimit, manualLog, learnSuggest, learnRows, learnApply, health, healthSlow, healthCache: () => healthCache, review, smartCount, rateCache, flowAdvice, sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };
