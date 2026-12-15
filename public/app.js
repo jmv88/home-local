@@ -580,6 +580,7 @@ async function settings() {
     ${F(t('famT'), '<div id="fam"></div>', 'fam')}
     ${F(t('icsT'), '<div id="icsc"></div>', 'ics')}
     ${me.publicDemo || S.role === 'family' ? '' : F(t('wgT'), '<div id="wgc"></div>', 'widget')}
+    ${me.publicDemo || me.hosted || S.role === 'family' ? '' : F(t('dnsT'), '<div id="dnsc"></div>', 'dns')}
     ${F(t('bkT'), '<div id="bkc"></div>', 'backup')}
     <div class="card" id="cloudc"></div>
     <div class="card" id="docc"></div>
@@ -596,7 +597,7 @@ async function settings() {
   };
   $('#langsel').onchange = async e => { lang = e.target.value; localStorage.setItem('tl_lang', lang); sessionStorage.setItem('tl_dlang', lang); await api('/api/settings', { lang }); pushLang(); S = await api('/api/state'); me.lang = lang; settings(); };
   $('#news').onclick = () => { view = 'news'; render(); scrollTo(0, 0); }; updSection($('#upd'));
-  presSection(); pushSection($('#pushc')); if (window.feelSection) feelSection($('#feelc')); lanSection(); helpSection(); cloudSection(); doctorSection(); famSection($('#fam')); careSection($('#carec')); geoSection($('#geoc')); haSection($('#hac')); hkbSection($('#hkbc')); healthSection($('#hlc')); icsSection($('#icsc')); if (window.widgetSection) widgetSection($('#wgc')); bkSection($('#bkc'));
+  presSection(); pushSection($('#pushc')); if (window.feelSection) feelSection($('#feelc')); lanSection(); helpSection(); cloudSection(); doctorSection(); famSection($('#fam')); careSection($('#carec')); geoSection($('#geoc')); haSection($('#hac')); hkbSection($('#hkbc')); healthSection($('#hlc')); icsSection($('#icsc')); if (window.widgetSection) widgetSection($('#wgc')); bkSection($('#bkc')); if (window.dnsSection && $('#dnsc')) dnsSection($('#dnsc'));
   $('#app').querySelectorAll('.fold details').forEach(d => { const k = 'tl_fold_' + d.dataset.k; if (localStorage.getItem(k) === '1') d.open = true; d.addEventListener('toggle', () => localStorage.setItem(k, d.open ? '1' : '0')); });
   $('#adddev').onclick = () => { addState = { step: 1, kind: null, known: (S.devices || []).map(d => d.aid) }; view = 'add'; render(); scrollTo(0, 0); };
   $('#mgr').onclick = () => { view = 'rooms'; render(); scrollTo(0, 0); };

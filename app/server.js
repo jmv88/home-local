@@ -272,6 +272,9 @@ const autos = require('./automate').create({ getS: (...a) => getS(...a), setS: (
   price: t => { const d = dynNow(t); if (d) return d.level; try { if (erules.cheapNow(new Date(t))) return 'cheap'; if (erules.dearNow(new Date(t))) return 'dear'; } catch {} return null; } });
 // per-device "nobody at home" choices (app/awaydev.js): message / switch off (and on again) / always on
 for (const lg of ['de', 'en', 'ro']) Object.assign(MSG[lg], require('./awaydev').MSG[lg]);
+// DNS filter for the whole house (ads, tracking, malware; encrypted upstream). Off until switched on; never hosted/demo.
+Object.assign(MSG.de, { dnsOn: 'DNS-Filter eingeschaltet', dnsOff: 'DNS-Filter ausgeschaltet' }); Object.assign(MSG.en, { dnsOn: 'DNS filter switched on', dnsOff: 'DNS filter switched off' }); Object.assign(MSG.ro, { dnsOn: 'Filtrul DNS pornit', dnsOff: 'Filtrul DNS oprit' });
+const dnsf = require('./dns').create({ dataDir: DATA, getS: (k, d) => getS(k, d), setS: (k, v) => setS(k, v), note: k => note(null, TK(k)) });
 const awayDev = require('./awaydev').create({ getS: (k, d) => getS(k, d), setS: (k, v) => setS(k, v), items: () => autoItems(), TK: (...a) => TK(...a),
   act: (id, prop, v) => awayAct(id, prop, v), presence: () => autosPresence(), push: (title, text) => notify('auto', title, text, 'away' + text), note: msg => note(null, msg),
   label: x => x.id.startsWith('c:') ? require('../public/casa-i18n.js').casaName(x.name, getS('lang', 'de')) : x.kind === 'room' ? require('../public/rooms-i18n.js').roomTr(x.name, getS('lang', 'de')) : x.name });
@@ -1881,6 +1884,12 @@ ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}${plus.reportHtml(X, e,
     return res.end(gz);
   }
   if (p === '/api/backup/info' && m === 'GET') return send(res, 200, { auto: getS('backupAuto', true), daily: !!getS('backupDaily', false), heal: fs.existsSync(HEAL_FLAG), last: getS('backupLast', 0), dir: path.join(DATA, 'backups'), files: listBackups().map(f => ({ name: f, size: fs.statSync(path.join(DATA, 'backups', f)).size })) });
+  if (p === '/api/dns' && (m === 'GET' || m === 'POST')) {
+    if ((user.role || 'admin') !== 'admin') return send(res, 403, { error: 'role' });
+    if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' }); if (HOSTED) return send(res, 403, { error: 'hosted' });
+    if (m === 'GET') return send(res, 200, dnsf.view());
+    try { return send(res, 200, await dnsf.set(await readBody(req))); } catch (e) { return send(res, 400, { error: e.message }); }
+  }
   if (p === '/api/backup/auto' && m === 'POST') { if ((user.role || 'admin') !== 'admin') return send(res, 403, { error: 'role' }); const b = await readBody(req);
     if ('on' in b) setS('backupAuto', !!b.on); if ('daily' in b) setS('backupDaily', !!b.daily);
     if ('heal' in b) { if (b.heal) fs.writeFileSync(HEAL_FLAG, 'on\n'); else fs.rmSync(HEAL_FLAG, { force: true }); }
@@ -2574,6 +2583,7 @@ if (require.main === module) {
   server.listen(PORT, HOST, () => console.log(`Home ${VERSION} on ${HOST}:${PORT}, drivers ${Object.keys(DRV).join(', ')}${READONLY ? ', READONLY' : ''}`));
   if (PUBLIC_DEMO) { seedDemo(); setInterval(seedDemo, 3600000); }
   if (!PUBLIC_DEMO && !HOSTED) hkb.start().catch(e => console.error('homekit bridge', e.message));
+  if (!PUBLIC_DEMO && !HOSTED) { dnsf.start().catch(e => console.error('dns', e.message)); setInterval(() => dnsf.tick().catch(e => console.error('dns', e.message)), 3600000); }
   if (!PUBLIC_DEMO) { setTimeout(() => doctor.run().catch(e => console.error('doctor', e.message)), 90000); setInterval(() => doctor.run().catch(e => console.error('doctor', e.message)), 5 * 60000); }
   if (process.env.SETUP && !getS('setup', null)) {   // answers from the setup wizard on home.jurma.site (lang:devices:run:remote), applied once
     const [lg, dv, run, rm] = String(process.env.SETUP).split(':');

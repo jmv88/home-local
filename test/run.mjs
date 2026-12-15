@@ -1605,4 +1605,36 @@ app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
   await stop(); fs.rmSync(d7, { recursive: true, force: true });
   ok('damaged database: newest good automatic backup restored by itself (setting), damaged copy kept, daily backups');
 }
+{ // DNS filter: block lists (adblock, hosts, plain), NXDOMAIN for blocked names and their subdomains, allow/own lists, pause, cache with TTLs counting down
+  const require2 = (await import('node:module')).createRequire(import.meta.url); const D = require2('../app/dns.js');
+  const d8 = fs.mkdtempSync(path.join(os.tmpdir(), 'dns-')); fs.mkdirSync(path.join(d8, 'dns'));
+  fs.writeFileSync(path.join(d8, 'dns', 'pro.txt'), '[Adblock Plus]\n! c\n||ads.example.net^\n' + Array.from({ length: 1200 }, (_, i) => `||t${i}.track.example^`).join('\n'));
+  fs.writeFileSync(path.join(d8, 'dns', 'tif.txt'), '# hosts\n0.0.0.0 evil.example.org\nplain.example.com\n');
+  const S8 = { dns: { on: false } }; let asked = 0;
+  const ask = async b => { asked++; const q = D._wire.question(b); const r = Buffer.alloc(q.qend + 16); b.copy(r, 0, 0, q.qend); r[2] = 0x81; r[3] = 0x80; r.writeUInt16BE(1, 6);
+    r.writeUInt16BE(0xc00c, q.qend); r.writeUInt16BE(1, q.qend + 2); r.writeUInt16BE(1, q.qend + 4); r.writeUInt32BE(300, q.qend + 6); r.writeUInt16BE(4, q.qend + 10); r.set([1, 2, 3, 4], q.qend + 12); return r; };
+  const f = D.create({ dataDir: d8, getS: (k, def) => S8[k] ?? def, setS: (k, v) => { S8[k] = v; }, ask });
+  await f.start(); assert.equal(f.view().total, 1203, 'names from both lists');
+  const mk = (name, type = 1) => { const parts = name.split('.'); const b = Buffer.alloc(12 + parts.reduce((a, p) => a + p.length + 1, 1) + 4); b.writeUInt16BE(0x1234, 0); b[2] = 1; b.writeUInt16BE(1, 4); let o = 12; for (const p of parts) { b[o++] = p.length; b.write(p, o, 'latin1'); o += p.length; } b[o++] = 0; b.writeUInt16BE(type, o); b.writeUInt16BE(1, o + 2); return b; };
+  const rc = async name => { const r = await f._t.answer(mk(name)); assert.equal(r.readUInt16BE(0), 0x1234, 'same id'); return r[3] & 15; };
+  assert.equal(await rc('ads.example.net'), 3); assert.equal(await rc('x.ads.example.net'), 3, 'subdomain blocked');
+  assert.equal(await rc('evil.example.org'), 3); assert.equal(await rc('plain.example.com'), 3); assert.equal(await rc('t77.track.example'), 3);
+  assert.equal(await rc('example.net'), 0, 'parent of a blocked name is not blocked'); assert.equal(await rc('mask.icloud.com'), 3, 'Private Relay canary');
+  await f.set({ allowAdd: 'ads.example.net' }); assert.equal(await rc('x.ads.example.net'), 0, 'allowed');
+  await f.set({ blockAdd: 'https://Mine.Example.com/' }); assert.equal(await rc('a.mine.example.com'), 3, 'own block list');
+  await assert.rejects(f.set({ allowAdd: 'not a name' }));
+  await f.set({ pause: 5 }); assert.equal(await rc('evil.example.org'), 0, 'paused'); assert.ok(f.view().pauseUntil > Date.now()); await f.set({ pause: 0 }); assert.equal(await rc('evil.example.org'), 3);
+  asked = 0; const r1 = await f._t.answer(mk('cache.example.com')); const r2 = await f._t.answer(mk('cache.example.com')); assert.equal(asked, 1, 'second answer from the cache');
+  assert.deepEqual([...r2.subarray(r2.length - 4)], [1, 2, 3, 4]);
+  const ent = f._t.cache.get('cache.example.com|1|1'); ent.t0 -= 100000; const r3 = await f._t.answer(mk('cache.example.com')); assert.ok(D._wire.ttls(r3).min <= 200 && D._wire.ttls(r3).min >= 199, 'TTL counts down ' + D._wire.ttls(r3).min);
+  const v = f.view(); assert.ok(v.today.q >= 10 && v.today.blocked >= 6 && v.today.cached >= 2 && v.top.length);
+  // listening on a port when switched on, a real UDP question
+  const port = 46900 + Math.floor(Math.random() * 500); await f.set({ on: true, }); S8.dns.port = port; await f.set({ on: false }); await f.set({ on: true });
+  for (let i = 0; i < 30 && !f.view().listening; i++) await new Promise(r => setTimeout(r, 50));
+  const dg = await import('node:dgram'); const sock = dg.createSocket('udp4');
+  const got = await new Promise((ok, bad) => { sock.on('message', m => ok(m)); sock.send(mk('ads.example.net.x.evil.example.org'), port, '127.0.0.1'); setTimeout(() => bad(new Error('no udp answer')), 3000); }); sock.close();
+  assert.equal(got[3] & 15, 3, 'blocked over UDP');
+  f.stop(); fs.rmSync(d8, { recursive: true, force: true });
+  ok('DNS filter: lists in 3 formats, subdomains, allow/own lists, pause, Private Relay canary, cache with TTL countdown, UDP');
+}
 console.log('ALL OK', n); process.exit(0);

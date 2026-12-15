@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.94.0",
+  "date": "2026-12-15",
+  "de": [
+   "Neu: Werbe- und Tracking-Filter für das ganze Haus (DNS), in Home geschrieben. Sperrt Werbung, Tracking, Telemetrie und Schadsoftware für alle Geräte, fragt das Internet verschlüsselt (DNS über HTTPS) und merkt sich die Antworten, damit nichts langsamer wird. Mit Pause, Ausnahmen und Übersicht, was blockiert wurde (aus, bis man ihn einschaltet)"
+  ],
+  "en": [
+   "New: ad and tracking filter for the whole house (DNS), written into Home. Blocks ads, tracking, telemetry and malware for every device, asks the internet encrypted (DNS over HTTPS) and remembers answers so nothing gets slower. With pause, exceptions and an overview of what was blocked (off until you turn it on)"
+  ],
+  "ro": [
+   "Nou: filtru de reclame si urmarire pentru toata casa (DNS), scris in Home. Blocheaza reclamele, urmarirea, telemetria si malware-ul pentru toate aparatele, intreaba internetul criptat (DNS over HTTPS) si tine minte raspunsurile, ca nimic sa nu devina mai lent. Cu pauza, exceptii si o privire de ansamblu asupra a ce s-a blocat (oprit pana il pornesti)"
+  ]
+ },
+ {
   "v": "0.93.2",
   "date": "2026-12-15",
   "de": [

@@ -659,3 +659,9 @@ button, .btn, .acc, .scene, [role=button], label.sw, label.dchip, summary { tran
 @media (prefers-reduced-motion: reduce) { .pressing, .pressing.fbig { transform: none; } .fbad { animation: fok .6s ease-out; } }
 /* very narrow phones (iPhone SE 1st gen, 320 px): the room dial fits beside the temperature (the later look rules above had undone the 360 px sizes) */
 @media (max-width: 360px) { .big { flex-wrap: wrap; padding: 12px; gap: 8px; } .big b { font-size: 34px; } .dial { gap: 6px; margin-left: auto; } .dial button { width: 44px; height: 44px; } .dial output { min-width: 56px; font-size: 24px; } }
+/* DNS filter lists (0.94.0) */
+.dnsl { list-style: none; padding: 0; margin: 4px 0 10px; }
+.dnsl li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid rgba(0,0,0,.06); }
+.dnsl li span { overflow-wrap: anywhere; min-width: 0; font-size: 14px; }
+.dnsl li .btn { flex: none; padding: 6px 12px; font-size: 13px; }
+#dnsc select, #dnsc input:not([type=checkbox]) { width: 100%; min-width: 0; max-width: 100%; } #dnsc form.row2 input:not([type=checkbox]) { flex: 1; width: auto; }

@@ -43,6 +43,12 @@ Then open `http://<this-machine>:3099` on the home network and create the first 
 Optional extras in `docker-compose.yml`: Matter (`--profile matter`) and Zigbee (`--profile zigbee`, see
 `docs/zigbee.md`).
 
+Ad and tracking filter for the whole house (DNS, off until switched on in Settings): with Docker add
+`DNS_LISTEN=0.0.0.0:53` to the environment and `53:53/udp` + `53:53/tcp` to the ports of the home service, then enter
+this machine as DNS server in the router (FRITZ!Box: preferred this machine, alternative 9.9.9.9, so the internet keeps
+working if Home is down). Without it, Home listens on `127.0.0.1:5335` for a local DNS server in front (dnsmasq,
+Unbound) to forward to.
+
 Without Docker: Node.js 22.5 or newer and Python 3 with `aiohomekit`:
 
 ```sh
