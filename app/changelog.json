@@ -1,5 +1,24 @@
 [
  {
+  "v": "0.97.1",
+  "date": "2026-12-16",
+  "de": [
+   "Wochenbericht nennt den Strom der Geräte, wenn die Schätzung an ist",
+   "Luftreiniger: auf Wunsch auch aus, wenn von Hand eingeschaltet, nach einer Stunde guter Luft",
+   "PCs und Fernseher gelten nach etwa 3 statt 10 Minuten als aus"
+  ],
+  "en": [
+   "Weekly report names the devices' electricity when the estimate is on",
+   "Purifier: if you like, also off after an hour of good air when switched on by hand",
+   "PCs and TVs count as off after about 3 instead of 10 minutes"
+  ],
+  "ro": [
+   "Raportul saptamanal arata curentul aparatelor cand estimarea e pornita",
+   "Purificator: daca vrei, se opreste dupa o ora de aer bun si cand l-ai pornit de mana",
+   "PC-urile si televizoarele apar oprite dupa cam 3 minute in loc de 10"
+  ]
+ },
+ {
   "v": "0.97.0",
   "date": "2026-12-16",
   "de": [

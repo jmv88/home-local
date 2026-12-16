@@ -44,6 +44,7 @@
     [/^Purificator: treapta (mare|high)/, 'Luftreiniger: hohe Stufe', 'Air purifier: high'],
     [/^Purificator schimbat de mana: il las asa (\d+) ore$/, 'Luftreiniger von Hand geändert: bleibt $1 Stunden so', 'Air purifier changed by hand: left like that for $1 hours'],
     [/^Aerul e din nou bun: am oprit purificatorul\.$/, 'Luft wieder gut: Luftreiniger aus.', 'Air good again: air purifier off.'],
+    [/^Aerul e bun de o ora: am oprit purificatorul\. Porneste singur din nou cand aerul se strica\.$/, 'Die Luft ist seit einer Stunde gut: Luftreiniger aus. Er geht von selbst wieder an, wenn die Luft schlechter wird.', 'The air has been good for an hour: air purifier off. It starts again by itself when the air gets worse.'],
     [/^Aer rau in casa: am pornit purificatorul pe treapta mare\.$/, 'Schlechte Luft im Haus: Luftreiniger auf hoher Stufe.', 'Bad air in the house: air purifier on high.'],
     [/^Aerul e din nou curat: purificatorul inapoi pe treapta mica\.$/, 'Luft wieder sauber: Luftreiniger zurück auf niedrig.', 'Air clean again: air purifier back to low.'],
     [/^Aerul s-a inrautatit: purificatorul trece pe treapta mare\.$/, 'Luft schlechter: Luftreiniger auf hohe Stufe.', 'Air got worse: air purifier to high.'],
