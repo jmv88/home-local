@@ -1205,8 +1205,17 @@ async function api(req, res, url) {
     if (p === '/api/hist') return send(res, 200, { id, prop, range, points: hist.series(id, prop, range) });
     const body = hist.csv(id, prop, range); res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="home-${prop}-${range}.csv"`, 'Cache-Control': 'no-store' }); return res.end(body);
   }
-  if (p === '/api/hist/energy' && m === 'GET') return send(res, 200, hist.energy(powerCt()));
-  if (p === '/api/hist/energy' && m === 'POST') { if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' }); const b = await readBody(req); const v = b.ct == null || b.ct === '' ? null : Number(b.ct); if (v != null && !(v > 0 && v < 200)) return send(res, 400, { error: 'ct' }); setS('powerCt', v); return send(res, 200, hist.energy(powerCt())); }
+  if (p === '/api/hist/energy' && m === 'GET') return send(res, 200, hist.energy(powerCt(), Date.now(), getS('estPower', null)));
+  if (p === '/api/hist/energy' && m === 'POST') { if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' }); const b = await readBody(req);
+    if ('ct' in b) { const v = b.ct == null || b.ct === '' ? null : Number(b.ct); if (v != null && !(v > 0 && v < 200)) return send(res, 400, { error: 'ct' }); setS('powerCt', v); }
+    // estimate for devices without a meter: on/off switch and watts per device (off by default)
+    if ('estOn' in b || b.estW) { const e = getS('estPower', null) || { on: false, w: {} }; if ('estOn' in b) e.on = !!b.estOn;
+      if (b.estW) { const id = String(b.estW.id || ''); if (!/^[\w:.\-]{1,80}$/.test(id)) return send(res, 400, { error: 'id' });
+        const on = b.estW.on === '' || b.estW.on == null ? null : Number(b.estW.on), off = b.estW.off === '' || b.estW.off == null ? null : Number(b.estW.off);
+        if ((on != null && !(on > 0 && on < 5000)) || (off != null && !(off >= 0 && off < 500))) return send(res, 400, { error: 'watt' });
+        if (on == null && off == null) delete e.w[id]; else e.w[id] = { on, off }; }
+      setS('estPower', e); }
+    return send(res, 200, hist.energy(powerCt(), Date.now(), getS('estPower', null))); }
   // start page per person: which blocks, in which order, and favourite scenes / devices
   if (p === '/api/layout' && m === 'POST') {
     if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' });

@@ -1076,6 +1076,11 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   assert.ok(Math.abs(f.today - (21 * 2 + 3 * 0.04) ) < 2.1, 'kWh today ' + f.today); assert.equal(f.base, 40, 'base load = lowest night hour'); assert.equal(Math.round(f.baseYear), 350); assert.equal(f.eurBase, Math.round(350.4 * 35) / 100);
   assert.ok(f.year > 15000 && f.year < 16500, 'year estimate ' + f.year); assert.equal(e.devices.length, 1, 'only devices with power');
   assert.match(Hs.csv('d:1:fridge', 'power', '7d'), /^time;value;min;max\n\d{4}-/);
+  // devices without a meter: estimate from on-time, only when switched on, watts per device
+  assert.deepEqual(e.estCands.map(c => c.id), ['h:x/1'], 'lamp is a candidate, fridge (metered) is not'); assert.equal(e.estOn, false);
+  const e2 = Hs.energy(35, now, { on: true, w: {} }); const l2 = e2.devices.find(d => d.id === 'h:x/1');
+  assert.ok(l2 && l2.est, 'estimated lamp listed'); assert.ok(Math.abs(l2.d7 - 4 * (6 * 8 + 18 * 0.3) / 1000) < 0.01, 'kWh from on-time ' + l2.d7); assert.ok(Math.abs(l2.onH7 - 24) < 0.6, 'on hours ' + l2.onH7);
+  const l3 = Hs.energy(35, now, { on: true, w: { 'h:x/1': { on: 100, off: 0 } } }).devices.find(d => d.id === 'h:x/1'); assert.ok(Math.abs(l3.d7 - 2.4) < 0.05, 'own watts ' + l3.d7); assert.equal(l3.wOn, 100);
   // raw points older than 10 days go, hours stay
   await Hs.tick(t0 + 12 * 86400000); assert.equal(mdb.prepare("SELECT COUNT(*) n FROM hist WHERE at < ?").get(t0 + 2 * 86400000).n, 0); assert.ok(mdb.prepare("SELECT COUNT(*) n FROM hist_h").get().n > 200);
   assert.ok(Hs.list().some(x => x.id === 'h:x/1' && x.props.includes('brightness') && x.name === 'Lampe'));
@@ -1084,7 +1089,11 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   const r2 = await fetch(base + '/api/hist?id=h:hk-demo/2/8&prop=on&range=7d', { headers: { cookie } }); assert.equal(r2.status, 200); assert.ok(Array.isArray((await r2.json()).points));
   const r3 = await fetch(base + '/api/hist/energy', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ ct: 31.5 }) }); assert.equal((await r3.json()).ct, 31.5);
   const r4 = await fetch(base + '/api/hist/energy', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ ct: -3 }) }); assert.equal(r4.status, 400);
-  ok('history: every device value every 5 min, hourly roll-up kept, raw 10 days, chart ranges, CSV, energy per device with base load and year estimate, API');
+  const pj = b => fetch(base + '/api/hist/energy', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(b) });
+  assert.equal((await (await fetch(base + '/api/hist/energy', { headers: { cookie } })).json()).estOn, false, 'estimate off by default');
+  assert.equal((await (await pj({ estOn: true })).json()).estOn, true); assert.equal((await pj({ estW: { id: 'c:pc:1', on: 9999 } })).status, 400); assert.equal((await pj({ estW: { id: 'bad id!', on: 5 } })).status, 400);
+  assert.equal((await (await pj({ estW: { id: 'c:pc:1', on: 15, off: '' } })).json()).ct, 31.5, 'price kept when only watts change'); assert.equal((await (await pj({ estOn: false })).json()).estOn, false);
+  ok('history: every device value every 5 min, hourly roll-up kept, raw 10 days, chart ranges, CSV, energy per device with base load and year estimate, estimate from on-time for devices without a meter, API');
 }
 { // start page per person: blocks, order, favourites; favourite devices switch through one route
   const post = (u, b) => fetch(base + u, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(b) });

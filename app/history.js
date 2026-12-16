@@ -71,7 +71,28 @@ CREATE TABLE IF NOT EXISTS hist_names (id TEXT PRIMARY KEY, name TEXT, kind TEXT
     return 'time;value;min;max\n' + rows.map(r => [new Date(r.at).toISOString(), ...[r.v, r.mn, r.mx].map(x => String(Math.round(x * 1000) / 1000))].map(esc).join(';')).join('\n') + '\n';
   }
   // energy per device with power: kWh today / 7 / 30 days, year estimate, base load (lowest hour of the night)
-  function energy(ct, now = Date.now()) {
+  // Devices without a power meter (PCs, TVs, lights, purifier): an estimate from the time they were on, with a
+  // typical wattage per kind the user can change per device. Only when the user switched it on (est.on).
+  const EST_KINDS = { pc: [60, 1], tv: [80, 0.5], light: [8, 0.3], purifier: [25, 0.5] };
+  function estCandidates() {
+    const names = db.prepare('SELECT * FROM hist_names').all().filter(r => EST_KINDS[r.kind]);
+    const metered = new Set(db.prepare("SELECT DISTINCT id FROM hist WHERE prop='power' UNION SELECT DISTINCT id FROM hist_h WHERE prop='power'").all().map(r => r.id));
+    return names.filter(r => !metered.has(r.id)).map(r => ({ id: r.id, name: r.name, kind: r.kind, defOn: EST_KINDS[r.kind][0], defOff: EST_KINDS[r.kind][1] }));
+  }
+  function estDevice(c, w, now) {
+    const on = w && w.on > 0 && w.on < 5000 ? w.on : c.defOn, off = w && w.off >= 0 && w.off < 500 ? w.off : c.defOff;
+    const from = now - 30 * 86400000;
+    const h = db.prepare("SELECT hour at, av v FROM hist_h WHERE id=? AND prop='on' AND hour >= ?").all(c.id, from);
+    const lastH = h.length ? Math.max(...h.map(x => x.at)) : from - H;
+    const hrs = h.concat(db.prepare(`SELECT (at / ${H}) * ${H} at, AVG(v) v FROM hist WHERE id=? AND prop='on' AND at >= ? GROUP BY 1`).all(c.id, Math.max(from, lastH + H)));
+    const wh = x => x.v * on + (1 - x.v) * off;   // mean watts of the hour = Wh
+    const d0 = new Date(now); d0.setHours(0, 0, 0, 0);
+    const kwh = f => hrs.filter(x => x.at >= f).reduce((s, x) => s + wh(x), 0) / 1000;
+    const days = hrs.length ? Math.max(1, (now - Math.min(...hrs.map(x => x.at))) / 86400000) : 0;
+    const d30 = kwh(from), onH = hrs.filter(x => x.at >= now - 7 * 86400000).reduce((s, x) => s + x.v, 0);
+    return { id: c.id, name: c.name, kind: c.kind, est: true, wOn: on, wOff: off, onH7: Math.round(onH * 10) / 10, today: kwh(d0.getTime()), d7: kwh(now - 7 * 86400000), d30, days: Math.round(days * 10) / 10, year: days >= 1 ? d30 / Math.min(30, days) * 365 : null, base: null, baseYear: null };
+  }
+  function energy(ct, now = Date.now(), est = null) {
     const devs = db.prepare("SELECT DISTINCT id FROM hist WHERE prop='power' UNION SELECT DISTINCT id FROM hist_h WHERE prop='power'").all().map(r => r.id);
     const names = Object.fromEntries(db.prepare('SELECT * FROM hist_names').all().map(r => [r.id, r]));
     const d0 = new Date(now); d0.setHours(0, 0, 0, 0); const today = d0.getTime();
@@ -84,9 +105,12 @@ CREATE TABLE IF NOT EXISTS hist_names (id TEXT PRIMARY KEY, name TEXT, kind TEXT
       const days = h30.length ? Math.max(1, (now - Math.min(...h30.map(x => x.at))) / 86400000) : 0;
       const d30 = kwh(now - 30 * 86400000);
       return { id, name: (names[id] || {}).name || id, today: kwh(today), d7: kwh(now - 7 * 86400000), d30, days: Math.round(days * 10) / 10, year: days >= 1 ? d30 / Math.min(30, days) * 365 : null, base, baseYear: base != null ? base * 24 * 365 / 1000 : null };
-    }).sort((a, b) => (b.year || 0) - (a.year || 0));
+    });
+    const cands = estCandidates();
+    if (est && est.on) for (const c of cands) out.push(estDevice(c, (est.w || {})[c.id], now));
+    out.sort((a, b) => (b.year || 0) - (a.year || 0));
     const eur = k => k == null || ct == null ? null : Math.round(k * ct) / 100;
-    return { ct, devices: out.map(d => ({ ...d, eurYear: eur(d.year), eurBase: eur(d.baseYear), eur30: eur(d.d30) })), base: out.reduce((s, d) => s + (d.base || 0), 0), baseEurYear: eur(out.reduce((s, d) => s + (d.baseYear || 0), 0)) };
+    return { ct, estOn: !!(est && est.on), estCands: cands.map(c => ({ ...c, w: ((est || {}).w || {})[c.id] || null })), devices: out.map(d => ({ ...d, eurYear: eur(d.year), eurBase: eur(d.baseYear), eur30: eur(d.d30) })), base: out.reduce((s, d) => s + (d.base || 0), 0), baseEurYear: eur(out.reduce((s, d) => s + (d.baseYear || 0), 0)) };
   }
   return { tick, rollup, series, list, csv, energy };
 }

@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.96.0",
+  "date": "2026-12-16",
+  "de": [
+   "Neu: Strom je Gerät schätzt auf Wunsch auch Geräte ohne Messung (PCs, Fernseher, Lampen, Luftreiniger) aus der Zeit, in der sie an waren. Die Leistung je Gerät lässt sich ändern. Standardmäßig aus"
+  ],
+  "en": [
+   "New: electricity per device can also estimate devices without a meter (PCs, TVs, lamps, purifier) from the time they were on. The power per device can be changed. Off by default"
+  ],
+  "ro": [
+   "Nou: Curent pe aparat poate estima si aparatele fara contor (PC-uri, televizoare, lampi, purificator) din timpul cat au fost pornite. Consumul fiecarui aparat se poate schimba. Oprit implicit"
+  ]
+ },
+ {
   "v": "0.95.0",
   "date": "2026-12-15",
   "de": [
