@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.97.0",
+  "date": "2026-12-16",
+  "de": [
+   "Neu: Strom je Gerät, weitere Geräte, die immer an sind (Router, Server, Lautsprecher ...), mit eigener Leistung eintragen. Sie zählen zur Schätzung und zur Grundlast"
+  ],
+  "en": [
+   "New: electricity per device, add other devices that are always on (router, server, speakers ...) with their own power. They count in the estimate and the base load"
+  ],
+  "ro": [
+   "Nou: Curent pe aparat, adaugi alte aparate pornite mereu (router, server, boxe ...) cu consumul lor. Intra in estimare si in consumul de baza"
+  ]
+ },
+ {
   "v": "0.96.1",
   "date": "2026-12-16",
   "de": [

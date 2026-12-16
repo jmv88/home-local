@@ -108,9 +108,14 @@ CREATE TABLE IF NOT EXISTS hist_names (id TEXT PRIMARY KEY, name TEXT, kind TEXT
     });
     const cands = estCandidates();
     if (est && est.on) for (const c of cands) { const d = estDevice(c, (est.w || {})[c.id], now); if (d.days) out.push(d); }   // no on/off data (state unknown): left out
+    // devices that run all the time with a fixed power the user entered (router, server, Echo, ...)
+    if (est && est.on) (est.fixed || []).forEach((f, i) => {
+      const d0 = new Date(now); d0.setHours(0, 0, 0, 0); const k = h => f.w * h / 1000;
+      out.push({ id: 'fix:' + i, name: f.name, kind: 'fixed', est: true, fixed: true, wOn: f.w, wOff: f.w, onH7: 168, today: k((now - d0.getTime()) / H), d7: k(168), d30: k(720), days: 30, year: k(8760), base: f.w, baseYear: k(8760) });
+    });
     out.sort((a, b) => (b.year || 0) - (a.year || 0));
     const eur = k => k == null || ct == null ? null : Math.round(k * ct) / 100;
-    return { ct, estOn: !!(est && est.on), estCands: cands.map(c => ({ ...c, w: ((est || {}).w || {})[c.id] || null })), devices: out.map(d => ({ ...d, eurYear: eur(d.year), eurBase: eur(d.baseYear), eur30: eur(d.d30) })), base: out.reduce((s, d) => s + (d.base || 0), 0), baseEurYear: eur(out.reduce((s, d) => s + (d.baseYear || 0), 0)) };
+    return { ct, estOn: !!(est && est.on), estFixed: (est && est.fixed) || [], estCands: cands.map(c => ({ ...c, w: ((est || {}).w || {})[c.id] || null })), devices: out.map(d => ({ ...d, eurYear: eur(d.year), eurBase: eur(d.baseYear), eur30: eur(d.d30) })), base: out.reduce((s, d) => s + (d.base || 0), 0), baseEurYear: eur(out.reduce((s, d) => s + (d.baseYear || 0), 0)) };
   }
   return { tick, rollup, series, list, csv, energy };
 }

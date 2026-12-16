@@ -1209,11 +1209,16 @@ async function api(req, res, url) {
   if (p === '/api/hist/energy' && m === 'POST') { if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' }); const b = await readBody(req);
     if ('ct' in b) { const v = b.ct == null || b.ct === '' ? null : Number(b.ct); if (v != null && !(v > 0 && v < 200)) return send(res, 400, { error: 'ct' }); setS('powerCt', v); }
     // estimate for devices without a meter: on/off switch and watts per device (off by default)
-    if ('estOn' in b || b.estW) { const e = getS('estPower', null) || { on: false, w: {} }; if ('estOn' in b) e.on = !!b.estOn;
+    if ('estOn' in b || b.estW || Array.isArray(b.estFixed)) { const e = getS('estPower', null) || { on: false, w: {} }; if ('estOn' in b) e.on = !!b.estOn;
+      if (!e.w) e.w = {};
       if (b.estW) { const id = String(b.estW.id || ''); if (!/^[\w:.\-]{1,80}$/.test(id)) return send(res, 400, { error: 'id' });
         const on = b.estW.on === '' || b.estW.on == null ? null : Number(b.estW.on), off = b.estW.off === '' || b.estW.off == null ? null : Number(b.estW.off);
         if ((on != null && !(on > 0 && on < 5000)) || (off != null && !(off >= 0 && off < 500))) return send(res, 400, { error: 'watt' });
         if (on == null && off == null) delete e.w[id]; else e.w[id] = { on, off }; }
+      if (Array.isArray(b.estFixed)) { if (b.estFixed.length > 30) return send(res, 400, { error: 'fixed' });
+        const fx = []; for (const f of b.estFixed) { const name = String((f && f.name) || '').trim().slice(0, 60), w = Number(f && f.w);
+          if (!name && !(w > 0)) continue; if (!name || !(w > 0 && w < 5000)) return send(res, 400, { error: 'fixed' }); fx.push({ name, w: Math.round(w * 10) / 10 }); }
+        e.fixed = fx; }
       setS('estPower', e); }
     return send(res, 200, hist.energy(powerCt(), Date.now(), getS('estPower', null))); }
   // start page per person: which blocks, in which order, and favourite scenes / devices

@@ -673,3 +673,4 @@ button, .btn, .acc, .scene, [role=button], label.sw, label.dchip, summary { tran
 .pwk.on { background: #fde8d7; } .pwk-d { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .pwk-d small { color: #8a8e96; font-size: 11px; } .pwk .pbar { height: 24px; }
 .pwk-ax { margin: 0 6px 8px 102px; }
 .pscope .psr { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid rgba(0,0,0,.06); } .pscope .psr input { width: auto; margin: 0; }
+.hefrow { grid-template-columns: 1fr 5.5em; align-items: end; } .hefrow .wbtn { grid-column: 1 / -1; justify-self: end; }

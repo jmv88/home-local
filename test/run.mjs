@@ -1081,6 +1081,9 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   const e2 = Hs.energy(35, now, { on: true, w: {} }); const l2 = e2.devices.find(d => d.id === 'h:x/1');
   assert.ok(l2 && l2.est, 'estimated lamp listed'); assert.ok(Math.abs(l2.d7 - 4 * (6 * 8 + 18 * 0.3) / 1000) < 0.01, 'kWh from on-time ' + l2.d7); assert.ok(Math.abs(l2.onH7 - 24) < 0.6, 'on hours ' + l2.onH7);
   const l3 = Hs.energy(35, now, { on: true, w: { 'h:x/1': { on: 100, off: 0 } } }).devices.find(d => d.id === 'h:x/1'); assert.ok(Math.abs(l3.d7 - 2.4) < 0.05, 'own watts ' + l3.d7); assert.equal(l3.wOn, 100);
+  const e4 = Hs.energy(35, now, { on: true, w: {}, fixed: [{ name: 'Router', w: 10 }] }); const rt = e4.devices.find(d => d.fixed);
+  assert.equal(rt.name, 'Router'); assert.equal(Math.round(rt.year), 88, 'always on: 10 W x 8760 h'); assert.equal(rt.base, 10); assert.equal(e4.estFixed.length, 1);
+  assert.equal(Hs.energy(35, now, { on: false, fixed: [{ name: 'Router', w: 10 }] }).devices.some(d => d.fixed), false, 'nothing while switched off');
   // raw points older than 10 days go, hours stay
   await Hs.tick(t0 + 12 * 86400000); assert.equal(mdb.prepare("SELECT COUNT(*) n FROM hist WHERE at < ?").get(t0 + 2 * 86400000).n, 0); assert.ok(mdb.prepare("SELECT COUNT(*) n FROM hist_h").get().n > 200);
   assert.ok(Hs.list().some(x => x.id === 'h:x/1' && x.props.includes('brightness') && x.name === 'Lampe'));
@@ -1092,7 +1095,9 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   const pj = b => fetch(base + '/api/hist/energy', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(b) });
   assert.equal((await (await fetch(base + '/api/hist/energy', { headers: { cookie } })).json()).estOn, false, 'estimate off by default');
   assert.equal((await (await pj({ estOn: true })).json()).estOn, true); assert.equal((await pj({ estW: { id: 'c:pc:1', on: 9999 } })).status, 400); assert.equal((await pj({ estW: { id: 'bad id!', on: 5 } })).status, 400);
-  assert.equal((await (await pj({ estW: { id: 'c:pc:1', on: 15, off: '' } })).json()).ct, 31.5, 'price kept when only watts change'); assert.equal((await (await pj({ estOn: false })).json()).estOn, false);
+  assert.equal((await (await pj({ estW: { id: 'c:pc:1', on: 15, off: '' } })).json()).ct, 31.5, 'price kept when only watts change'); assert.equal((await pj({ estFixed: [{ name: 'Router', w: 'x' }] })).status, 400); assert.equal((await pj({ estFixed: Array(31).fill({ name: 'a', w: 1 }) })).status, 400);
+  assert.deepEqual((await (await pj({ estFixed: [{ name: ' Router ', w: 11.26 }, { name: '', w: '' }] })).json()).estFixed, [{ name: 'Router', w: 11.3 }], 'saved, empty rows dropped');
+  assert.equal((await (await pj({ estOn: false })).json()).estOn, false);
   ok('history: every device value every 5 min, hourly roll-up kept, raw 10 days, chart ranges, CSV, energy per device with base load and year estimate, estimate from on-time for devices without a meter, API');
 }
 { // start page per person: blocks, order, favourites; favourite devices switch through one route

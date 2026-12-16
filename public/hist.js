@@ -6,10 +6,11 @@ Object.assign(L.de, {
   hiP: 'Home schreibt alle 5 Minuten jeden Wert auf. Die einzelnen Punkte bleiben 10 Tage, die Stundenwerte (Minimum, Mittel, Maximum) für immer.',
   hiNone: 'Noch keine Werte. Die ersten erscheinen etwa 5 Minuten nach dem Start.', hiDev: 'Gerät', hiVal: 'Wert', hiCsv: 'Als CSV laden', hiSince: 'Aufgezeichnet seit {x}',
   hiR: { '24h': '24 Std.', '7d': '7 Tage', '30d': '30 Tage', '1y': '1 Jahr' }, hiMin: 'Min.', hiMax: 'Max.', hiAvg: 'Mittel', hiOnShare: 'eingeschaltet {p} % der Zeit', hiNoData: 'Keine Werte in diesem Zeitraum.',
-  heT: 'Strom je Gerät', heP: 'Aus der Leistung der Geräte mit Messung (Steckdosen, Zähler). Die Grundlast ist, was nachts zwischen 2 und 5 Uhr mindestens läuft.',
+  heT: 'Strom je Gerät', heP: 'Aus der Leistung der Geräte mit Messung (Steckdosen, Zähler), auf Wunsch auch geschätzt für Geräte ohne Messung. Die Grundlast ist, was nachts zwischen 2 und 5 Uhr mindestens läuft.',
   heToday: 'heute', he30: '30 Tage', heYear: 'im Jahr etwa', heBase: 'Grundlast {w} W, etwa {e} im Jahr', heBaseAll: 'Alle Geräte zusammen laufen nachts mindestens mit {w} W: etwa {e} im Jahr nur dafür.',
   heEstOn: 'Geräte ohne Messung schätzen', heEstOnP: 'PCs, Fernseher, Lampen und Luftreiniger: aus der Zeit, in der sie an waren, mal einer typischen Leistung. Eine Schätzung, keine Messung.',
   heEst: 'geschätzt, {h} Std. an in 7 Tagen', heEstW: 'Leistung je Gerät', heEstWP: 'Leer = typischer Wert. An = eingeschaltet, Aus = Standby.', heWOn: 'An (W)', heWOff: 'Aus (W)', heEstSum: 'Davon geschätzt: etwa {e} im Jahr.',
+  heFixT: 'Weitere Geräte, immer an', heFixP: 'Geräte ohne Messung, die Tag und Nacht laufen (Router, Server, Lautsprecher ...), mit ihrer Leistung.', heFixName: 'Name', heFixAdd: 'Gerät hinzufügen', heFixDel: 'Entfernen', heFixed: 'immer an, {w} W (geschätzt)',
   heCt: 'Strompreis (ct/kWh)', heCtStd: 'leer = Durchschnitt in Deutschland', heLearn: 'Noch {d} Tage Messung, dann ist die Jahresschätzung belastbar.',
 });
 Object.assign(L.en, {
@@ -17,10 +18,11 @@ Object.assign(L.en, {
   hiP: 'Home writes down every value every 5 minutes. Single points are kept 10 days, hourly values (minimum, mean, maximum) for good.',
   hiNone: 'No values yet. The first ones appear about 5 minutes after the start.', hiDev: 'Device', hiVal: 'Value', hiCsv: 'Download as CSV', hiSince: 'Recorded since {x}',
   hiR: { '24h': '24 h', '7d': '7 days', '30d': '30 days', '1y': '1 year' }, hiMin: 'Min', hiMax: 'Max', hiAvg: 'Mean', hiOnShare: 'switched on {p} % of the time', hiNoData: 'No values in this period.',
-  heT: 'Electricity per device', heP: 'From the power of devices that measure it (plugs, meters). The base load is what runs at least at night between 2 and 5.',
+  heT: 'Electricity per device', heP: 'From the power of devices that measure it (plugs, meters), and if you like estimated for devices without a meter. The base load is what runs at least at night between 2 and 5.',
   heToday: 'today', he30: '30 days', heYear: 'per year about', heBase: 'base load {w} W, about {e} a year', heBaseAll: 'All devices together run at least {w} W at night: about {e} a year just for that.',
   heEstOn: 'Estimate devices without a meter', heEstOnP: 'PCs, TVs, lamps and purifier: from the time they were on, times a typical power. An estimate, not a measurement.',
   heEst: 'estimated, on {h} h in 7 days', heEstW: 'Power per device', heEstWP: 'Empty = typical value. On = switched on, Off = standby.', heWOn: 'On (W)', heWOff: 'Off (W)', heEstSum: 'Of this estimated: about {e} a year.',
+  heFixT: 'Other devices, always on', heFixP: 'Devices without a meter that run day and night (router, server, speakers ...), with their power.', heFixName: 'Name', heFixAdd: 'Add device', heFixDel: 'Remove', heFixed: 'always on, {w} W (estimated)',
   heCt: 'Power price (ct/kWh)', heCtStd: 'empty = German average', heLearn: '{d} more days of measuring, then the year estimate is reliable.',
 });
 Object.assign(L.ro, {
@@ -28,10 +30,11 @@ Object.assign(L.ro, {
   hiP: 'Home noteaza fiecare valoare la fiecare 5 minute. Punctele raman 10 zile, valorile pe ora (minim, medie, maxim) pentru totdeauna.',
   hiNone: 'Inca nu sunt valori. Primele apar la cam 5 minute dupa pornire.', hiDev: 'Aparat', hiVal: 'Valoare', hiCsv: 'Descarca CSV', hiSince: 'Inregistrat din {x}',
   hiR: { '24h': '24 h', '7d': '7 zile', '30d': '30 zile', '1y': '1 an' }, hiMin: 'Min.', hiMax: 'Max.', hiAvg: 'Medie', hiOnShare: 'pornit {p} % din timp', hiNoData: 'Nu sunt valori in perioada asta.',
-  heT: 'Curent pe aparat', heP: 'Din puterea aparatelor care o masoara (prize, contoare). Consumul de baza e ce merge cel putin noaptea intre 2 si 5.',
+  heT: 'Curent pe aparat', heP: 'Din puterea aparatelor care o masoara (prize, contoare) si, daca vrei, estimat pentru aparatele fara contor. Consumul de baza e ce merge cel putin noaptea intre 2 si 5.',
   heToday: 'azi', he30: '30 zile', heYear: 'pe an cam', heBase: 'consum de baza {w} W, cam {e} pe an', heBaseAll: 'Toate aparatele impreuna merg noaptea cu cel putin {w} W: cam {e} pe an doar pentru asta.',
   heEstOn: 'Estimeaza aparatele fara contor', heEstOnP: 'PC-uri, televizoare, lampi si purificator: din timpul cat au fost pornite, inmultit cu un consum tipic. E o estimare, nu o masurare.',
   heEst: 'estimat, pornit {h} h in 7 zile', heEstW: 'Consum pe aparat', heEstWP: 'Gol = valoare tipica. Pornit = in functiune, Oprit = standby.', heWOn: 'Pornit (W)', heWOff: 'Oprit (W)', heEstSum: 'Din asta estimat: cam {e} pe an.',
+  heFixT: 'Alte aparate, pornite mereu', heFixP: 'Aparate fara contor care merg zi si noapte (router, server, boxe ...), cu consumul lor.', heFixName: 'Nume', heFixAdd: 'Adauga aparat', heFixDel: 'Sterge', heFixed: 'pornit mereu, {w} W (estimat)',
   heCt: 'Pretul curentului (ct/kWh)', heCtStd: 'gol = media din Germania', heLearn: 'Inca {d} zile de masurat, apoi estimarea pe an e sigura.',
 });
 L.de.guide.push(['Verlauf und Strom je Gerät', 'Geräte > Verlauf der Geräte: jedes Gerät und jeder Wert als Kurve (24 Stunden bis 1 Jahr), mit Minimum und Maximum, als CSV ladbar. Sparen > Strom je Gerät: kWh heute und in 30 Tagen, Kosten im Jahr und die Grundlast in der Nacht, für alle Geräte mit Leistungsmessung.']);
@@ -91,15 +94,21 @@ async function histEnergyCard(anchor) {
   const draw = () => {
     const minDays = E.devices.length ? Math.min(...E.devices.map(d => d.days)) : 99; const estY = E.devices.filter(d => d.est).reduce((a, d) => a + (d.eurYear || 0), 0);
     el.innerHTML = `<h2>${t('heT')}</h2><p class="muted">${t('heP')}</p>
-      ${E.devices.map(d => `<div class="herow"><span><b>${esc(hiName(d))}</b><small>${t('heToday')} ${hiNum(d.today, 2)} kWh · ${t('he30')} ${hiNum(d.d30, 1)} kWh${d.eur30 != null ? ' (' + hiEur(d.eur30) + ')' : ''}</small>${d.est ? `<small class="muted">${t('heEst', { h: hiNum(d.onH7, 1) })}</small>` : ''}${d.base != null && d.base >= 1 ? `<small>${t('heBase', { w: hiNum(d.base, 0), e: hiEur(d.eurBase) })}</small>` : ''}</span><span class="hey">${d.eurYear != null ? `<small>${t('heYear')}</small><b>${hiEur(d.eurYear)}</b>` : ''}</span></div>`).join('')}
+      ${E.devices.map(d => `<div class="herow"><span><b>${esc(hiName(d))}</b><small>${t('heToday')} ${hiNum(d.today, 2)} kWh · ${t('he30')} ${hiNum(d.d30, 1)} kWh${d.eur30 != null ? ' (' + hiEur(d.eur30) + ')' : ''}</small>${d.fixed ? `<small class="muted">${t('heFixed', { w: hiNum(d.wOn, 1) })}</small>` : d.est ? `<small class="muted">${t('heEst', { h: hiNum(d.onH7, 1) })}</small>` : ''}${!d.fixed && d.base != null && d.base >= 1 ? `<small>${t('heBase', { w: hiNum(d.base, 0), e: hiEur(d.eurBase) })}</small>` : ''}</span><span class="hey">${d.eurYear != null ? `<small>${t('heYear')}</small><b>${hiEur(d.eurYear)}</b>` : ''}</span></div>`).join('')}
       ${E.base >= 1 && E.baseEurYear != null ? `<p class="etip">${t('heBaseAll', { w: hiNum(E.base, 0), e: hiEur(E.baseEurYear) })}</p>` : ''}
       ${minDays < 7 ? `<p class="muted"><small>${t('heLearn', { d: Math.ceil(7 - minDays) })}</small></p>` : ''}
       ${E.estOn && estY > 0 ? `<p class="muted"><small>${t('heEstSum', { e: hiEur(estY) })}</small></p>` : ''}
       ${ro ? '' : `<label class="sw"><input type="checkbox" id="heest" ${E.estOn ? 'checked' : ''}><span><b>${t('heEstOn')}</b><small>${t('heEstOnP')}</small></span></label>`}
       ${!ro && E.estOn && E.estCands.length ? `<details class="hew"><summary>${t('heEstW')}</summary><p class="muted"><small>${t('heEstWP')}</small></p>${E.estCands.map(c => `<div class="hewrow" data-id="${esc(c.id)}"><b>${esc(hiName(c))}</b><label>${t('heWOn')}<input type="number" inputmode="decimal" min="1" max="4999" step="1" data-w="on" value="${c.w && c.w.on != null ? c.w.on : ''}" placeholder="${c.defOn}"></label><label>${t('heWOff')}<input type="number" inputmode="decimal" min="0" max="499" step="0.1" data-w="off" value="${c.w && c.w.off != null ? c.w.off : ''}" placeholder="${c.defOff}"></label></div>`).join('')}</details>` : ''}
+      ${!ro && E.estOn ? `<details class="hew hefix"><summary>${t('heFixT')}</summary><p class="muted"><small>${t('heFixP')}</small></p>${(E.estFixed || []).map((f, i) => `<div class="hewrow hefrow"><label>${t('heFixName')}<input type="text" maxlength="60" data-f="name" value="${esc(f.name)}"></label><label>W<input type="number" inputmode="decimal" min="0.1" max="4999" step="0.1" data-f="w" value="${f.w}"></label><button class="wbtn" data-fdel="${i}">${t('heFixDel')}</button></div>`).join('')}<button class="btn wide" id="hefadd">${t('heFixAdd')}</button></details>` : ''}
       ${ro ? '' : `<label>${t('heCt')}<input type="number" inputmode="decimal" step="0.1" min="1" max="199" id="hect" value="${E.ct ?? ''}" placeholder="${t('heCtStd')}"></label>`}`;
     const es = el.querySelector('#heest'); if (es) es.onchange = async () => { try { E = await api('/api/hist/energy', { estOn: es.checked }); draw(); } catch {} };
-    el.querySelectorAll('.hewrow input').forEach(i => i.onchange = async () => { const row = i.closest('.hewrow'); const v = k => row.querySelector(`[data-w="${k}"]`).value; try { E = await api('/api/hist/energy', { estW: { id: row.dataset.id, on: v('on'), off: v('off') } }); const open = el.querySelector('.hew').open; draw(); const d = el.querySelector('.hew'); if (d) d.open = open; } catch {} });
+    el.querySelectorAll('.hewrow[data-id] input').forEach(i => i.onchange = async () => { const row = i.closest('.hewrow'); const v = k => row.querySelector(`[data-w="${k}"]`).value; try { E = await api('/api/hist/energy', { estW: { id: row.dataset.id, on: v('on'), off: v('off') } }); const o = [...el.querySelectorAll('details.hew')].map(d => d.open); draw(); el.querySelectorAll('details.hew').forEach((d, i) => { if (o[i] != null) d.open = o[i]; }); } catch {} });
+    const fixSave = async (list, keepOpen = true) => { const o = [...el.querySelectorAll('details.hew')].map(d => d.open); try { E = await api('/api/hist/energy', { estFixed: list }); } catch (e) { return; } draw(); el.querySelectorAll('details.hew').forEach((d, i) => { if (o[i] != null) d.open = o[i] || (keepOpen && d.classList.contains('hefix')); }); };
+    const fixRows = () => [...el.querySelectorAll('.hefrow')].map(r => ({ name: r.querySelector('[data-f="name"]').value, w: r.querySelector('[data-f="w"]').value }));
+    el.querySelectorAll('.hefrow input').forEach(i => i.onchange = () => { const L3 = fixRows(); if (L3.every(f => f.name.trim() && Number(f.w) > 0)) fixSave(L3); });
+    el.querySelectorAll('[data-fdel]').forEach(b => b.onclick = () => { const L3 = fixRows(); L3.splice(Number(b.dataset.fdel), 1); fixSave(L3.filter(f => f.name.trim() && Number(f.w) > 0)); });
+    const fa = el.querySelector('#hefadd'); if (fa) fa.onclick = () => { const r = document.createElement('div'); r.className = 'hewrow hefrow'; r.innerHTML = `<label>${t('heFixName')}<input type="text" maxlength="60" data-f="name"></label><label>W<input type="number" inputmode="decimal" min="0.1" max="4999" step="0.1" data-f="w"></label>`; fa.before(r); r.querySelectorAll('input').forEach(i => i.onchange = () => { const L3 = fixRows(); if (L3.every(f => f.name.trim() && Number(f.w) > 0)) fixSave(L3); }); r.querySelector('input').focus(); };
     const ct = el.querySelector('#hect'); if (ct) ct.onchange = async () => { try { E = await api('/api/hist/energy', { ct: ct.value === '' ? null : Number(ct.value) }); draw(); } catch {} };
   };
   draw();
