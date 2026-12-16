@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.96.1",
+  "date": "2026-12-16",
+  "de": [
+   "Korrigiert: ein Fernseher, dessen Zustand Alexa nicht meldet, galt als eingeschaltet. Jetzt gilt er als unbekannt und zählt nicht im Verlauf und in der Stromschätzung"
+  ],
+  "en": [
+   "Fixed: a TV whose state Alexa does not report counted as switched on. It now counts as unknown and is left out of the history and the power estimate"
+  ],
+  "ro": [
+   "Corectat: un televizor a carui stare Alexa nu o raporteaza era socotit pornit. Acum e socotit necunoscut si nu intra in istoric si in estimarea de curent"
+  ]
+ },
+ {
   "v": "0.96.0",
   "date": "2026-12-16",
   "de": [

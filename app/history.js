@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS hist_names (id TEXT PRIMARY KEY, name TEXT, kind TEXT
       if (!x || !x.id || x.id.startsWith('r:') || !x.values) continue;
       let any = false;
       for (const [k, v] of Object.entries(x.values)) {
-        if (SKIP.has(k) || !/^[a-zA-Z]{1,20}$/.test(k)) continue;
+        if (SKIP.has(k) || !/^[a-zA-Z]{1,20}$/.test(k) || (x.unknown && k === 'on')) continue;   // on/off not known (e.g. TV via Alexa): not written down
         const num = typeof v === 'boolean' ? (v ? 1 : 0) : typeof v === 'number' && Number.isFinite(v) ? v : null; if (num == null) continue;
         ins.run(x.id, k, now, num); n++; any = true;
       }
@@ -107,7 +107,7 @@ CREATE TABLE IF NOT EXISTS hist_names (id TEXT PRIMARY KEY, name TEXT, kind TEXT
       return { id, name: (names[id] || {}).name || id, today: kwh(today), d7: kwh(now - 7 * 86400000), d30, days: Math.round(days * 10) / 10, year: days >= 1 ? d30 / Math.min(30, days) * 365 : null, base, baseYear: base != null ? base * 24 * 365 / 1000 : null };
     });
     const cands = estCandidates();
-    if (est && est.on) for (const c of cands) out.push(estDevice(c, (est.w || {})[c.id], now));
+    if (est && est.on) for (const c of cands) { const d = estDevice(c, (est.w || {})[c.id], now); if (d.days) out.push(d); }   // no on/off data (state unknown): left out
     out.sort((a, b) => (b.year || 0) - (a.year || 0));
     const eur = k => k == null || ct == null ? null : Math.round(k * ct) / 100;
     return { ct, estOn: !!(est && est.on), estCands: cands.map(c => ({ ...c, w: ((est || {}).w || {})[c.id] || null })), devices: out.map(d => ({ ...d, eurYear: eur(d.year), eurBase: eur(d.baseYear), eur30: eur(d.d30) })), base: out.reduce((s, d) => s + (d.base || 0), 0), baseEurYear: eur(out.reduce((s, d) => s + (d.baseYear || 0), 0)) };

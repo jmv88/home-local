@@ -1064,11 +1064,11 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   const { DatabaseSync } = await import('node:sqlite'); const mdb = new DatabaseSync(':memory:'); const SS = {};
   let W = 2000; const lamp = { on: true, brightness: 50 };
   const Hs = require('../app/history.js').create({ db: mdb, getS: (k, d) => k in SS ? SS[k] : d, setS: (k, v) => { SS[k] = v; },
-    items: async () => [{ id: 'd:1:fridge', kind: 'outlet', name: 'Kühlschrank', values: { on: true, power: W } }, { id: 'h:x/1', kind: 'light', name: 'Lampe', values: lamp }, { id: 'r:z', kind: 'room', name: 'R', values: { temp: 20 } }, { id: 'h:x/2', kind: 'sensor', name: 'S', values: { label: 'x', temp: null } }] });
+    items: async () => [{ id: 'd:1:fridge', kind: 'outlet', name: 'Kühlschrank', values: { on: true, power: W } }, { id: 'h:x/1', kind: 'light', name: 'Lampe', values: lamp }, { id: 'c:tv:x', kind: 'tv', name: 'TV', unknown: true, values: { on: true } }, { id: 'r:z', kind: 'room', name: 'R', values: { temp: 20 } }, { id: 'h:x/2', kind: 'sensor', name: 'S', values: { label: 'x', temp: null } }] });
   const t0 = new Date(2027, 0, 4, 0, 0).getTime();   // Monday 00:00
   for (let m = 0; m < 4 * 24 * 60; m += 5) { const h = new Date(t0 + m * 60000).getHours(); W = h >= 2 && h < 5 ? 40 : 2000; lamp.on = h >= 18; await Hs.tick(t0 + m * 60000); }
   const now = t0 + 4 * 24 * 60 * 60000 - 60000;
-  assert.equal(mdb.prepare("SELECT COUNT(*) n FROM hist WHERE id='r:z'").get().n, 0, 'rooms not here'); assert.equal(mdb.prepare("SELECT COUNT(*) n FROM hist WHERE id='h:x/2'").get().n, 0, 'no numbers, nothing kept');
+  assert.equal(mdb.prepare("SELECT COUNT(*) n FROM hist WHERE id='r:z'").get().n, 0, 'rooms not here'); assert.equal(mdb.prepare("SELECT COUNT(*) n FROM hist WHERE id='c:tv:x'").get().n, 0, 'unknown on/off not written down'); assert.equal(mdb.prepare("SELECT COUNT(*) n FROM hist WHERE id='h:x/2'").get().n, 0, 'no numbers, nothing kept');
   const hh = mdb.prepare("SELECT * FROM hist_h WHERE id='d:1:fridge' AND prop='power' ORDER BY hour").all(); assert.equal(hh.length, 4 * 24 - 1, 'finished hours rolled up'); assert.equal(hh[0].av, 2000); assert.equal(hh[3].av, 40);
   const s24 = Hs.series('h:x/1', 'on', '24h', now); assert.ok(s24.length > 280 && s24.length <= 289, 'raw 5-minute points for a day');
   const s7 = Hs.series('d:1:fridge', 'power', '7d', now); assert.equal(s7.length, 96, 'hours for a week (finished + current)');
