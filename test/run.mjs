@@ -1517,6 +1517,16 @@ else { // the house engine's pages (/casa/, Romanian source) follow the language
     T2 += 25 * 60000; await a2.tick(); assert.deepEqual(A2, ['d:2:tv=false', 'd:2:pl=false']); assert.ok(N2.includes('adStandbyN:Plug'));   // 35 min under 2 W
     it[2].values.idleMin = 31; it[2].values.cpu = 80; await a2.tick(); assert.equal(A2.length, 2);                   // busy: not put to sleep
     it[2].values.cpu = 3; await a2.tick(); await a2.tick(); assert.deepEqual(A2.slice(2), ['c:pc:1=false']);       // idle and quiet: once
+    assert.deepEqual(A.clean({ 'c:pc:1': { idleMin: 720, idleDo: 'tell' } }), { 'c:pc:1': { mode: '', min: 15, back: false, idleMin: 720, idleDo: 'tell' } });
+    assert.deepEqual(A.clean({ 'c:pc:1': { idleMin: 45 } }), {});   // not one of the choices
+    { // idle computer, message only: nothing switched, one message until it is used again
+      const S3 = {}, A3 = [], P3 = []; const pc = { id: 'c:pc:2', kind: 'pc', name: 'PC2', values: { on: true, idleMin: 700, cpu: 2 } };
+      const a3 = A.create({ getS: (k, d) => k in S3 ? JSON.parse(JSON.stringify(S3[k])) : d, setS: (k, v) => { S3[k] = v; }, items: async () => [pc], now: () => d0, presence: () => 'home', TK: (k, v) => k + (v && v.n ? ':' + v.n : '') + (v && v.d ? ':' + v.d : ''), note: () => {}, push: (a, b) => P3.push(b), act: async (id, p, v) => A3.push(id + '=' + v) });
+      a3.save({ 'c:pc:2': { idleMin: 720, idleDo: 'tell' } });
+      await a3.tick(); assert.equal(P3.length, 0);
+      pc.values.idleMin = 725; await a3.tick(); await a3.tick(); assert.deepEqual(P3, ['adIdleTell:PC2:12.1 h']); assert.equal(A3.length, 0);
+      pc.values.idleMin = 1; await a3.tick(); pc.values.idleMin = 730; await a3.tick(); assert.equal(P3.length, 2);   // used again, then idle again
+    }
     // the week: minutes on while nobody at home, message on Monday
     it.forEach(x => { x.values.on = true; }); it[1].values.power = 50; it[2].values.idleMin = 0; P2 = 'away';
     for (let k = 0; k < 40; k++) { T2 += 60000; await a2.tick(); }

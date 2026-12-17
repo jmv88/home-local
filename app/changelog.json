@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.97.2",
+  "date": "2026-12-17",
+  "de": [
+   "Computer nicht benutzt: statt Schlafen auf Wunsch nur eine Nachricht, auch nach 4, 6 oder 12 Stunden"
+  ],
+  "en": [
+   "Computer not used: instead of sleep, just a message if you like, also after 4, 6 or 12 hours"
+  ],
+  "ro": [
+   "Calculator nefolosit: in loc de somn, la alegere doar un mesaj, si dupa 4, 6 sau 12 ore"
+  ]
+ },
+ {
   "v": "0.97.1",
   "date": "2026-12-16",
   "de": [
