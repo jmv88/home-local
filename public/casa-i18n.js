@@ -11,6 +11,7 @@
     ['Imprimanta', 'Drucker', 'Printer'], ['PC principal', 'Haupt-PC', 'Main PC'], ['(al 2-lea PC)', '(zweiter PC)', '(second PC)'],
     ['(acesta)', '(dieser)', '(this one)'], ['(la Toshiba)', '(am Toshiba)', '(on the Toshiba)'], ['(purificator)', '(Luftreiniger)', '(air purifier)'],
     ['Purificatorul', 'Der Luftreiniger', 'The air purifier'], ['Purificator', 'Luftreiniger', 'Air purifier'], ['Camera', 'Kamera', 'Camera'],
+    ['Wi-Fi oaspeti', 'Gäste-WLAN', 'Guest Wi-Fi'],
   ];
   const INK = { Color: ['Farbe', 'Colour'], Negru: ['Schwarz', 'Black'], Galben: ['Gelb', 'Yellow'], Cyan: ['Cyan', 'Cyan'], Magenta: ['Magenta', 'Magenta'] };
   const L = { de: 0, en: 1 };

@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.97.3",
+  "date": "2026-12-17",
+  "de": [
+   "Gerätenamen aus dem Haus (z. B. Haupt-PC, Fernseher) überall in der gewählten Sprache, auch bei Strom, Verlauf und Regeln"
+  ],
+  "en": [
+   "Device names from the house (e.g. main PC, TV) in the chosen language everywhere, also in power, history and rules"
+  ],
+  "ro": [
+   "Numele aparatelor din casa (de ex. PC principal, televizor) peste tot in limba aleasa, si la curent, istoric si reguli"
+  ]
+ },
+ {
   "v": "0.97.2",
   "date": "2026-12-17",
   "de": [

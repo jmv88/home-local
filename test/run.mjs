@@ -273,6 +273,14 @@ if (m > 60 && m < 1380) {
   assert.equal(casaTr('Ceva nou si necunoscut', 'de'), null); assert.equal(casaTr('Ceva nou si necunoscut', 'ro'), 'Ceva nou si necunoscut');
   assert.equal(casaName('Televizor Toshiba', 'de'), 'Fernseher Toshiba'); assert.equal(casaName('Server (acesta)', 'en'), 'Server (this one)'); assert.equal(casaName('Televizor Toshiba', 'ro'), 'Televizor Toshiba');
   assert.equal(inkName('Negru', 'de'), 'Schwarz');
+  // guard (owner 2026-12-17, German screen showed "PC principal"): house-engine device names never stay Romanian in de/en,
+  // and every screen names devices through auItemName, which sends house-engine items (id c:...) through casaName
+  const RO = /\b(principal|Televizor(ul)?|oaspeti|Imprimanta|Masina|Purificator(ul)?|al 2-lea|acesta)\b/;
+  for (const n of ['PC principal', 'Televizor Samsung', 'Televizor Toshiba', 'NucBox G5 (al 2-lea PC)', 'Wi-Fi oaspeti', 'Imprimanta HP', 'Masina de spalat vase', 'Purificator', 'Server (acesta)', 'Camera Tapo C545D'])
+    for (const l of ['de', 'en']) assert.ok(!RO.test(casaName(n, l)), `${n} in ${l}: ${casaName(n, l)}`);
+  { const src = f => fs.readFileSync(new URL('../public/' + f, import.meta.url), 'utf8');
+    assert.ok(/const auItemName = [^\n]*x\.id\.startsWith\('c:'\) && window\.casaName\) return casaName\(x\.name, lang\)/.test(src('autos.js')), 'auItemName translates house-engine names');
+    assert.ok(/const hiName = x => \(typeof auItemName === 'function' \? auItemName\(x\)/.test(src('hist.js')), 'history and power lists name devices through auItemName'); }
   ok('house engine texts translated (journal, device names, inks); untranslated lines hidden in German/English');
 }
 // HTTP: auth required, register once, no path traversal

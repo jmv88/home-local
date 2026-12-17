@@ -99,7 +99,7 @@ L.ro.guide.push(['Automatizari', 'Aparate > Automatizari: scenele pornesc mai mu
 
 let AU = null;
 const AU_ORD = { erstes: 1, zweites: 2, drittes: 3, viertes: 4, 'fünftes': 5, first: 1, second: 2, third: 3, fourth: 4, fifth: 5 };
-const auItemName = x => { if (!x) return '?'; if (x.tn && L.de[x.tn]) return t(x.tn); if (x.id === 'c:purifier') return t('nmPurifier'); const m = /^(\S+) (licht|light)$/i.exec(x.name || ''); if (x.id.startsWith('c:') && m && AU_ORD[m[1].toLowerCase()]) return t('nmLight', { n: AU_ORD[m[1].toLowerCase()] }); return roomTr(x.name, lang); };
+const auItemName = x => { if (!x) return '?'; if (x.tn && L.de[x.tn]) return t(x.tn); if (x.id === 'c:purifier') return t('nmPurifier'); const m = /^(\S+) (licht|light)$/i.exec(x.name || ''); if (x.id.startsWith('c:') && m && AU_ORD[m[1].toLowerCase()]) return t('nmLight', { n: AU_ORD[m[1].toLowerCase()] }); if (x.id.startsWith('c:') && window.casaName) return casaName(x.name, lang); return roomTr(x.name, lang); };   // house-engine names are Romanian data: always through casaName
 const auItem = id => (AU && AU.items || []).find(x => x.id === id);
 const auPropL = p => (t('auProps') || {})[p] || p;
 const auVal = (p, v) => typeof v === 'boolean' ? (p === 'on' ? (v ? t('auOn') : t('auOffSw')) : v ? t('auYes') : t('auNo')) : v == null ? '--' : (typeof v === 'number' ? String(Math.round(v * 10) / 10).replace('.', lang === 'en' ? '.' : ',') : esc(v));
