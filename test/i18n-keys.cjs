@@ -1,5 +1,5 @@
 const vm = require('vm'), fs = require('fs');
-const files = ['rooms-i18n.js','casa-i18n.js','app.js','feel.js','dnsui.js','failsafe.js','pause.js','security.js','moveover.js','more.js','things.js','sky.js','humid.js','house.js','plandraw.js','plus.js','icons.js'];
+const files = ['rooms-i18n.js','casa-i18n.js','app.js','feel.js','dnsui.js','failsafe.js','pause.js','security.js','moveover.js','calib.js','more.js','things.js','sky.js','humid.js','house.js','plandraw.js','plus.js','icons.js'];
 const owner = { de: {}, en: {}, ro: {} }; const clashes = []; let cur = '';
 const el = new Proxy(function () {}, { get: (t, k) => k === Symbol.toPrimitive ? () => '' : el, apply: () => el, construct: () => el, set: () => true });
 const ctx = { console, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {}, clearInterval() {}, localStorage: { getItem: () => null, setItem() {} }, sessionStorage: { getItem: () => null, setItem() {} }, navigator: { language: 'de' }, location: { search: '', hostname: 'x', href: 'http://x/' }, document: el, window: null, fetch: () => new Promise(() => {}), matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {}, history: el, URLSearchParams, Intl, Date, Math, JSON };

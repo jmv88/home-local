@@ -302,6 +302,7 @@ function advText(a) { return t('adv')[a.code].replace('{r}', a.rh).replace('{m}'
 function adviceBox(z, compact) {
   if (z.vent && z.vent.pause && compact) return '';   // home page: the heating pause scene shows it once for all rooms
   if (z.vent && z.vent.pause) return `<div class="adv vent"><b>${esc(compact ? z.name + ': ' : '')}${t('psOn', { t: new Date(z.vent.until).toTimeString().slice(0, 5) })}</b><button class="btn small" data-psstop="${esc(z.aid)}">${t('psStop')}</button></div>`;
+  if (z.vent && z.vent.guard) return `<div class="adv vent"><b>${esc(compact ? z.name + ': ' : '')}${t('gdOn', { t: new Date(z.vent.until).toTimeString().slice(0, 5) })}</b><button class="btn small" data-vstop="${esc(z.aid)}">${t('gdStop')}</button></div>`;
   if (z.vent) return `<div class="adv vent"><b>${esc(compact ? z.name + ': ' : '')}${t('ventOn', { t: new Date(z.vent.until).toTimeString().slice(0, 5) })}</b><button class="btn small" data-vstop="${esc(z.aid)}">${t('ventStop')}</button></div>`;
   if (z.window) return '';   // the window is open already: no airing tips
   const a = (z.advice || []).filter(x => !compact || x.level === 'high' || x.level === 'mid');
@@ -602,6 +603,7 @@ async function settings() {
     ${F(t('careT'), '<div id="carec"></div>', 'care')}
     ${F(t('hlT'), '<div id="hlc"></div>', 'health')}
     ${S.role === 'family' ? '' : F(t('fsT'), '<div id="fsc"></div>', 'failsafe')}
+    ${S.role === 'family' || me.publicDemo ? '' : F(t('calT'), '<div id="calc"></div>', 'calib')}
     ${me.publicDemo ? '' : F(t('secT'), '<div id="secc"></div>', 'security')}
     ${F(t('presT'), '<div id="pres"></div>', 'pres')}
     ${F(t('geoT'), '<div id="geoc"></div>', 'geo')}
@@ -627,7 +629,7 @@ async function settings() {
   };
   $('#langsel').onchange = async e => { lang = e.target.value; localStorage.setItem('tl_lang', lang); sessionStorage.setItem('tl_dlang', lang); await api('/api/settings', { lang }); pushLang(); S = await api('/api/state'); me.lang = lang; settings(); };
   $('#news').onclick = () => { view = 'news'; render(); scrollTo(0, 0); }; updSection($('#upd'));
-  presSection(); pushSection($('#pushc')); if (window.feelSection) feelSection($('#feelc')); lanSection(); helpSection(); cloudSection(); doctorSection(); if (window.fsSection) fsSection($('#fsc')); if (window.secSection) secSection($('#secc')); famSection($('#fam')); careSection($('#carec')); geoSection($('#geoc')); haSection($('#hac')); hkbSection($('#hkbc')); healthSection($('#hlc')); icsSection($('#icsc')); if (window.widgetSection) widgetSection($('#wgc')); bkSection($('#bkc')); if (window.dnsSection && $('#dnsc')) dnsSection($('#dnsc'));
+  presSection(); pushSection($('#pushc')); if (window.feelSection) feelSection($('#feelc')); lanSection(); helpSection(); cloudSection(); doctorSection(); if (window.calibSection) calibSection($('#calc')); if (window.fsSection) fsSection($('#fsc')); if (window.secSection) secSection($('#secc')); famSection($('#fam')); careSection($('#carec')); geoSection($('#geoc')); haSection($('#hac')); hkbSection($('#hkbc')); healthSection($('#hlc')); icsSection($('#icsc')); if (window.widgetSection) widgetSection($('#wgc')); bkSection($('#bkc')); if (window.dnsSection && $('#dnsc')) dnsSection($('#dnsc'));
   $('#app').querySelectorAll('.fold details').forEach(d => { const k = 'tl_fold_' + d.dataset.k; if (localStorage.getItem(k) === '1') d.open = true; d.addEventListener('toggle', () => localStorage.setItem(k, d.open ? '1' : '0')); });
   $('#adddev').onclick = () => { addState = { step: 1, kind: null, known: (S.devices || []).map(d => d.aid) }; view = 'add'; render(); scrollTo(0, 0); };
   $('#mgr').onclick = () => { view = 'rooms'; render(); scrollTo(0, 0); };

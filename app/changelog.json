@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.105.0",
+  "date": "2026-12-17",
+  "de": [
+   "Ventil-Wächter (Einstellungen, aus bis eingeschaltet): öffnet ein Thermostat das Ventil, obwohl der Raum deutlich zu warm ist, stellt Home den Raum aus, bis er abgekühlt ist",
+   "Thermostate kalibrieren: Temperatur pro Thermostat korrigieren, danach kalibriert sich das Ventil neu"
+  ],
+  "en": [
+   "Valve guard (Settings, off until switched on): if a thermostat opens its valve although the room is clearly too warm, Home turns the room off until it has cooled down",
+   "Calibrate thermostats: correct the temperature per thermostat, the valve then calibrates again"
+  ],
+  "ro": [
+   "Paza ventilului (Setari, oprita pana o pornesti): daca un termostat deschide ventilul desi camera e clar prea calda, Home opreste camera pana se raceste",
+   "Calibrarea termostatelor: corectezi temperatura pentru fiecare termostat, apoi ventilul se calibreaza din nou"
+  ]
+ },
+ {
   "v": "0.104.0",
   "date": "2026-12-17",
   "de": [

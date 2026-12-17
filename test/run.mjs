@@ -1435,6 +1435,23 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   } finally { fake.close(); }
   ok('if Home stops: room behaviour, plan copied into tado (smallest timetable, whole days, off), mail choice off by default');
 }
+{ // valve guard (owner 2026-12-17): valve open while clearly too warm -> room off until near the target, then back; off by default
+  const H = { 'Content-Type': 'application/json', cookie }; const z = app.live.zones[0]; const aid = z.aid; const keep = { ...z };
+  const ids = app.members(aid);
+  Object.assign(z, { temp: 23, target: 21, heating: 1, mode: 1 }); app.st.stuck[aid] = { since: Date.now() - 25 * 60000 };
+  await app.guardCheck(z, app.st.stuck[aid]); assert.ok(!app.st.vent[aid], 'off by default');
+  assert.equal((await fetch(base + '/api/care', { method: 'POST', headers: H, body: JSON.stringify({ valveGuard: 1.5 }) })).status, 200);
+  await app.guardCheck(z, { since: Date.now() - 5 * 60000 }); assert.ok(!app.st.vent[aid], 'not before 20 minutes');
+  await app.guardCheck(z, app.st.stuck[aid]); assert.ok(app.st.vent[aid] && app.st.vent[aid].guard, 'guard started'); assert.ok(ids.every(a => app.st.vent[a]), 'whole room');
+  assert.equal(app.st.vent[aid].guard.end, 21.5);
+  const room = (await (await fetch(base + '/api/state', { headers: { cookie } })).json()).zones.find(x => x.aid === aid); assert.equal(room.vent.guard, true);
+  z.temp = 22.5; await app.scheduleTick(); assert.ok(app.st.vent[aid], 'still too warm: stays off');
+  z.temp = 21.4; await app.scheduleTick(); assert.ok(!app.st.vent[aid], 'cooled: back on');
+  for (const a of ids) delete app.st.vent[a]; delete app.st.stuck[aid]; Object.assign(z, keep);
+  await fetch(base + '/api/care', { method: 'POST', headers: H, body: JSON.stringify({ valveGuard: 0 }) });
+  assert.deepEqual(await (await fetch(base + '/api/calib', { headers: { cookie } })).json(), { available: false }, 'calibration only through the house engine');
+  ok('valve guard: off by default; open valve 1.5° too warm for 20 min -> room off until within half a degree, then back');
+}
 { // switching over from Netatmo (0.103.0): pasted token, the active schedule per room, chosen rooms saved, token not kept
   const H = { 'Content-Type': 'application/json', cookie }; const http = require('node:http');
   const N = b => fetch(base + '/api/netatmo-import', { method: 'POST', headers: H, body: JSON.stringify(b) }).then(async r => [r.status, await r.json()]);
