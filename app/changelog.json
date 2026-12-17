@@ -1,5 +1,24 @@
 [
  {
+  "v": "0.99.0",
+  "date": "2026-12-17",
+  "de": [
+   "Heizpause auf der Startseite und in jedem Raum: Heizung 1 bis 8 Stunden aus, z. B. wenn der Kamin brennt. Wird ein Raum kühler als die gewählte Grenze, heizt Home dort von selbst wieder",
+   "Demo: der zweite Heizkörper im Wohnzimmer heißt in jeder Sprache richtig",
+   "Wer zu Hause ist: Namen aus dem Haus (z. B. Kamera) in der gewählten Sprache"
+  ],
+  "en": [
+   "Heating pause on the home page and in every room: heating off for 1 to 8 hours, e.g. when the fireplace is lit. If a room gets cooler than the chosen limit, Home heats there again by itself",
+   "Demo: the second radiator in the living room is named correctly in every language",
+   "Who is home: names from the house (e.g. camera) in the chosen language"
+  ],
+  "ro": [
+   "Pauza de incalzire pe pagina principala si in fiecare camera: incalzirea oprita 1 pana la 8 ore, de ex. cand arde semineul. Daca o camera se raceste sub limita aleasa, Home incalzeste acolo din nou singur",
+   "Demo: al doilea calorifer din sufragerie are numele corect in fiecare limba",
+   "Cine e acasa: numele din casa (de ex. camera) in limba aleasa"
+  ]
+ },
+ {
   "v": "0.98.0",
   "date": "2026-12-17",
   "de": [

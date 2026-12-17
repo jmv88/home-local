@@ -282,7 +282,8 @@ if (m > 60 && m < 1380) {
   { const src = f => fs.readFileSync(new URL('../public/' + f, import.meta.url), 'utf8');
     assert.ok(/const auItemName = [^\n]*x\.id\.startsWith\('c:'\) && window\.casaName\) return casaName\(x\.name, lang\)/.test(src('autos.js')), 'auItemName translates house-engine names');
     assert.ok(/const hiName = x => \(typeof auItemName === 'function' \? auItemName\(x\)/.test(src('hist.js')), 'history and power lists name devices through auItemName');
-    assert.ok(/\|failsafe\)\/\.test\(p\)\) trNames\(j\)/.test(src('app.js')) && /trNames\(q\.rooms\)/.test(src('failsafe.js')), 'the If-Home-stops page and the tado copy name rooms in the chosen language'); }
+    assert.ok(/\|failsafe\)\/\.test\(p\)\) trNames\(j\)/.test(src('app.js')) && /trNames\(q\.rooms\)/.test(src('failsafe.js')), 'the If-Home-stops page and the tado copy name rooms in the chosen language');
+    assert.ok(/S\.presence\.who \|\| \[\]\)\.map\(n => window\.casaName \? casaName\(n, lang\)/.test(src('app.js')), 'who is home: house-engine names in the chosen language'); }
   ok('house engine texts translated (journal, device names, inks); untranslated lines hidden in German/English');
 }
 // HTTP: auth required, register once, no path traversal
@@ -1417,6 +1418,29 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
     app.db.prepare('DELETE FROM blocks WHERE aid=?').run(aid); for (const k of keep) app.db.prepare('INSERT INTO blocks VALUES (?,?,?,?)').run(k.aid, k.day, k.min, k.temp);
   } finally { fake.close(); }
   ok('if Home stops: room behaviour, plan copied into tado (smallest timetable, whole days, off), mail choice off by default');
+}
+{ // heating pause (0.99.0): one room or the whole house off for hours, ends below the lowest temperature or at the end
+  const H = { 'Content-Type': 'application/json', cookie }; const P = b => fetch(base + '/api/pause', { method: 'POST', headers: H, body: JSON.stringify(b) }).then(async r => [r.status, await r.json()]);
+  const Sx = async () => (await fetch(base + '/api/state', { headers: { cookie } })).json();
+  const z0 = app.live.zones[0]; const aid = z0.aid;
+  assert.equal((await P({ aid: 'nope', hours: 2 }))[0], 404);
+  let [s1, j] = await P({ aid, hours: 2, floor: 15 }); assert.equal(s1, 200); assert.ok(j.n >= 1);
+  assert.ok(app.st.vent[aid] && app.st.vent[aid].pause && app.st.vent[aid].pause.floor === 15); assert.ok(Math.abs(app.st.vent[aid].until - Date.now() - 2 * 3600000) < 5000);
+  await app.scheduleTick(); await app.poll(); assert.equal(app.live.zones.find(z => z.aid === aid).mode, 0, 'radiator off during the pause');
+  let st0 = await Sx(); assert.ok(st0.pause && !st0.pause.all); assert.equal(st0.pause.n, 1, 'counts rooms, not radiators'); assert.equal(st0.pauseCfg.floor, 15, 'the choice is remembered'); assert.equal(st0.pauseCfg.hours, 2);
+  assert.ok(st0.zones.find(z => z.aid === aid).vent.pause);
+  // the room cools below the lowest temperature: Home heats again by itself and says why
+  app.live.zones.find(z => z.aid === aid).temp = 13.6; await app.scheduleTick();
+  assert.equal(app.st.vent[aid], undefined, 'ended early'); const lg = await (await fetch(base + '/api/log', { headers: { cookie } })).json();
+  assert.ok(JSON.stringify(lg).includes('Raum nur noch 14°') || JSON.stringify(lg).includes('room only 14°') || JSON.stringify(lg).includes('doar 14°'), 'log names the reason');
+  await app.poll();
+  // whole house, then ended by hand
+  [s1, j] = await P({ all: true, hours: 99, floor: 99 }); assert.equal(s1, 200); assert.ok(Object.values(app.st.vent).every(v => v.pause));
+  const any = Object.values(app.st.vent)[0]; assert.equal(any.pause.floor, 15, 'unknown floor -> the last choice'); assert.ok(Math.abs(any.until - Date.now() - 3 * 3600000) < 5000, 'unknown hours -> 3');
+  st0 = await Sx(); assert.equal(st0.pause.all, true);
+  await P({ all: true, stop: true }); await app.scheduleTick(); assert.equal(Object.keys(app.st.vent).length, 0); assert.equal((await Sx()).pause, null);
+  await app.poll(); await app.scheduleTick(); await app.poll();
+  ok('heating pause: room or whole house, remembered choice, lowest temperature ends it early, stop by hand');
 }
 { // HomeKit bridge: a controller written here from the HAP spec pairs (SRP + Ed25519), verifies (X25519), reads and switches
   const net = require('node:net'), crypto = require('node:crypto'); const HAP = require('../app/hap.js'); const { tlvEnc, tlvDec } = HAP._tlv;

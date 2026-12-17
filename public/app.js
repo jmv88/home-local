@@ -270,8 +270,9 @@ function home() {
     <section class="card hc" id="hc" hidden></section>
     <section class="card lc" id="lc" hidden></section>
     ${homeBlocks({ favs: '<section class="favs" id="favs" hidden></section>', rooms: `<div class="hrow"><h2 class="h">${t('rooms')}</h2><span class="hacts">${!me.publicDemo && S.role !== 'family' ? `<button class="lnk" id="radd">+ ${t('radShort')}</button>` : ''}<button class="lnk" id="redit">${t('edit')}</button></span></div><div class="accs">${z.map(zoneTile).join('')}</div>
-    ${z.map(x => adviceBox(x, true)).join('') ? `<div class="advs">${z.map(x => adviceBox(x, true)).join('')}</div>` : ''}`, scenes: `<div class="scenes"><button class="scene ${away || (S.presence && S.presence.state !== 'home') ? '' : 'on'}" data-away="0"><span class="acc-ic">${I.home}</span><b>${S.presence && S.presence.state !== 'home' ? (S.presence.state === 'vacation' ? t('vacMode') : t('nobody')) : t('home2')}</b>${S.presence ? `<small>${S.presence.state === 'home' ? esc(t('homeWho', { u: (S.presence.who || []).join(', ') || '-' })) : t('since', { t: new Date(S.presence.since).toTimeString().slice(0, 5) })}</small>` : ''}</button>
+    ${z.map(x => adviceBox(x, true)).join('') ? `<div class="advs">${z.map(x => adviceBox(x, true)).join('')}</div>` : ''}`, scenes: `<div class="scenes"><button class="scene ${away || (S.presence && S.presence.state !== 'home') ? '' : 'on'}" data-away="0"><span class="acc-ic">${I.home}</span><b>${S.presence && S.presence.state !== 'home' ? (S.presence.state === 'vacation' ? t('vacMode') : t('nobody')) : t('home2')}</b>${S.presence ? `<small>${S.presence.state === 'home' ? esc(t('homeWho', { u: (S.presence.who || []).map(n => window.casaName ? casaName(n, lang) : n).join(', ') || '-' })) : t('since', { t: new Date(S.presence.since).toTimeString().slice(0, 5) })}</small>` : ''}</button>
       <button class="scene ${away ? 'on' : ''}" data-away="1"><span class="acc-ic">${I.leaf}</span><b>${t('away')}</b>${away ? `<small>${S.away.via ? (S.away.temp ? t('awayViaOn', { t: tmp(S.away.temp) }) : '') : t('awayP', { t: tmp(S.away.temp) })}</small>` : ''}</button>
+      ${window.pauseScene && !me.publicDemo ? pauseScene() : ''}
       ${S.dayProfile && !me.publicDemo && S.role !== 'family' ? `<button class="scene wide ${S.dayProfile.home ? 'on' : ''}" data-dayhome="${S.dayProfile.home ? 0 : 1}"><span class="acc-ic">${I.plan}</span><b>${t('dhT')}</b><small>${S.dayProfile.home ? t('dhOn') : S.dayProfile.feiertag ? t('dhFt', { n: esc(S.dayProfile.feiertag) }) : S.dayProfile.today === 'weekend' ? t('dhWe') : t('dhP')}</small></button>` : ''}</div>${S.demo && S.presence ? `<div class="row2 simrow"><button class="btn small" data-sim="${S.presence.state === 'home' ? 1 : 0}">${S.presence.state === 'home' ? t('simGo') : t('simBack')}</button></div>` : ''}`, week: '<section class="card week" id="wk"></section>' })}
     ${helpTipHtml}
     <p class="foot"><button class="lnk" id="hlay">${t('hlEdit')}</button></p>
@@ -288,11 +289,14 @@ function home() {
   const ra = $('#radd'); if (ra) ra.onclick = () => { addState = { step: 1, kind: null, known: (S.devices || []).map(d => d.aid) }; view = 'add'; render(); scrollTo(0, 0); };
   $('#towall').onclick = () => { location.hash = 'wand'; view = 'wall'; render(); };
   $('#app').querySelectorAll('[data-dayhome]').forEach(b => b.onclick = () => api('/api/day-home', { on: b.dataset.dayhome === '1' }).then(refresh));
+  if (window.pauseBind) pauseBind($('#app'));
   $('#app').querySelectorAll('[data-away]').forEach(b => b.onclick = () => b.dataset.away === '1' ? awaySheet() : api('/api/away', { on: false }).then(refresh));
 }
 
 function advText(a) { return t('adv')[a.code].replace('{r}', a.rh).replace('{m}', a.minutes).replace('{o}', tmp(a.outAH)).replace('{i}', tmp(a.inAH)); }
 function adviceBox(z, compact) {
+  if (z.vent && z.vent.pause && compact) return '';   // home page: the heating pause scene shows it once for all rooms
+  if (z.vent && z.vent.pause) return `<div class="adv vent"><b>${esc(compact ? z.name + ': ' : '')}${t('psOn', { t: new Date(z.vent.until).toTimeString().slice(0, 5) })}</b><button class="btn small" data-psstop="${esc(z.aid)}">${t('psStop')}</button></div>`;
   if (z.vent) return `<div class="adv vent"><b>${esc(compact ? z.name + ': ' : '')}${t('ventOn', { t: new Date(z.vent.until).toTimeString().slice(0, 5) })}</b><button class="btn small" data-vstop="${esc(z.aid)}">${t('ventStop')}</button></div>`;
   if (z.window) return '';   // the window is open already: no airing tips
   const a = (z.advice || []).filter(x => !compact || x.level === 'high' || x.level === 'mid');
@@ -412,7 +416,7 @@ async function room(aid) {
       <div class="dial"><button data-d="-0.5" aria-label="minus">&minus;</button><output id="tg">${tmp(z.target)}°</output><button data-d="0.5" aria-label="plus">+</button></div></div>
     ${z.fail ? `<div class="alert"><b>${t('failRoom')}</b></div>` : ''}${z.stuck ? `<div class="alert"><b>${t('stuckRoom')}</b></div>` : ''}
     ${z.sensor ? `<p class="muted">${t('sensFrom', { n: esc(z.sensor), t: tmp(z.trvTemp) })}</p>` : ''}
-    <div class="row2 qacts">${z.boost ? `<button class="btn" id="bstop">${t('boostOn', { t: new Date(z.boost.until).toTimeString().slice(0, 5) })} · ${t('stop')}</button>` : `<button class="btn" id="boost">${t('boostBtn', { t: S.boostMin || 30 })}</button>`}</div>
+    <div class="row2 qacts">${z.boost ? `<button class="btn" id="bstop">${t('boostOn', { t: new Date(z.boost.until).toTimeString().slice(0, 5) })} · ${t('stop')}</button>` : `<button class="btn" id="boost">${t('boostBtn', { t: S.boostMin || 30 })}</button>`}${window.pauseSheet && !(z.vent && z.vent.pause) ? `<button class="btn" data-psroom="${esc(z.aid)}">${t('psBtn')}</button>` : ''}</div>
     ${z.override ? `<p class="muted">${t('until', { t: new Date(z.override.until).toTimeString().slice(0, 5) })}</p><button class="btn" id="resume">${t('resume')}</button>` : ''}
     <label class="sw"><input type="checkbox" id="sch" ${z.sched ? 'checked' : ''}><span><b>${t('useSched')}</b><small>${t('useSchedP')}</small></span></label>
     ${z.sched ? `<button class="btn" id="toplan">${t('plan')}</button>` : ''}
@@ -426,6 +430,7 @@ async function room(aid) {
     <h3>${t('stats')}</h3><div class="stats-box" id="stb"><div class="seg">${['day', 'week', 'month', 'year'].map(r => `<button data-rg="${r}">${t('rg')[r]}</button>`).join('')}</div><div class="stbody"></div></div>`);
   c.querySelector('#rn').onchange = e => { const v = e.target.value.trim(); if (v) api('/api/rooms', { op: 'rename', id: z.roomId, name: v }).then(refresh); };
   devRuleBox(c.querySelector('#devr'), z); limitsBox(c.querySelector('#limd'), z); sensorBox(c.querySelector('#sensd'), z);
+  if (window.pauseBind) pauseBind(c, () => refresh().then(() => room(aid)));
   const bo = c.querySelector('#boost'); if (bo) bo.onclick = () => api('/api/boost', { aid }).then(() => refresh().then(() => room(aid))).catch(e => alert(t(e.code === 'readonly' ? 'roNo' : 'err') + (e.code === 'readonly' ? '' : ': ' + e.message)));
   const bs = c.querySelector('#bstop'); if (bs) bs.onclick = () => api('/api/boost', { aid, stop: true }).then(() => setTimeout(() => refresh().then(() => room(aid)), 1600));
   const mg = c.querySelector('#rmgr'); if (mg) mg.onclick = () => { closeSheet(); view = 'rooms'; render(); scrollTo(0, 0); };

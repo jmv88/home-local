@@ -11,6 +11,7 @@
     ['Gästezimmer', 'Guest room', 'Camera de oaspeti', 'Camera de oaspeți', 'Gaestezimmer'],
     ['Gäste-WC', 'Guest toilet', 'Toaleta', 'Toaletă', 'Gaeste-WC'],
     ['Esszimmer', 'Dining room', 'Camera de mancat', 'Camera de mâncat'],
+    ['Wohnzimmer Fenster', 'Living room (window)', 'Sufragerie geam'],   // the demo house's second radiator
     ['Wohnzimmer', 'Living room', 'Sufragerie', 'Living', 'Camera de zi', 'Lounge'],
     ['Schlafzimmer', 'Bedroom', 'Dormitor'],
     ['Arbeitszimmer', 'Office', 'Birou', 'Büro', 'Buero', 'Study', 'Home office'],
