@@ -44,6 +44,10 @@ built and tested on GitHub for every change). Update: `docker compose pull && do
 
 Then open `http://<this-machine>:3099` on the home network and create the first account.
 
+Raspberry Pi without a screen or keyboard: the portal's setup wizard (option Raspberry Pi) makes two first-boot files
+(`user-data`, `network-config`) for a freshly written Raspberry Pi OS Lite (64-bit, Trixie or newer) card. Copy them onto
+the `bootfs` drive; on the first start the Pi installs Docker and Home by itself (log: `/var/log/home-install.log`).
+
 Optional extras in `docker-compose.yml`: Matter (`--profile matter`) and Zigbee (`--profile zigbee`, see
 `docs/zigbee.md`).
 

@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.104.0",
+  "date": "2026-12-17",
+  "de": [
+   "Raspberry Pi ohne Bildschirm und Tastatur: das Portal erstellt zwei Dateien für die SD-Karte, Home installiert sich beim ersten Einschalten selbst"
+  ],
+  "en": [
+   "Raspberry Pi without screen and keyboard: the portal makes two files for the SD card, Home installs itself the first time it is switched on"
+  ],
+  "ro": [
+   "Raspberry Pi fara ecran si tastatura: portalul face doua fisiere pentru cardul SD, Home se instaleaza singur la prima pornire"
+  ]
+ },
+ {
   "v": "0.103.0",
   "date": "2026-12-17",
   "de": [
