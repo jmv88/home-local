@@ -1048,12 +1048,13 @@ async function cloudSection() {
   let c; try { c = await api('/api/cloud'); } catch { el.remove(); return; }
   el.innerHTML = `<h3>${t('clT')}</h3><p class="muted">${t('clP')}</p>` + (c.linked
     ? `<p><b>${t('clOn', { n: esc(c.name || 'home.jurma.site') })}</b> · ${c.online ? t('clOnline') : t('clOffline')}</p><div class="row2"><a class="btn" href="${esc(c.url)}/konto" target="_blank" rel="noopener">${t('clOpen')}</a><button type="button" class="btn danger" id="clun">${t('clUnlink')}</button></div>`
-    : `<form id="cll"><label>${t('clMail')}<input name="email" type="email" autocomplete="username" required></label><label>${t('clPass')}<input name="pass" type="password" autocomplete="current-password" required></label><button class="btn primary">${t('clSignIn')}</button></form>
+    : `<form id="cll"><label>${t('clMail')}<input name="email" type="email" autocomplete="username" required></label><label>${t('clPass')}<input name="pass" type="password" autocomplete="current-password" required></label><label id="clotpl" hidden>${t('codeAsk')}<input name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label><button class="btn primary">${t('clSignIn')}</button></form>
        <p class="err" id="clerr"></p><p class="muted">${t('clNoAcc')} <a href="${esc(c.url)}/konto#register" target="_blank" rel="noopener">${t('clReg')}</a></p>
        <details><summary>${t('clWithCode')}</summary><form id="clf" class="row2"><input name="code" placeholder="${t('clCode')}" maxlength="12" autocomplete="off" autocapitalize="characters" required><button class="btn">${t('clLink')}</button></form></details>`);
-  const ce = x => { el.querySelector('#clerr').textContent = t({ code: 'clBad', wrong: 'clWrong', unverified: 'clUnver', wait: 'clWait', max: 'clMax' }[x.code] || 'clNet'); };
+  const ce = x => { if (x.code === 'otp' || x.code === 'otpWrong') { const ol = el.querySelector('#clotpl'); ol.hidden = false; ol.querySelector('input').focus(); el.querySelector('#clerr').textContent = x.code === 'otp' ? '' : t('codeWrong'); return; }
+    el.querySelector('#clerr').textContent = t({ code: 'clBad', wrong: 'clWrong', unverified: 'clUnver', wait: 'clWait', max: 'clMax' }[x.code] || 'clNet'); };
   const l = el.querySelector('#cll');
-  if (l) l.onsubmit = async e => { e.preventDefault(); const fd = new FormData(l); try { await api('/api/cloud', { email: fd.get('email').trim(), pass: fd.get('pass') }); cloudSection(); } catch (x) { ce(x); } };
+  if (l) l.onsubmit = async e => { e.preventDefault(); const fd = new FormData(l); try { await api('/api/cloud', { email: fd.get('email').trim(), pass: fd.get('pass'), otp: fd.get('otp') || undefined }); cloudSection(); } catch (x) { ce(x); } };
   const f = el.querySelector('#clf');
   if (f) f.onsubmit = async e => { e.preventDefault(); try { await api('/api/cloud', { code: new FormData(f).get('code').trim() }); cloudSection(); } catch (x) { ce(x); } };
   const u = el.querySelector('#clun');

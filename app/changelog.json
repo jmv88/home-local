@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.101.0",
+  "date": "2026-12-17",
+  "de": [
+   "Anmelden mit Face ID, Fingerabdruck oder Windows Hello (Passkeys), in Home und im Home-Portal. Einrichten unter Einstellungen > Anmeldung und Sicherheit",
+   "Auf Wunsch ein Code aus einer Authenticator-App nach dem Passwort, in Home und im Portal; auch wenn Home sich mit dem Portal-Konto verbindet"
+  ],
+  "en": [
+   "Sign in with Face ID, fingerprint or Windows Hello (passkeys), in Home and in the Home portal. Set up under Settings > Sign-in and security",
+   "If you like, a code from an authenticator app after the password, in Home and in the portal; also when Home connects with the portal account"
+  ],
+  "ro": [
+   "Intrare cu Face ID, amprenta sau Windows Hello (passkeys), in Home si in portalul Home. Se seteaza la Setari > Autentificare si siguranta",
+   "La alegere, un cod dintr-o aplicatie de autentificare dupa parola, in Home si in portal; si cand Home se conecteaza cu contul din portal"
+  ]
+ },
+ {
   "v": "0.100.0",
   "date": "2026-12-17",
   "de": [

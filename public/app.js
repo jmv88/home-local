@@ -98,17 +98,22 @@ function auth(first) {
     <div class="logo">${I.home}</div><h1>${first ? t('welcome') : 'Home'}</h1>${first ? `<p>${t('welcomeP')}</p>` : ''}
     <label>${t('name')}<input name="name" autocomplete="username" required maxlength="40"></label>
     <label>${t('pass')}<input name="pass" type="password" autocomplete="${first ? 'new-password' : 'current-password'}" required></label>
+    ${first ? '' : `<label id="codel" hidden>${t('codeAsk')}<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>`}
     <p class="err" id="aerr"></p><button class="btn primary">${first ? t('create') : t('login')}</button>
-    ${first ? '' : `<button type="button" class="btn wide" id="qgo">${t('qlBtn')}</button><button type="button" class="linkbtn" id="fgo">${t('fgLink')}</button>`}
+    ${first ? '' : `<div id="pkbox"></div><button type="button" class="btn wide" id="qgo">${t('qlBtn')}</button><button type="button" class="linkbtn" id="fgo">${t('fgLink')}</button>`}
     <div class="langs">${['de', 'en', 'ro'].map(l => `<button type="button" data-lang="${l}" class="${l === lang ? 'on' : ''}">${l.toUpperCase()}</button>`).join('')}</div></form>`;
   $('#auth').onsubmit = async e => {
     e.preventDefault(); const f = new FormData(e.target);
-    try { await api(first ? '/api/register' : '/api/login', { name: f.get('name'), pass: f.get('pass') }); boot(); }
-    catch (x) { $('#aerr').textContent = t(x.code === 'wait' ? 'wait' : x.code === 'pass8' ? 'pass8' : 'wrong'); }
+    try { await api(first ? '/api/register' : '/api/login', { name: f.get('name'), pass: f.get('pass'), code: f.get('code') || undefined }); boot(); }
+    catch (x) {
+      if (x.code === 'code' || x.code === 'codeWrong') { const cl = $('#codel'); cl.hidden = false; cl.querySelector('input').required = true; cl.querySelector('input').focus(); $('#aerr').textContent = x.code === 'code' ? '' : t('codeWrong'); return; }
+      $('#aerr').textContent = t(x.code === 'wait' ? 'wait' : x.code === 'pass8' ? 'pass8' : 'wrong');
+    }
   };
   $('#app').querySelectorAll('[data-lang]').forEach(b => b.onclick = () => { lang = b.dataset.lang; auth(first); });
   const fg = $('#fgo'); if (fg) fg.onclick = () => forgot($('#auth').name.value);
   const qg = $('#qgo'); if (qg) qg.onclick = () => qrLogin();
+  if (!first && window.pkLoginButton) pkLoginButton($('#pkbox'), boot);
 }
 function qrcBind() {
     if ($('#qrscan')) $('#qrscan').onclick = () => scanQR(id => qrAsk({ id }), txt => (/#qr=([\w-]{20,60})$/.exec(String(txt)) || [])[1] || null);
@@ -593,6 +598,7 @@ async function settings() {
     ${F(t('careT'), '<div id="carec"></div>', 'care')}
     ${F(t('hlT'), '<div id="hlc"></div>', 'health')}
     ${S.role === 'family' ? '' : F(t('fsT'), '<div id="fsc"></div>', 'failsafe')}
+    ${me.publicDemo ? '' : F(t('secT'), '<div id="secc"></div>', 'security')}
     ${F(t('presT'), '<div id="pres"></div>', 'pres')}
     ${F(t('geoT'), '<div id="geoc"></div>', 'geo')}
     ${F(t('haT'), '<div id="hac"></div>', 'ha')}
@@ -617,7 +623,7 @@ async function settings() {
   };
   $('#langsel').onchange = async e => { lang = e.target.value; localStorage.setItem('tl_lang', lang); sessionStorage.setItem('tl_dlang', lang); await api('/api/settings', { lang }); pushLang(); S = await api('/api/state'); me.lang = lang; settings(); };
   $('#news').onclick = () => { view = 'news'; render(); scrollTo(0, 0); }; updSection($('#upd'));
-  presSection(); pushSection($('#pushc')); if (window.feelSection) feelSection($('#feelc')); lanSection(); helpSection(); cloudSection(); doctorSection(); if (window.fsSection) fsSection($('#fsc')); famSection($('#fam')); careSection($('#carec')); geoSection($('#geoc')); haSection($('#hac')); hkbSection($('#hkbc')); healthSection($('#hlc')); icsSection($('#icsc')); if (window.widgetSection) widgetSection($('#wgc')); bkSection($('#bkc')); if (window.dnsSection && $('#dnsc')) dnsSection($('#dnsc'));
+  presSection(); pushSection($('#pushc')); if (window.feelSection) feelSection($('#feelc')); lanSection(); helpSection(); cloudSection(); doctorSection(); if (window.fsSection) fsSection($('#fsc')); if (window.secSection) secSection($('#secc')); famSection($('#fam')); careSection($('#carec')); geoSection($('#geoc')); haSection($('#hac')); hkbSection($('#hkbc')); healthSection($('#hlc')); icsSection($('#icsc')); if (window.widgetSection) widgetSection($('#wgc')); bkSection($('#bkc')); if (window.dnsSection && $('#dnsc')) dnsSection($('#dnsc'));
   $('#app').querySelectorAll('.fold details').forEach(d => { const k = 'tl_fold_' + d.dataset.k; if (localStorage.getItem(k) === '1') d.open = true; d.addEventListener('toggle', () => localStorage.setItem(k, d.open ? '1' : '0')); });
   $('#adddev').onclick = () => { addState = { step: 1, kind: null, known: (S.devices || []).map(d => d.aid) }; view = 'add'; render(); scrollTo(0, 0); };
   $('#mgr').onclick = () => { view = 'rooms'; render(); scrollTo(0, 0); };

@@ -1470,6 +1470,40 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   app.db.prepare('UPDATE zones SET sched_on=? WHERE aid=?').run(keepSched, aid); delete app.st.quiet[aid]; delete app.st.sent[aid]; await app.scheduleTick(); await app.poll();
   ok('night quiet: one move to the night temperature, then still, one move up below the chosen limit');
 }
+{ // sign-in security (0.101.0): passkeys with a software authenticator (P-256, Ed25519, RSA) and one-time codes
+  const wa = require('../app/webauthn.js'); const SK = require('./softkey.cjs'); const rp = new URL(base).hostname, origin = base;
+  const mk = SK.mk, regCred = (k, c, o = origin) => SK.regCred(k, c, o, rp), getCred = (k, c, o = origin) => SK.getCred(k, c, o, rp);
+  const H = { 'Content-Type': 'application/json', cookie }; const SEC = b => fetch(base + '/api/security', { method: 'POST', headers: H, body: JSON.stringify(b) }).then(async r => [r.status, await r.json()]);
+  const PL = b => fetch(base + '/api/passkey-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(async r => [r.status, await r.json(), r.headers.get('set-cookie')]);
+  let g = await (await fetch(base + '/api/security', { headers: { cookie } })).json(); assert.deepEqual(g.passkeys, []); assert.equal(g.totp, false); assert.equal(g.host, rp);
+  assert.equal((await PL({ op: 'options' }))[1].has, false);
+  const keys = [mk('ec'), mk('ed'), mk('rsa')];
+  for (const k of keys) { const [, o] = await SEC({ op: 'pkOptions' }); assert.equal(o.rp.id, rp); const [st2, r2] = await SEC({ op: 'pkAdd', name: 'Test ' + k.kind, cred: regCred(k, o.challenge) }); assert.equal(st2, 200, JSON.stringify(r2)); }
+  { const [, o] = await SEC({ op: 'pkOptions' }); assert.equal(o.exclude.length, 3); assert.equal((await SEC({ op: 'pkAdd', cred: regCred(mk('ec'), o.challenge, 'https://evil.example') }))[0], 400, 'foreign origin refused');
+    assert.equal((await SEC({ op: 'pkAdd', cred: regCred(mk('ec'), o.challenge) }))[0], 400, 'a challenge works once'); }
+  for (const k of keys) {
+    let [, o] = await PL({ op: 'options' }); assert.equal(o.has, true); k.counter++;
+    const [s1, j1, ck1] = await PL({ op: 'verify', cred: getCred(k, o.challenge) }); assert.equal(s1, 200, k.kind + JSON.stringify(j1)); assert.match(ck1, /tl_s=/);
+    assert.equal((await PL({ op: 'verify', cred: getCred(k, o.challenge) }))[0], 401, 'challenge used up');
+  }
+  { const k = keys[0]; let [, o] = await PL({ op: 'options' }); const c = getCred(k, o.challenge); c.signature = getCred(keys[1], o.challenge).signature; assert.equal((await PL({ op: 'verify', cred: c }))[0], 401, 'wrong signature');
+    [, o] = await PL({ op: 'options' }); assert.equal((await PL({ op: 'verify', cred: getCred(k, o.challenge) }))[0], 401, 'same counter again = cloned key');
+    [, o] = await PL({ op: 'options' }); k.counter += 5; assert.equal((await PL({ op: 'verify', cred: getCred(k, o.challenge, 'https://evil.example') }))[0], 401, 'foreign origin');
+    [, o] = await PL({ op: 'options' }); assert.equal((await PL({ op: 'verify', cred: getCred(k, o.challenge) }))[0], 200); }
+  g = await (await fetch(base + '/api/security', { headers: { cookie } })).json(); assert.equal(g.passkeys.length, 3); assert.ok(g.passkeys[0].last > 0);
+  assert.equal((await SEC({ op: 'pkDel', id: g.passkeys[2].id }))[1].passkeys.length, 2);
+  // one-time codes: switch on with a code from the app, then the login asks for it; each code once; off with the password
+  const [, n] = await SEC({ op: 'totpNew' }); const secret = n.secret.replace(/\s/g, ''); assert.match(n.uri, /^otpauth:\/\/totp\/Home%3Aa\?secret=/); assert.match(n.svg, /^<svg/);
+  assert.equal((await SEC({ op: 'totpOn', code: '000000' === wa.totpAt(secret, Math.floor(Date.now() / 30000)) ? '111111' : '000000' }))[0], 400);
+  assert.equal((await SEC({ op: 'totpOn', code: wa.totpAt(secret, Math.floor(Date.now() / 30000) - 1) }))[0], 200);
+  const LG = b => fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '198.51.100.' + Math.floor(Math.random() * 200) }, body: JSON.stringify({ name: 'a', pass: 'longenough1', ...b }) }).then(async r => [r.status, await r.json()]);
+  assert.deepEqual(await LG({}), [401, { error: 'code' }], 'password alone is not enough');
+  assert.equal((await LG({ code: '12345' }))[1].error, 'codeWrong');
+  const now0 = wa.totpAt(secret, Math.floor(Date.now() / 30000)); assert.equal((await LG({ code: now0 }))[0], 200); assert.equal((await LG({ code: now0 }))[1].error, 'codeWrong', 'a code works once');
+  assert.equal((await SEC({ op: 'totpOff', pass: 'nope' }))[0], 400); assert.equal((await SEC({ op: 'totpOff', pass: 'longenough1' }))[0], 200); assert.equal((await LG({}))[0], 200, 'off again');
+  for (const k of (await (await fetch(base + '/api/security', { headers: { cookie } })).json()).passkeys) await SEC({ op: 'pkDel', id: k.id });
+  ok('sign-in security: passkeys (P-256, Ed25519, RSA; origin, challenge once, counter, signature), one-time codes as second step');
+}
 { // HomeKit bridge: a controller written here from the HAP spec pairs (SRP + Ed25519), verifies (X25519), reads and switches
   const net = require('node:net'), crypto = require('node:crypto'); const HAP = require('../app/hap.js'); const { tlvEnc, tlvDec } = HAP._tlv;
   const long = crypto.randomBytes(600); assert.deepEqual(tlvDec(tlvEnc([[6, 1], [3, long], [1, 'ab']])), { 6: Buffer.from([1]), 3: long, 1: Buffer.from('ab') });   // fragments of 255

@@ -12,6 +12,7 @@ const insights = require('./insights');
 const weather = require('./weather');
 const tadoImport = require('./tadoimport');
 const failsafe = require('./failsafe');
+const wa = require('./webauthn');
 const energy = require('./energy');
 const presence = require('./presence');
 const cloudAgent = require('./cloud-agent');
@@ -205,6 +206,10 @@ db.exec('CREATE TABLE IF NOT EXISTS pw_resets (user_id INTEGER PRIMARY KEY, hash
 const forgotHits = new Map();
 try { db.exec('ALTER TABLE push_subs ADD COLUMN lang TEXT'); } catch {}
 try { db.exec('ALTER TABLE users ADD COLUMN lang TEXT'); } catch {}
+// sign-in security (0.101.0): passkeys (Face ID, fingerprint, Windows Hello) and one-time codes from an authenticator app
+db.exec('CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, user_id INTEGER, jwk TEXT, rp TEXT, counter INTEGER, name TEXT, created INTEGER, last INTEGER)');
+try { db.exec('ALTER TABLE users ADD COLUMN totp TEXT'); } catch {}
+try { db.exec('ALTER TABLE users ADD COLUMN totp_used INTEGER'); } catch {}
 try { db.exec('ALTER TABLE users ADD COLUMN cloud_id INTEGER'); } catch {}   // account id at home.jurma.site (remote access)   // each person's own app language (all their phones)
 if (!db.prepare("SELECT 1 FROM pragma_table_info('zones') WHERE name='room_id'").get()) db.exec('ALTER TABLE zones ADD COLUMN room_id INTEGER');
 
@@ -1023,6 +1028,11 @@ const PRIVATE_IP = a => /^(::ffff:)?(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01
 const viaHttps = req => LOOPBACK(req.socket.remoteAddress) && (String(req.headers['x-forwarded-proto'] || '') === 'https' || /"scheme":"https"/.test(String(req.headers['cf-visitor'] || '')));
 const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 const hasUsers = () => !!db.prepare('SELECT 1 FROM users LIMIT 1').get();
+// passkeys: open challenges (5 minutes), the page's host and the origins a browser may sign for
+const waChal = new Map();
+const waTidy = () => { const n = Date.now(); for (const [k, v] of waChal) if (v.exp < n) waChal.delete(k); while (waChal.size > 500) waChal.delete(waChal.keys().next().value); };
+const hostOf = req => String(req.headers.host || 'localhost').replace(/:\d+$/, '').toLowerCase();
+const originsOf = req => { const h = String(req.headers.host || '').toLowerCase(); return [(viaHttps(req) ? 'https://' : 'http://') + h, 'https://' + h.replace(/:443$/, ''), ...(/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(h) ? ['http://' + h] : [])]; };
 const fails = new Map();   // ip -> [times], slows down password guessing
 
 // ── http ──
@@ -1182,6 +1192,30 @@ async function api(req, res, url) {
       u = await legacyLogin(String(b.pass || ''));   // the passwords of a previous panel keep working (owner's house)
       if (!u) { f.push(Date.now()); fails.set(ip, f); fn.push(Date.now()); fails.set(nk, fn); return send(res, 401, { error: 'wrong' }); }
     }
+    const tu = db.prepare('SELECT totp, totp_used FROM users WHERE id=?').get(u.id) || {};
+    if (tu.totp) {   // the second step: the 6-digit code from the authenticator app
+      if (!String(b.code || '').trim()) return send(res, 401, { error: 'code' });
+      const step = wa.totpCheck(tu.totp, b.code, tu.totp_used ?? -1);
+      if (step == null) { f.push(Date.now()); fails.set(ip, f); fn.push(Date.now()); fails.set(nk, fn); return send(res, 401, { error: 'codeWrong' }); }
+      db.prepare('UPDATE users SET totp_used=? WHERE id=?').run(step, u.id);
+    }
+    return login(res, u.name, req);
+  }
+  // passkey login (0.101.0): options with a fresh challenge, then the browser's answer; no name needed
+  if (p === '/api/passkey-login' && m === 'POST' && !PUBLIC_DEMO) {
+    const ip = ipOf(req); const f = (fails.get(ip) || []).filter(t => Date.now() - t < 15 * 60000);
+    if (f.length >= 10) return send(res, 429, { error: 'wait' });
+    const b = await readBody(req);
+    if (b.op === 'options') { const c = wa.challenge(); waChal.set('login:' + c, { exp: Date.now() + 300000 }); waTidy(); return send(res, 200, { challenge: c, rpId: hostOf(req), has: db.prepare('SELECT COUNT(*) n FROM passkeys WHERE rp=?').get(hostOf(req)).n > 0 }); }
+    const cr = b.cred || {}; let chal = null; try { chal = JSON.parse(wa.unb64u(cr.clientDataJSON).toString()).challenge; } catch {}
+    const ch = chal && waChal.get('login:' + chal); if (ch) waChal.delete('login:' + chal);
+    const pk = db.prepare('SELECT * FROM passkeys WHERE id=?').get(String(cr.id || ''));
+    if (!ch || ch.exp < Date.now() || !pk) { f.push(Date.now()); fails.set(ip, f); return send(res, 401, { error: 'passkey' }); }
+    try {
+      const n = wa.verifyAuth(cr, chal, originsOf(req), { jwk: JSON.parse(pk.jwk), rpId: pk.rp, counter: pk.counter });
+      db.prepare('UPDATE passkeys SET counter=?, last=? WHERE id=?').run(n, Date.now(), pk.id);
+    } catch (e) { f.push(Date.now()); fails.set(ip, f); return send(res, 401, { error: 'passkey' }); }
+    const u = db.prepare('SELECT name FROM users WHERE id=?').get(pk.user_id); if (!u) return send(res, 401, { error: 'passkey' });
     return login(res, u.name, req);
   }
   // forgot password: a 6-digit code goes as push to the phones of that account (no e-mail needed) and into the server log
@@ -1207,7 +1241,7 @@ async function api(req, res, url) {
     const got = Buffer.from(sha(String(b.code || '').trim())), want = Buffer.from(r.hash);
     if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return send(res, 400, { error: 'code' });
     if (String(b.pass || '').length < 8) return send(res, 400, { error: 'pass8' });
-    db.prepare('UPDATE users SET pass=? WHERE id=?').run(hash(String(b.pass)), u.id);
+    db.prepare('UPDATE users SET pass=?, totp=NULL, totp_used=NULL WHERE id=?').run(hash(String(b.pass)), u.id);   // lost phone: the codes go off too
     db.prepare('DELETE FROM pw_resets WHERE user_id=?').run(u.id); db.prepare('DELETE FROM sessions WHERE user_id=?').run(u.id); db.prepare('DELETE FROM lan_tickets WHERE user_id=?').run(u.id);
     return login(res, u.name, req);
   }
@@ -1310,10 +1344,10 @@ async function api(req, res, url) {
     const b = await readBody(req);
     if (b.unlink) { await cloudAgent.unlink(c); setS('cloud', null); return send(res, 200, { ok: true }); }
     let what;
-    if (b.email) { if (!b.pass) return send(res, 400, { error: 'wrong' }); what = { email: String(b.email).slice(0, 200), pass: String(b.pass).slice(0, 200), name: String(b.name || getS('homeName', '') || '').slice(0, 40) }; }
+    if (b.email) { if (!b.pass) return send(res, 400, { error: 'wrong' }); what = { email: String(b.email).slice(0, 200), pass: String(b.pass).slice(0, 200), otp: String(b.otp || '').slice(0, 10), name: String(b.name || getS('homeName', '') || '').slice(0, 40) }; }
     else { if (!/^[A-Za-z0-9 -]{8,12}$/.test(String(b.code || ''))) return send(res, 400, { error: 'code' }); what = String(b.code); }
     try { const nc = await cloudAgent.link(CLOUD_URL, what); setS('cloud', nc); cloudAgent.loop(cloudCfg, VERSION); return send(res, 200, { ok: true, name: nc.name }); }
-    catch (e) { return send(res, 400, { error: ['code', 'wrong', 'unverified', 'wait', 'max'].includes(e.code) ? e.code : 'net' }); }
+    catch (e) { return send(res, 400, { error: ['code', 'wrong', 'unverified', 'wait', 'max', 'otp', 'otpWrong'].includes(e.code) ? e.code : 'net' }); }
   }
   if (p === '/api/users' && m === 'GET') { if (/^family/.test(user.role || '')) return send(res, 403, { error: 'family' }); return send(res, 200, { users: db.prepare('SELECT id, name, role FROM users ORDER BY id').all(), max: FAMILY_MAX }); }
   if (p === '/api/users' && m === 'POST') {
@@ -1665,6 +1699,43 @@ async function api(req, res, url) {
       return send(res, 200, { ok: true, n });
     }
     return send(res, 400, { error: 'step' });
+  }
+  // sign-in security (0.101.0): own passkeys and one-time codes. Changes need a session on this Home (not via the portal).
+  if (p === '/api/security') {
+    if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' });
+    const own = () => db.prepare('SELECT id, name, rp, created, last FROM passkeys WHERE user_id=? ORDER BY created').all(user.id);
+    const tu = db.prepare('SELECT totp FROM users WHERE id=?').get(user.id) || {};
+    if (m === 'GET') return send(res, 200, { passkeys: own(), host: hostOf(req), totp: !!tu.totp, relay: !!cloudAgent.relayUser(req) });
+    const b = await readBody(req);
+    if (cloudAgent.relayUser(req)) return send(res, 403, { error: 'relay' });
+    if (b.op === 'pkOptions') {
+      const c = wa.challenge(); waChal.set('reg:' + user.id, { chal: c, exp: Date.now() + 300000 }); waTidy();
+      return send(res, 200, { challenge: c, rp: { id: hostOf(req), name: 'Home' }, user: { id: wa.b64u(Buffer.from('u' + user.id)), name: user.name, displayName: user.name }, exclude: own().filter(x => x.rp === hostOf(req)).map(x => x.id) });
+    }
+    if (b.op === 'pkAdd') {
+      const ch = waChal.get('reg:' + user.id); waChal.delete('reg:' + user.id);
+      if (!ch || ch.exp < Date.now()) return send(res, 400, { error: 'expired' });
+      let r; try { r = wa.verifyReg(b.cred || {}, ch.chal, originsOf(req)); } catch (e) { return send(res, 400, { error: 'passkey', detail: e.message }); }
+      if (own().length >= 20) return send(res, 400, { error: 'many' });
+      db.prepare('INSERT OR REPLACE INTO passkeys VALUES (?,?,?,?,?,?,?,?)').run(r.id, user.id, JSON.stringify(r.jwk), r.rpId, r.counter, String(b.name || '').trim().slice(0, 40) || null, Date.now(), null);
+      return send(res, 200, { ok: true, passkeys: own() });
+    }
+    if (b.op === 'pkDel') { db.prepare('DELETE FROM passkeys WHERE id=? AND user_id=?').run(String(b.id), user.id); return send(res, 200, { ok: true, passkeys: own() }); }
+    if (b.op === 'totpNew') {
+      const sec = wa.totpSecret(); waChal.set('totp:' + user.id, { chal: sec, exp: Date.now() + 900000 });
+      const uri = wa.totpUri(sec, user.name); return send(res, 200, { secret: sec.replace(/(.{4})/g, '$1 ').trim(), uri, svg: require('./qr').svg(uri) });
+    }
+    if (b.op === 'totpOn') {
+      const ch = waChal.get('totp:' + user.id); if (!ch || ch.exp < Date.now()) return send(res, 400, { error: 'expired' });
+      const step = wa.totpCheck(ch.chal, b.code); if (step == null) return send(res, 400, { error: 'code' });
+      waChal.delete('totp:' + user.id); db.prepare('UPDATE users SET totp=?, totp_used=? WHERE id=?').run(ch.chal, step, user.id); return send(res, 200, { ok: true });
+    }
+    if (b.op === 'totpOff') {
+      const u = db.prepare('SELECT pass FROM users WHERE id=?').get(user.id);
+      if (!u || !check(String(b.pass || ''), u.pass)) return send(res, 400, { error: 'wrong' });
+      db.prepare('UPDATE users SET totp=NULL, totp_used=NULL WHERE id=?').run(user.id); return send(res, 200, { ok: true });
+    }
+    return send(res, 400, { error: 'op' });
   }
   // "If Home stops" (0.98.0): per room what happens when Home is off, the safety settings, the portal's mail if Home is unreachable
   if (p === '/api/failsafe') {
