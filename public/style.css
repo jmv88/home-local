@@ -319,6 +319,7 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; justif
 .drb { padding: 0 16px 14px; display: grid; gap: 8px; }
 .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; } .row3 input { min-width: 0; width: 100%; font-size: 16px; }
 .sheet .x { width: 40px; height: 40px; } .seg button { min-height: 40px; }
+.sheet-card > h2 { padding-right: 46px; overflow-wrap: anywhere; }   /* long titles never run under the close button (0.98.0) */
 /* very small phones (iPhone SE 1st gen, 320 px): keep two columns like Apple Home, header on one row */
 @media (max-width: 360px) {
   .top { flex-wrap: nowrap; align-items: flex-start; }
@@ -666,6 +667,8 @@ button, .btn, .acc, .scene, [role=button], label.sw, label.dchip, summary { tran
 .dnsl li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid rgba(0,0,0,.06); }
 .dnsl li span { overflow-wrap: anywhere; min-width: 0; font-size: 14px; }
 .dnsl li .btn { flex: none; padding: 6px 12px; font-size: 13px; }
+.fsl { list-style: none; padding: 0; margin: 4px 0 10px; }
+.fsl li { padding: 7px 0; border-bottom: 1px solid rgba(0,0,0,.06); overflow-wrap: anywhere; }
 #dnsc select, #dnsc input:not([type=checkbox]) { width: 100%; min-width: 0; max-width: 100%; } #dnsc form.row2 input:not([type=checkbox]) { flex: 1; width: auto; }
 .day h3 .pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #fde8d7; color: #b4500f; vertical-align: middle; } .day h3 small { font-weight: 500; }
 .pill { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: #fde8d7; color: #b4500f; vertical-align: middle; }

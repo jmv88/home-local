@@ -11,6 +11,9 @@ detection, presence, savings plan and statistics, without a cloud account and wi
   FRITZ!DECT, cameras (snapshot URL or go2rtc).
 - **Everything local:** the app talks to the devices on your home network. It keeps working when the
   internet is down.
+- **If Home stops:** Settings > If Home stops shows what every room does when the computer running Home
+  is off. You can copy Home's week plan into the tado app, so tado keeps heating by your plan, and get a mail
+  from the portal when Home cannot be reached for more than an hour (both optional).
 - **Languages:** German, English, Romanian.
 
 <p>

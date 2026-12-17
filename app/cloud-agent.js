@@ -46,7 +46,7 @@ async function loop(get, version) {
   while (!stopFlag) {
     const c = get(); if (!c || !c.key) break;
     try {
-      const r = await fetch(c.url + '/relay/pull', { method: 'POST', headers: { authorization: 'Bearer ' + c.key, 'x-home-version': version, 'content-type': 'application/json', ...(first ? { 'x-first': '1' } : {}) }, body: '{}', signal: AbortSignal.timeout(40000) });
+      const r = await fetch(c.url + '/relay/pull', { method: 'POST', headers: { authorization: 'Bearer ' + c.key, 'x-home-version': version, 'x-home-alert': c.alert ? '1' : '0', 'content-type': 'application/json', ...(first ? { 'x-first': '1' } : {}) }, body: '{}', signal: AbortSignal.timeout(40000) });
       if (r.status === 401) { lastErr = 'key'; break; }   // unlinked in the portal
       if (!r.ok) throw new Error('pull ' + r.status);
       const j = await r.json(); lastOk = Date.now(); lastErr = ''; backoff = 1000; first = false;

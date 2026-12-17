@@ -8,6 +8,7 @@ const KIDS = new Set(); process.on('exit', () => { for (const c of KIDS) try { c
 const kid = (...a) => { const c = cp.spawn(...a); KIDS.add(c); return c; };
 const require = createRequire(import.meta.url);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-test-'));
+process.env.TADO_LOGIN = 'http://127.0.0.1:39996/oauth2'; process.env.TADO_API = 'http://127.0.0.1:39996/api/v2';   // fake tado for the plan copy (0.98.0)
 process.env.HK_URL = 'mock'; process.env.PRICES_URL = 'off'; process.env.UPDATE_URL = 'off'; process.env.DYN_URL = 'off'; process.env.DATA = tmp; process.env.LAN_LISTEN = '127.0.0.1:39998';   // the licence code is tested here; the free default in its own process below
 const sched = require('../app/schedule.js');
 let n = 0; const ok = (name) => { n++; console.log('ok', n, name); };
@@ -280,7 +281,8 @@ if (m > 60 && m < 1380) {
     for (const l of ['de', 'en']) assert.ok(!RO.test(casaName(n, l)), `${n} in ${l}: ${casaName(n, l)}`);
   { const src = f => fs.readFileSync(new URL('../public/' + f, import.meta.url), 'utf8');
     assert.ok(/const auItemName = [^\n]*x\.id\.startsWith\('c:'\) && window\.casaName\) return casaName\(x\.name, lang\)/.test(src('autos.js')), 'auItemName translates house-engine names');
-    assert.ok(/const hiName = x => \(typeof auItemName === 'function' \? auItemName\(x\)/.test(src('hist.js')), 'history and power lists name devices through auItemName'); }
+    assert.ok(/const hiName = x => \(typeof auItemName === 'function' \? auItemName\(x\)/.test(src('hist.js')), 'history and power lists name devices through auItemName');
+    assert.ok(/\|failsafe\)\/\.test\(p\)\) trNames\(j\)/.test(src('app.js')) && /trNames\(q\.rooms\)/.test(src('failsafe.js')), 'the If-Home-stops page and the tado copy name rooms in the chosen language'); }
   ok('house engine texts translated (journal, device names, inks); untranslated lines hidden in German/English');
 }
 // HTTP: auth required, register once, no path traversal
@@ -1367,6 +1369,54 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   const ui = await MK.unifi.items(uc); assert.deepEqual(ui.map(x => [x.name, x.values.occupancy]), [['Anna', true], ['Ben', false]]);
   await assert.rejects(MK.unifi.items({ ...uc, pass: 'x' }), /login/); await assert.rejects(MK.unifi.items({ ...uc, macs: 'nix' }), /field:macs/); uni.close();
   ok('Z-Wave JS (schema, values, dimmer/switch commands, sensors, door) and UniFi presence (UniFi OS login, cookie, CSRF)');
+}
+{ // "If Home stops" (0.98.0): per-room behaviour, Home's week plan into tado (blocks, timetable, fake tado), mail choice
+  const ti = require('../app/tadoimport.js'), fsm = require('../app/failsafe.js');
+  const day = ti.toBlocks([{ min: 360, temp: 21 }, { min: 480, temp: 17 }, { min: 1380, temp: 4 }], 'MONDAY');
+  assert.deepEqual(day.map(b => [b.start, b.end, b.setting.power, b.setting.temperature && b.setting.temperature.celsius]), [['00:00', '06:00', 'OFF', null], ['06:00', '08:00', 'ON', 21], ['08:00', '23:00', 'ON', 17], ['23:00', '00:00', 'OFF', null]], 'covers the whole day, 5 and below = off, evening carries over to 00:00');
+  assert.deepEqual(ti.toBlocks([{ min: 0, temp: 20 }, { min: 600, temp: 20 }], 'X').length, 1, 'equal neighbours merged'); assert.equal(ti.toBlocks([], 'X'), null);
+  const wd = [{ min: 0, temp: 18 }, { min: 390, temp: 21 }], we = [{ min: 0, temp: 18 }, { min: 480, temp: 21 }];
+  assert.equal(ti.timetable([wd, wd, wd, wd, wd, wd, wd]).id, 0); assert.equal(ti.timetable([we, wd, wd, wd, wd, wd, we]).id, 1);
+  const t2 = ti.timetable([we, wd, wd, we, wd, wd, we]); assert.equal(t2.id, 2); assert.deepEqual(Object.keys(t2.days), ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY']);
+  assert.equal(t2.days.WEDNESDAY[1].start, '08:00'); assert.equal(ti.timetable([[], [], [], [], [], [], []]), null);
+  const R = (z, ids) => fsm.room(z, ids);
+  assert.equal(R({ aid: 'fritz:1', target: 21, mode: 1 }, ['fritz:1']).behave, 'own');
+  assert.deepEqual(R({ aid: 'homekit:a', target: 20.5, mode: 1 }, ['homekit:a']), { aid: 'homekit:a', drv: ['homekit'], hk: true, behave: 'last', off: false, stays: 20.5, risk: null });
+  assert.equal(R({ aid: 'zigbee:x', target: 22, mode: 0 }, ['zigbee:x']).risk, 'cold'); assert.equal(R({ aid: 'zigbee:x', target: 25, mode: 1 }, ['zigbee:x']).risk, 'warm');
+  assert.equal(R({ aid: 'fritz:1', target: 21, mode: 1 }, ['fritz:1', 'zigbee:x']).behave, 'mixed'); assert.equal(R({ aid: 'fritz:1', target: 5, mode: 0 }, ['fritz:1']).risk, null, 'own plan takes over: no risk');
+  // the page data and the mail choice
+  const H = { 'Content-Type': 'application/json', cookie };
+  const g = await (await fetch(base + '/api/failsafe', { headers: { cookie } })).json();
+  assert.ok(g.rooms.length >= 1 && g.rooms.every(r => r.name && ['own', 'last', 'mixed'].includes(r.behave)), JSON.stringify(g.rooms[0])); assert.equal(g.alert, false, 'mail off by default');
+  assert.equal((await fetch(base + '/api/failsafe', { method: 'POST', headers: H, body: JSON.stringify({ alert: true }) })).status, 200); assert.equal(app.getS('fsAlert'), true);
+  await fetch(base + '/api/failsafe', { method: 'POST', headers: H, body: JSON.stringify({ alert: false }) }); assert.equal(app.getS('fsAlert'), false);
+  // copy into a fake tado: login, rooms, the timetable written with blocks; access forgotten afterwards
+  const http = require('node:http'); const puts = [];
+  const fake = http.createServer((q, r) => { let body = ''; q.on('data', c => body += c); q.on('end', () => {
+    const J = (o, st = 200) => { r.writeHead(st, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); };
+    if (q.url.endsWith('/device_authorize')) return J({ device_code: 'd1', user_code: 'XYZ789', verification_uri_complete: 'https://login.tado.com/x', expires_in: 300, interval: 5 });
+    if (q.url.endsWith('/token')) return J({ access_token: 'tok2' });
+    if (q.headers.authorization !== 'Bearer tok2') return J({}, 401);
+    if (q.url.endsWith('/me')) return J({ homes: [{ id: 5 }] }); if (q.url.endsWith('/homes/5/zones')) return J([{ id: 3, name: g.rooms[0].name, type: 'HEATING' }, { id: 8, name: 'Warmwasser', type: 'HOT_WATER' }]);
+    if (q.method === 'PUT') { puts.push([q.url, JSON.parse(body)]); return J({}); } return J({}, 404); }); });
+  await new Promise(r => fake.listen(39996, '127.0.0.1', r));
+  try {
+    const aid = g.rooms[0].aid; const keep = app.db.prepare('SELECT * FROM blocks WHERE aid=?').all(aid);
+    app.db.prepare('DELETE FROM blocks WHERE aid=?').run(aid);
+    for (const [d, mn, tp] of [['work', 0, 17], ['work', 390, 21], ['work', 1320, 17], ['weekend', 0, 17], ['weekend', 480, 21.5], ['weekend', 1380, 17]]) app.db.prepare('INSERT INTO blocks VALUES (?,?,?,?)').run(aid, d, mn, tp);
+    const X = b => fetch(base + '/api/tado-export', { method: 'POST', headers: H, body: JSON.stringify(b) }).then(async r => [r.status, await r.json()]);
+    assert.equal((await X({ step: 'poll' }))[0], 400, 'start first');
+    let [s1, j] = await X({ step: 'start' }); assert.equal(s1, 200); assert.equal(j.code, 'XYZ789');
+    [s1, j] = await X({ step: 'poll' }); assert.equal(j.state, 'ok'); assert.deepEqual(j.zones.map(z => z.id), [3], 'heating rooms only'); assert.equal(j.zones[0].match, aid, 'matched by name');
+    [s1, j] = await X({ step: 'apply', items: [{ zone: 3, aid }, { zone: 99, aid }] }); assert.equal(s1, 200); assert.equal(j.n, 1);
+    assert.deepEqual(puts.map(x => x[0].replace('/api/v2/homes/5/zones/3/schedule', '')), ['/activeTimetable', '/timetables/1/blocks/MONDAY_TO_FRIDAY', '/timetables/1/blocks/SATURDAY', '/timetables/1/blocks/SUNDAY']);
+    assert.deepEqual(puts[0][1], { id: 1 }); assert.deepEqual(puts[1][1].map(b => [b.start, b.end, b.setting.temperature.celsius]), [['00:00', '06:30', 17], ['06:30', '22:00', 21], ['22:00', '00:00', 17]]);
+    assert.equal(puts[2][1][1].setting.temperature.celsius, 21.5);
+    assert.equal((await X({ step: 'apply', items: [{ zone: 3, aid }] }))[0], 400, 'the access is gone after the copy');
+    assert.ok((await (await fetch(base + '/api/failsafe', { headers: { cookie } })).json()).tadoAt > 0);
+    app.db.prepare('DELETE FROM blocks WHERE aid=?').run(aid); for (const k of keep) app.db.prepare('INSERT INTO blocks VALUES (?,?,?,?)').run(k.aid, k.day, k.min, k.temp);
+  } finally { fake.close(); }
+  ok('if Home stops: room behaviour, plan copied into tado (smallest timetable, whole days, off), mail choice off by default');
 }
 { // HomeKit bridge: a controller written here from the HAP spec pairs (SRP + Ed25519), verifies (X25519), reads and switches
   const net = require('node:net'), crypto = require('node:crypto'); const HAP = require('../app/hap.js'); const { tlvEnc, tlvDec } = HAP._tlv;

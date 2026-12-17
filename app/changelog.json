@@ -1,5 +1,27 @@
 [
  {
+  "v": "0.98.0",
+  "date": "2026-12-17",
+  "de": [
+   "Neu in den Einstellungen: Wenn Home ausfällt. Zeigt, was jeder Raum dann macht, und wie du vorsorgst",
+   "Zeitplan aus Home in die tado App kopieren, damit tado auch ohne Home nach deinem Plan heizt",
+   "Auf Wunsch eine Mail vom Home-Portal, wenn Home länger als 1 Stunde nicht erreichbar ist, und eine, wenn es wieder geht",
+   "Lange Titel in Fenstern laufen nicht mehr unter die Schließen-Taste"
+  ],
+  "en": [
+   "New in Settings: If Home stops. Shows what every room does then, and how to be prepared",
+   "Copy Home's schedule into the tado app, so tado heats by your plan even without Home",
+   "If you like, a mail from the Home portal when Home cannot be reached for more than 1 hour, and one when it works again",
+   "Long titles in windows no longer run under the close button"
+  ],
+  "ro": [
+   "Nou in Setari: Daca Home se opreste. Arata ce face atunci fiecare camera si cum te pregatesti",
+   "Copiaza programul din Home in aplicatia tado, ca tado sa incalzeasca dupa planul tau si fara Home",
+   "La alegere, un email de la portalul Home cand Home nu raspunde mai mult de 1 ora, si unul cand merge din nou",
+   "Titlurile lungi din ferestre nu mai intra sub butonul de inchidere"
+  ]
+ },
+ {
   "v": "0.97.3",
   "date": "2026-12-17",
   "de": [
