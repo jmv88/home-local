@@ -6,7 +6,8 @@ Local heating and smart-home control that runs in your own house. Your own room 
 detection, presence, savings plan and statistics, without a cloud account and without a subscription.
 
 - **Heating:** radiator thermostats over HomeKit (for example tado, Netatmo, ecobee, Eve) or Zigbee
-  radiator thermostats without a vendor bridge (USB stick + zigbee2mqtt).
+  radiator thermostats without a vendor bridge (USB stick + zigbee2mqtt), or Matter thermostats (tado X, Eve Thermo, Aqara).
+- **Switching over:** take your schedule over once from the tado app (V3/V3+) or the Netatmo Energy app.
 - **Devices:** Matter (any brand with the Matter logo), Shelly, Tasmota, WLED, Philips Hue, FRITZ!Box and
   FRITZ!DECT, cameras (snapshot URL or go2rtc).
 - **Everything local:** the app talks to the devices on your home network. It keeps working when the

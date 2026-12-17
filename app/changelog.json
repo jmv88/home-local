@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.103.0",
+  "date": "2026-12-17",
+  "de": [
+   "Zeitplan aus der Netatmo App übernehmen (Zeitplan > unter dem tado-Knopf)",
+   "tado X, Eve Thermo und andere Matter-Thermostate werden zu Räumen, mit Anleitung für tado X"
+  ],
+  "en": [
+   "Take the schedule over from the Netatmo app (Schedule > below the tado button)",
+   "tado X, Eve Thermo and other Matter thermostats become rooms, with a guide for tado X"
+  ],
+  "ro": [
+   "Preia programul din aplicatia Netatmo (Program > sub butonul tado)",
+   "tado X, Eve Thermo si alte termostate Matter devin camere, cu ghid pentru tado X"
+  ]
+ },
+ {
   "v": "0.102.0",
   "date": "2026-12-17",
   "de": [

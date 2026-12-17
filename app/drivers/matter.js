@@ -43,6 +43,26 @@ function itemsOf(node) {
   return out;
 }
 
+// thermostats (device type 0x301, e.g. tado X, Eve Thermo, Aqara E1 over Matter) are heating rooms, not devices-page items.
+// Thermostat cluster 513: 0 LocalTemperature, 18 OccupiedHeatingSetpoint (both 1/100 °C), 21/22 heat limits,
+// 28 SystemMode (0 off, 1 auto, 4 heat), 41 ThermostatRunningState (bit 0 = heating), 8 PIHeatingDemand (%)
+const TH = 0x301;
+function zonesOf(node) {
+  const a = node.attributes || {}; const g = (ep, cl, at) => a[`${ep}/${cl}/${at}`];
+  const label = g(0, CL.basic, 5) || g(0, CL.basic, 3) || 'Matter ' + node.node_id;
+  const eps = [...new Set(Object.keys(a).map(k => Number(k.split('/')[0])))].filter(e => e > 0 && (g(e, CL.descriptor, 0) || []).some(t => (t.deviceType ?? t['0'] ?? t.device_type) === TH));
+  return eps.map((ep, i) => {
+    const c = v => v == null ? null : Math.round(v / 10) / 10;
+    const temp = c(g(ep, CL.thermostat, 0)), sp = c(g(ep, CL.thermostat, 18)), mode = g(ep, CL.thermostat, 28);
+    const run = g(ep, CL.thermostat, 41), dem = g(ep, CL.thermostat, 8);
+    const heating = run != null ? (run & 1 ? 1 : 0) : dem != null ? (dem > 0 ? 1 : 0) : temp != null && sp != null && temp < sp - 0.2 ? 1 : 0;
+    let battery = null; for (const k of Object.keys(a)) { const m = /^(\d+)\/47\/12$/.exec(k); if (m && a[k] != null) battery = Math.round(a[k] / 2); }
+    return { aid: `${node.node_id}-${ep}`, name: eps.length > 1 ? `${label} ${i + 1}` : label, temp, target: mode === 0 ? null : sp, mode: mode === 0 ? 0 : 3, heating: mode === 0 ? 0 : heating,
+      humidity: null, battery, batteryLow: battery != null && battery < 15 ? 1 : 0, offline: node.available === false,
+      min: c(g(ep, CL.thermostat, 21)) ?? 5, max: c(g(ep, CL.thermostat, 22)) ?? 30 };
+  });
+}
+
 function create(url) {
   let ws = null, ready = false, err = null, seq = 0, retry = 1000;
   const wait = new Map(); const nodes = new Map(); let info = null;
@@ -74,6 +94,17 @@ function create(url) {
   return {
     name: 'matter',
     info: () => ({ connected: !!ws && ws.readyState === 1 && ready, error: err, nodes: nodes.size, sdk: info && info.sdk_version, bluetooth: !!(info && info.bluetooth_enabled), wifi: !!(info && info.wifi_credentials_set) }),
+    // heating rooms: only when there are Matter thermostats (no zones key otherwise, so a Matter outage never empties the rooms)
+    async status() { if (!ready) return { paired: false }; const zones = [...nodes.values()].flatMap(zonesOf); return zones.length ? { paired: true, at: Date.now(), zones } : { paired: false }; },
+    async set(aid, target, mode) {
+      const m = /^(\d+)-(\d+)$/.exec(String(aid)); if (!m) throw new Error('unknown aid'); const node = Number(m[1]), ep = Number(m[2]);
+      const n = nodes.get(node); const z = n && zonesOf(n).find(x => x.aid === aid); if (!z) throw new Error('unknown aid');
+      const w = (at, value) => call('write_attribute', { node_id: node, attribute_path: `${ep}/${CL.thermostat}/${at}`, value }, 20000);
+      if (Number(mode) === 0) { await w(28, 0); return { ok: true }; }
+      if (n.attributes[`${ep}/${CL.thermostat}/28`] === 0) await w(28, 4);   // off -> heat
+      if (target != null) await w(18, Math.round(Math.max(z.min, Math.min(z.max, Number(target))) * 100));
+      return { ok: true };
+    },
     async things() { if (!ready) throw new Error(err || 'matter offline'); return [...nodes.values()].flatMap(itemsOf); },
     nodes: () => [...nodes.values()].map(n => ({ id: n.node_id, name: (n.attributes || {})['0/40/5'] || (n.attributes || {})['0/40/3'] || 'Matter ' + n.node_id, vendor: (n.attributes || {})['0/40/1'] || '', available: n.available !== false })),
     // code: 11/21-digit manual code (dashes allowed) or the QR text "MT:..."
@@ -106,4 +137,4 @@ function create(url) {
     close: () => { try { ws && ws.close(); } catch {} },
   };
 }
-module.exports = { create, itemsOf };
+module.exports = { create, itemsOf, zonesOf };

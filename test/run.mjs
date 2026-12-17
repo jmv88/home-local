@@ -8,6 +8,7 @@ const KIDS = new Set(); process.on('exit', () => { for (const c of KIDS) try { c
 const kid = (...a) => { const c = cp.spawn(...a); KIDS.add(c); return c; };
 const require = createRequire(import.meta.url);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-test-'));
+process.env.NETATMO_API = 'http://127.0.0.1:39995/api';   // fake Netatmo for the schedule import (0.103.0)
 process.env.TADO_LOGIN = 'http://127.0.0.1:39996/oauth2'; process.env.TADO_API = 'http://127.0.0.1:39996/api/v2';   // fake tado for the plan copy (0.98.0)
 process.env.HK_URL = 'mock'; process.env.PRICES_URL = 'off'; process.env.UPDATE_URL = 'off'; process.env.DYN_URL = 'off'; process.env.DATA = tmp; process.env.LAN_LISTEN = '127.0.0.1:39998';   // the licence code is tested here; the free default in its own process below
 const sched = require('../app/schedule.js');
@@ -1433,6 +1434,49 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
     app.db.prepare('DELETE FROM blocks WHERE aid=?').run(aid); for (const k of keep) app.db.prepare('INSERT INTO blocks VALUES (?,?,?,?)').run(k.aid, k.day, k.min, k.temp);
   } finally { fake.close(); }
   ok('if Home stops: room behaviour, plan copied into tado (smallest timetable, whole days, off), mail choice off by default');
+}
+{ // switching over from Netatmo (0.103.0): pasted token, the active schedule per room, chosen rooms saved, token not kept
+  const H = { 'Content-Type': 'application/json', cookie }; const http = require('node:http');
+  const N = b => fetch(base + '/api/netatmo-import', { method: 'POST', headers: H, body: JSON.stringify(b) }).then(async r => [r.status, await r.json()]);
+  const aid = app.live.zones[0].aid, rname = app.live.zones[0].name; const keep = app.db.prepare('SELECT * FROM blocks WHERE aid=?').all(aid);
+  const fake = http.createServer((q, r) => { const J = (o, st = 200) => { r.writeHead(st, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); };
+    if (q.headers.authorization !== 'Bearer 5f0c|abcdefabcdefabcdef1234567890') return J({ error: { code: 2 } }, 403);
+    if (q.url === '/api/homesdata') return J({ body: { homes: [{ id: 'h1', name: 'Haus', rooms: [{ id: 'r1', name: rname }, { id: 'r2', name: 'Keller' }],
+      schedules: [{ id: 's0', type: 'therm', selected: false, timetable: [], zones: [] }, { id: 's1', type: 'therm', selected: true,
+        timetable: [{ zone_id: 1, m_offset: 0 }, ...[0, 1, 2, 3, 4].flatMap(d => [{ zone_id: 0, m_offset: d * 1440 + 390 }, { zone_id: 1, m_offset: d * 1440 + 1320 }]), { zone_id: 0, m_offset: 5 * 1440 + 480 }, { zone_id: 1, m_offset: 5 * 1440 + 1380 }, { zone_id: 0, m_offset: 6 * 1440 + 480 }, { zone_id: 1, m_offset: 6 * 1440 + 1380 }],
+        zones: [{ id: 0, type: 0, rooms: [{ id: 'r1', therm_setpoint_temperature: 21 }] }, { id: 1, type: 1, rooms_temp: [{ room_id: 'r1', temp: 17 }] }] }] }] } });
+    J({}, 404); });
+  await new Promise(r => fake.listen(39995, '127.0.0.1', r));
+  try {
+    assert.deepEqual(await N({ step: 'read', token: 'short' }), [400, { error: 'token' }]);
+    assert.deepEqual(await N({ step: 'read', token: 'wrongwrongwrongwrongwrong' }), [400, { error: 'token' }], 'Netatmo refuses the token');
+    assert.equal((await N({ step: 'apply', items: [] }))[0], 400, 'read first');
+    const [s1, j] = await N({ step: 'read', token: ' 5f0c|abcdefabcdefabcdef1234567890 ' }); assert.equal(s1, 200);
+    assert.deepEqual(j.zones.map(z => z.name), [rname], 'only rooms the schedule sets'); const z = j.zones[0]; assert.equal(z.match, aid, 'matched by name');
+    assert.deepEqual(z.work, [{ min: 0, temp: 17 }, { min: 390, temp: 21 }, { min: 1320, temp: 17 }]); assert.deepEqual(z.weekend, [{ min: 0, temp: 17 }, { min: 480, temp: 21 }, { min: 1380, temp: 17 }]);
+    assert.equal(z.sundayDiffers, false); assert.equal(z.weekDiffers, false);
+    const [s2, k] = await N({ step: 'apply', items: [{ name: rname, aid }] }); assert.equal(s2, 200); assert.equal(k.n, 1);
+    assert.deepEqual(app.db.prepare("SELECT min, temp FROM blocks WHERE aid=? AND day='weekend' ORDER BY min").all(aid).map(x => [x.min, x.temp]), [[0, 17], [480, 21], [1380, 17]]);
+    assert.equal((await N({ step: 'apply', items: [{ name: rname, aid }] }))[0], 400, 'gone after the copy');
+  } finally { fake.close(); app.db.prepare('DELETE FROM blocks WHERE aid=?').run(aid); for (const x of keep) app.db.prepare('INSERT INTO blocks VALUES (?,?,?,?)').run(x.aid, x.day, x.min, x.temp); }
+  ok('switching from Netatmo: pasted token, active schedule per room, saved into the chosen room, token not kept');
+}
+{ // Matter thermostats (tado X, Eve Thermo ...) are heating rooms (0.103.0)
+  const M = require('../app/drivers/matter.js'); const sent = []; const Real = globalThis.WebSocket;
+  class FakeWS { constructor() { this.readyState = 1; setTimeout(() => this.onopen && this.onopen(), 5); }
+    send(t) { const j = JSON.parse(t); sent.push(j); const res = j.command === 'start_listening' ? [{ node_id: 7, available: true, attributes: { '0/40/3': 'Smart Radiator Thermostat X', '1/29/0': [{ '0': 769, '1': 1 }], '1/513/0': 1950, '1/513/18': 2000, '1/513/28': 4, '1/513/41': 1, '1/47/12': 160, '1/513/21': 500, '1/513/22': 2500 } }] : null;
+      setTimeout(() => this.onmessage({ data: JSON.stringify({ message_id: j.message_id, result: res }) }), 2); }
+    close() {} }
+  globalThis.WebSocket = FakeWS;
+  try {
+    const d = M.create('ws://x'); await new Promise(r => setTimeout(r, 60));
+    const s = await d.status(); assert.equal(s.zones.length, 1); assert.deepEqual([s.zones[0].aid, s.zones[0].temp, s.zones[0].target, s.zones[0].heating, s.zones[0].battery], ['7-1', 19.5, 20, 1, 80]);
+    assert.equal((await d.things()).length, 0, 'not also a device');
+    await d.set('7-1', 30, 1); assert.deepEqual(sent.at(-1).args, { node_id: 7, attribute_path: '1/513/18', value: 2500 }, 'clamped to the thermostat limit');
+    await d.set('7-1', null, 0); assert.deepEqual(sent.at(-1).args, { node_id: 7, attribute_path: '1/513/28', value: 0 });
+    assert.deepEqual(M.create.length, 1); d.close();
+  } finally { globalThis.WebSocket = Real; }
+  ok('Matter thermostats (tado X ...): room temperature, target, heating, battery; target written within its limits, off');
 }
 { // heating pause (0.99.0): one room or the whole house off for hours, ends below the lowest temperature or at the end
   const H = { 'Content-Type': 'application/json', cookie }; const P = b => fetch(base + '/api/pause', { method: 'POST', headers: H, body: JSON.stringify(b) }).then(async r => [r.status, await r.json()]);
