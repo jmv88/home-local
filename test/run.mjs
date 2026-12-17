@@ -1442,6 +1442,34 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   await app.poll(); await app.scheduleTick(); await app.poll();
   ok('heating pause: room or whole house, remembered choice, lowest temperature ends it early, stop by hand');
 }
+{ // night quiet (0.100.0): one move at the start to the night's lowest plan temperature, then still; one move up if too cool
+  const z = app.live.zones.find(x => app.db.prepare('SELECT room_id FROM zones WHERE aid=?').get(x.aid)?.room_id != null) || app.live.zones[0]; const aid = z.aid;
+  const rid = app.db.prepare('SELECT room_id FROM zones WHERE aid=?').get(aid).room_id;
+  const keepCare = app.getS('care', {}), keepLim = app.getS('roomLimits', {}), keepBlocks = app.db.prepare('SELECT * FROM blocks WHERE aid=?').all(aid), keepSched = app.db.prepare('SELECT sched_on FROM zones WHERE aid=?').get(aid).sched_on;
+  const now = new Date(), hh = now.getHours();
+  app.setS('care', { ...keepCare, quietFrom: hh, quietTo: (hh + 4) % 24, quietFloor: 16 }); app.setS('roomLimits', { ...keepLim, [rid]: { quiet: true } });
+  const q = app.quietOf(aid); assert.ok(q && q.floor === 16 && q.end - Date.now() > 3 * 3600000 - 3600000);
+  const m0 = hh * 60 + now.getMinutes(), lowAt = (m0 + 90) % 1440;
+  // plan: 21 now, 17 in 90 minutes (every day type)
+  app.db.prepare('DELETE FROM blocks WHERE aid=?').run(aid); app.db.prepare('UPDATE zones SET sched_on=1 WHERE aid=?').run(aid);
+  for (const d of ['work', 'weekend', 'd0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6']) { app.db.prepare('DELETE FROM blocks WHERE aid=? AND day=?').run(aid, d); }
+  for (const d of ['work', 'weekend']) { app.db.prepare('INSERT INTO blocks VALUES (?,?,?,?)').run(aid, d, 0, 21); app.db.prepare('INSERT INTO blocks VALUES (?,?,?,?)').run(aid, d, lowAt, 17); }
+  if (lowAt < m0) for (const d of ['work', 'weekend']) app.db.prepare('UPDATE blocks SET temp=21 WHERE aid=? AND day=? AND min=0').run(aid, d);
+  assert.equal(app.nightLow(aid, q), 17, 'lowest temperature of the night');
+  delete app.st.quiet[aid]; delete app.st.sent[aid]; delete app.st.override[aid];
+  app.live.zones.find(x => x.aid === aid).temp = 19; await app.scheduleTick(); await app.poll();
+  assert.equal(app.live.zones.find(x => x.aid === aid).target, 17, 'one move straight to the night temperature'); assert.equal(app.st.quiet[aid].moves, 1);
+  app.db.prepare('UPDATE blocks SET temp=23 WHERE aid=? AND min=0').run(aid); app.live.zones.find(x => x.aid === aid).temp = 18; await app.scheduleTick(); await app.poll();
+  assert.equal(app.live.zones.find(x => x.aid === aid).target, 17, 'then the motor stays still');
+  app.live.zones.find(x => x.aid === aid).temp = 15.5; await app.scheduleTick(); await app.poll();
+  assert.equal(app.live.zones.find(x => x.aid === aid).target, 23, 'too cool: one move up'); assert.equal(app.st.quiet[aid].cold, true);
+  app.live.zones.find(x => x.aid === aid).temp = 15; app.db.prepare('UPDATE blocks SET temp=19 WHERE aid=? AND min=0').run(aid); await app.scheduleTick(); await app.poll();
+  assert.equal(app.live.zones.find(x => x.aid === aid).target, 23, 'and still again');
+  app.setS('care', { ...keepCare, quietFrom: (hh + 2) % 24, quietTo: (hh + 4) % 24 }); assert.equal(app.quietOf(aid), null, 'outside the hours');
+  app.setS('care', keepCare); app.setS('roomLimits', keepLim); app.db.prepare('DELETE FROM blocks WHERE aid=?').run(aid); for (const k of keepBlocks) app.db.prepare('INSERT INTO blocks VALUES (?,?,?,?)').run(k.aid, k.day, k.min, k.temp);
+  app.db.prepare('UPDATE zones SET sched_on=? WHERE aid=?').run(keepSched, aid); delete app.st.quiet[aid]; delete app.st.sent[aid]; await app.scheduleTick(); await app.poll();
+  ok('night quiet: one move to the night temperature, then still, one move up below the chosen limit');
+}
 { // HomeKit bridge: a controller written here from the HAP spec pairs (SRP + Ed25519), verifies (X25519), reads and switches
   const net = require('node:net'), crypto = require('node:crypto'); const HAP = require('../app/hap.js'); const { tlvEnc, tlvDec } = HAP._tlv;
   const long = crypto.randomBytes(600); assert.deepEqual(tlvDec(tlvEnc([[6, 1], [3, long], [1, 'ab']])), { 6: Buffer.from([1]), 3: long, 1: Buffer.from('ab') });   // fragments of 255

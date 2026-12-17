@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.100.0",
+  "date": "2026-12-17",
+  "de": [
+   "Nachtruhe neu: der Thermostat-Motor bewegt sich nachts höchstens einmal, zu Beginn direkt auf die niedrigste Temperatur der Nacht. Vorher blieb der Raum bei der Tagestemperatur, wenn der Plan erst nach Beginn der Nachtruhe absenkte",
+   "Nachtruhe: neue Einstellung, ab welcher Raumtemperatur trotzdem geheizt wird (Einstellungen > Frostschutz und Sommer)"
+  ],
+  "en": [
+   "Night quiet reworked: at night the thermostat motor moves at most once, at the start straight to the lowest temperature of the night. Before, the room stayed at the day temperature if the plan lowered it only after night quiet began",
+   "Night quiet: new setting for the room temperature below which it heats anyway (Settings > Frost protection and summer)"
+  ],
+  "ro": [
+   "Liniste noaptea refacuta: noaptea motorul termostatului se misca cel mult o data, la inceput direct la cea mai mica temperatura a noptii. Inainte camera ramanea la temperatura de zi daca programul cobora abia dupa inceputul linistii",
+   "Liniste noaptea: setare noua pentru temperatura sub care se incalzeste totusi (Setari > Anti-inghet si vara)"
+  ]
+ },
+ {
   "v": "0.99.0",
   "date": "2026-12-17",
   "de": [
