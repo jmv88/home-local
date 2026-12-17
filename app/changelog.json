@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.105.1",
+  "date": "2026-12-17",
+  "de": [
+   "Ventil-Wächter lässt sich auch einstellen, wenn eine Haus-Steuerung die übrigen Pflege-Einstellungen übernimmt"
+  ],
+  "en": [
+   "The valve guard can also be set when a house engine handles the other care settings"
+  ],
+  "ro": [
+   "Paza ventilului se poate seta si cand un motor al casei se ocupa de celelalte setari de ingrijire"
+  ]
+ },
+ {
   "v": "0.105.0",
   "date": "2026-12-17",
   "de": [

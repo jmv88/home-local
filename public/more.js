@@ -692,6 +692,12 @@ async function shadeBox(el) {
 async function careSection(el) {
   if (!el) return;
   const c = await api('/api/care');
+  const vg = `<label>${t('vgL')}<select name="valveGuard">${[0, 1, 1.5, 2].map(v => `<option value="${v}" ${(Number(c.valveGuard) || 0) === v ? 'selected' : ''}>${v ? t('vgOver', { d: tmp(v) }) : t('vgOff')}</option>`).join('')}</select></label><p class="muted">${t('vgP')}</p>`;
+  if (c.via) {   // owner's house: the house engine does the rest; only the valve guard is Home's own
+    el.innerHTML = vg + `<button class="btn primary" data-cs>${t('save')}</button><span class="ok" data-cok></span>`;
+    el.querySelector('[data-cs]').onclick = async () => { try { await api('/api/care', { valveGuard: Number(el.querySelector('[name=valveGuard]').value) }); el.querySelector('[data-cok]').textContent = ' ' + t('saved'); } catch { el.querySelector('[data-cok]').textContent = ''; } };
+    return;
+  }
   el.innerHTML = `<p class="muted">${t('careP')}</p>${c.summer ? `<p class="hint">${t('careNow')}</p>` : ''}
     <label>${t('careFrost')}<input name="frost" type="number" inputmode="decimal" min="5" max="12" step="0.5" value="${c.frost}"></label>
     <label class="sw"><input type="checkbox" name="summerOn" ${c.summerOn ? 'checked' : ''}><span><b>${t('careSummer')}</b></span></label>
@@ -701,7 +707,7 @@ async function careSection(el) {
     <label class="sw"><input type="checkbox" name="exercise" ${c.exercise ? 'checked' : ''}><span><b>${t('careEx')}</b></span></label>
     ${dayHour('ex', c.exDay, c.exHour, t('exWhen'))}
     <div class="row2"><label>${t('quietFromL')}<select name="quietFrom">${[...Array(24).keys()].map(h => `<option value="${h}" ${c.quietFrom === h ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('')}</select></label><label>${t('quietToL')}<select name="quietTo">${[...Array(24).keys()].map(h => `<option value="${h}" ${c.quietTo === h ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('')}</select></label></div><label>${t('quietFloorL')}<select name="quietFloor">${[0, 14, 15, 16, 17, 18].map(v => `<option value="${v}" ${(c.quietFloor || 0) === v ? 'selected' : ''}>${v ? v + '°' : t('quietFloorFrost')}</option>`).join('')}</select></label>
-    <label>${t('vgL')}<select name="valveGuard">${[0, 1, 1.5, 2].map(v => `<option value="${v}" ${(Number(c.valveGuard) || 0) === v ? 'selected' : ''}>${v ? t('vgOver', { d: tmp(v) }) : t('vgOff')}</option>`).join('')}</select></label><p class="muted">${t('vgP')}</p><p class="muted">${t('quietHrsP')} ${t('quietFloorP')}</p>
+    ${vg}<p class="muted">${t('quietHrsP')} ${t('quietFloorP')}</p>
     ${dayHour('week', c.weekDay, c.weekHour, t('weekWhen'))}<p class="muted">${t('weekWhenP')}</p>
     <label>${t('boostMinL')}<select name="boostMin">${[15, 30, 45, 60, 90, 120].map(v => `<option value="${v}" ${c.boostMin === v ? 'selected' : ''}>${v} min</option>`).join('')}</select></label>
     <label class="sw"><input type="checkbox" name="hp" ${c.hp ? 'checked' : ''}><span><b>${t('careHp')}</b><small>${t('careHpP')}</small></span></label>

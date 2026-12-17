@@ -1370,7 +1370,7 @@ async function api(req, res, url) {
   // full family access: everything except inviting people and pairing/unpairing the thermostats (main user only)
   if (user.role === 'family_full' && (p === '/api/users' || (m === 'POST' && ['/api/setup/pair', '/api/setup/unpair', '/api/register', '/api/hkbridge'].includes(p)))) return send(res, 403, { error: 'family' });
   // with HEAT_VIA the other controller runs airing, boost, away and the care rules: refuse instead of pretending
-  if (HEAT_VIA && m === 'POST' && ['/api/care'].concat(CASA_URL ? [] : ['/api/away', '/api/limits']).concat(houseOn() ? [] : ['/api/plan', '/api/copy-plan', '/api/energy/apply']).includes(p)) return send(res, 409, { error: 'via' });   // with the house engine the plan is edited there
+  if (HEAT_VIA && m === 'POST' && [].concat(CASA_URL ? [] : ['/api/away', '/api/limits']).concat(houseOn() ? [] : ['/api/plan', '/api/copy-plan', '/api/energy/apply']).includes(p)) return send(res, 409, { error: 'via' });   // with the house engine the plan is edited there
   if (p === '/api/lang' && m === 'POST') {   // the person's own language, kept on the account so every phone shows the same
     const b = await readBody(req); if (!['de', 'en', 'ro'].includes(b.lang)) return send(res, 400, { error: 'lang' });
     db.prepare('UPDATE users SET lang=? WHERE id=?').run(b.lang, user.id); return send(res, 200, { ok: true });
@@ -2135,9 +2135,13 @@ ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}${plus.reportHtml(X, e,
   }
   if (p === '/api/shade' && m === 'GET') return send(res, 200, shadeCfg());
   if (p === '/api/shade' && m === 'POST') { if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' }); const b = await readBody(req); setS('shade', { on: !!b.on, ids: (Array.isArray(b.ids) ? b.ids : []).map(String).filter(x => /^[\w:.-]{1,120}$/.test(x)).slice(0, 30), above: Math.max(20, Math.min(35, Number(b.above) || 26)) }); return send(res, 200, { ok: true }); }
-  if (p === '/api/care' && m === 'GET') return send(res, 200, { ...careCfg(), dynNow: dynNow(), summer: summerNow(), limits: getS('roomLimits', {}) || {} });
+  if (p === '/api/care' && m === 'GET') return send(res, 200, { ...careCfg(), via: !!HEAT_VIA, dynNow: dynNow(), summer: summerNow(), limits: getS('roomLimits', {}) || {} });
   if (p === '/api/care' && m === 'POST') {
     const b = await readBody(req); const c = careCfg();
+    if (HEAT_VIA) {   // the house engine keeps frost, summer, night quiet ...; Home itself only does the valve guard here
+      if (b.valveGuard == null || ![0, 1, 1.5, 2].includes(Number(b.valveGuard))) return send(res, 409, { error: 'via' });
+      c.valveGuard = Number(b.valveGuard); setS('care', c); return send(res, 200, c);
+    }
     if (b.frost != null) c.frost = Math.max(5, Math.min(12, Number(b.frost) || 7));
     if (b.summerOn != null) c.summerOn = !!b.summerOn; if (b.summerFc != null) c.summerFc = !!b.summerFc; if (b.summerAbove != null) c.summerAbove = Math.max(12, Math.min(24, Number(b.summerAbove) || 17));
     if (b.exercise != null) c.exercise = !!b.exercise; if (b.hp != null) c.hp = !!b.hp;
