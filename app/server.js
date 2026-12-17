@@ -207,6 +207,7 @@ const forgotHits = new Map();
 try { db.exec('ALTER TABLE push_subs ADD COLUMN lang TEXT'); } catch {}
 try { db.exec('ALTER TABLE users ADD COLUMN lang TEXT'); } catch {}
 // sign-in security (0.101.0): passkeys (Face ID, fingerprint, Windows Hello) and one-time codes from an authenticator app
+db.exec('CREATE TABLE IF NOT EXISTS bal_steps (id INTEGER PRIMARY KEY, aid TEXT, at INTEGER, note TEXT)');   // radiator balancing: what was changed when (0.102.0)
 db.exec('CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, user_id INTEGER, jwk TEXT, rp TEXT, counter INTEGER, name TEXT, created INTEGER, last INTEGER)');
 try { db.exec('ALTER TABLE users ADD COLUMN totp TEXT'); } catch {}
 try { db.exec('ALTER TABLE users ADD COLUMN totp_used INTEGER'); } catch {}
@@ -672,6 +673,24 @@ function warmRate(aid, outT) {
   let c = rateCache.get(aid); if (!c || Date.now() - c.at >= 10 * 60000) { c = { at: Date.now(), v: warmRateCalc(aid) }; rateCache.set(aid, c); }
   const v = c.v; if (outT == null || !v.fit) return v.med;
   const r = v.fit.a + v.fit.b * outT; return Math.round(Math.max(v.med * 0.4, Math.min(v.med * 2, r)) * 100) / 100;
+}
+// warm-up rates (degrees per hour while heating) from samples: pairs 15-45 minutes apart inside one heating run
+function warmRates(rows) {
+  const rates = [];
+  for (let i = 0; i < rows.length; i++) {
+    if (!rows[i].heating || rows[i].temp == null) continue;
+    for (let j = i + 1; j < rows.length; j++) {
+      const dt = (rows[j].at - rows[i].at) / 3600000; if (dt > 0.75 || !rows[j].heating) break;
+      if (dt >= 0.25 && rows[j].temp != null) { const r = (rows[j].temp - rows[i].temp) / dt; if (r > 0.1 && r < 8) rates.push(r); break; }
+    }
+  }
+  return rates;
+}
+// radiator balancing (0.102.0): the median warm-up rate of a room between two times, with how many measurements it has
+function warmRateWin(aid, from, to) {
+  const r = warmRates(db.prepare('SELECT at, temp, heating FROM samples WHERE aid=? AND at >= ? AND at < ? ORDER BY at').all(aid, from, to)).sort((a, b) => a - b);
+  const o = db.prepare("SELECT AVG(temp) t FROM samples WHERE aid='out' AND at >= ? AND at < ?").get(from, to).t;   // the weather: colder outside = slower
+  return { rate: r.length >= 5 ? Math.round(r[r.length >> 1] * 100) / 100 : null, n: r.length, out: o == null ? null : Math.round(o) };
 }
 function warmRateCalc(aid) {
   const rows = db.prepare('SELECT at, temp, heating FROM samples WHERE aid=? AND at > ? ORDER BY at').all(aid, Date.now() - 30 * 86400000);
@@ -1944,6 +1963,14 @@ async function api(req, res, url) {
       return { aid: zr.aid, name: members(zr.aid).length > 1 ? roomName(zr.aid) + ' · ' + zr.name : roomName(zr.aid), rate: lr ?? warmRate(zr.aid), learned: lr != null, k: energy.lossK(samples, out) };
     });
     const b = energy.balance(rows);
+    // what was changed at the valves, with the warm-up rate 3 weeks before and since then (each change until the next one)
+    const steps = db.prepare('SELECT * FROM bal_steps ORDER BY at').all();
+    for (const r of b.rooms) r.steps = steps.filter(x => x.aid === r.aid).map((x, i, a) => ({ id: x.id, at: x.at, note: x.note,
+      before: warmRateWin(r.aid, x.at - 21 * 86400000, x.at), after: warmRateWin(r.aid, x.at, a[i + 1] ? a[i + 1].at : Date.now()) }));
+    // the next room to change: first the most over-supplied (it takes water from the others), then the most under-supplied
+    const hi = b.rooms.filter(r => r.verdict === 'high').sort((x, y) => y.rel - x.rel), lo = b.rooms.filter(r => r.verdict === 'low').sort((x, y) => x.rel - y.rel);
+    const recent = steps.length && Date.now() - steps[steps.length - 1].at < 3 * 86400000;
+    b.next = recent ? { wait: steps[steps.length - 1].at + 3 * 86400000 } : (hi[0] || lo[0]) ? { aid: (hi[0] || lo[0]).aid, verdict: (hi[0] || lo[0]).verdict } : null;
     if (url.searchParams.get('format') === 'html') {
       const lg = String(url.searchParams.get('lang') || getS('lang', 'de')); const X = (k, v) => R(TK(k, v), lg);
       const e = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -1955,6 +1982,14 @@ async function api(req, res, url) {
 ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}${plus.reportHtml(X, e, b)}<p><small>${e(X('balNote'))}</small></p><button onclick="print()">${e(X('balPrint'))}</button></html>`);
     }
     return send(res, 200, b);
+  }
+  if (p === '/api/balance/step' && m === 'POST') {
+    if (/^family/.test(user.role || '')) return send(res, 403, { error: 'role' });
+    const b = await readBody(req);
+    if (b.del != null) { db.prepare('DELETE FROM bal_steps WHERE id=?').run(Number(b.del)); return send(res, 200, { ok: true }); }
+    const aid = String(b.aid || ''); if (!db.prepare('SELECT 1 FROM zones WHERE aid=?').get(aid)) return send(res, 404, { error: 'room' });
+    const note = String(b.note || '').trim().slice(0, 80); if (!note) return send(res, 400, { error: 'note' });
+    db.prepare('INSERT INTO bal_steps (aid, at, note) VALUES (?,?,?)').run(aid, Date.now(), note); return send(res, 200, { ok: true });
   }
   if (p === '/api/energy/apply' && m === 'POST') {
     const b = await readBody(req); const aid = String(b.aid);
@@ -2846,4 +2881,4 @@ if (require.main === module) {
   }
   loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => autos.tick().catch(e => console.error('autos', e.message)), 30000); setInterval(() => awayDev.tick().catch(e => console.error('awaydev', e.message)), 60000); setTimeout(() => hist.tick().catch(() => {}), 60000); setInterval(() => hist.tick().catch(e => console.error('hist', e.message)), 5 * 60000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
 }
-module.exports = { quietOf, nightLow, plus, erules, R, TK, keepNow, summerNow, shadeTick, shadeCfg, mouldRisk, arriveLog, usualArrival, comingSoon, dayType, calHome, awayLimit, manualLog, learnSuggest, learnRows, learnApply, health, healthSlow, healthCache: () => healthCache, review, smartCount, rateCache, flowAdvice, sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };
+module.exports = { warmRateWin, quietOf, nightLow, plus, erules, R, TK, keepNow, summerNow, shadeTick, shadeCfg, mouldRisk, arriveLog, usualArrival, comingSoon, dayType, calHome, awayLimit, manualLog, learnSuggest, learnRows, learnApply, health, healthSlow, healthCache: () => healthCache, review, smartCount, rateCache, flowAdvice, sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };

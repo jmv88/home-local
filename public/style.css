@@ -668,6 +668,7 @@ button, .btn, .acc, .scene, [role=button], label.sw, label.dchip, summary { tran
 .dnsl li span { overflow-wrap: anywhere; min-width: 0; font-size: 14px; }
 .dnsl li .btn { flex: none; padding: 6px 12px; font-size: 13px; }
 .fsl { list-style: none; padding: 0; margin: 4px 0 10px; }
+.hlist li.bsteps { display: block; border-top: 0; padding-top: 0; } .bstep { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; } .bstep > span { min-width: 0; overflow-wrap: anywhere; } .bstep small { display: block; } .bstep .btn { flex: none; } .bsadd summary { cursor: pointer; font-size: 14px; color: var(--accent, #c2410c); padding: 4px 0; } .bsadd form { margin-top: 6px; } .bsadd input { min-width: 0; }
 .pkrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; } .pkrow > span { min-width: 0; overflow-wrap: anywhere; } .pkrow .btn { flex: none; }
 .totpqr { background: #fff; border-radius: 12px; padding: 10px; width: 220px; max-width: 100%; } .totpqr svg { display: block; width: 100%; height: auto; }
 .totpkey { overflow-wrap: anywhere; font-family: ui-monospace, monospace; }

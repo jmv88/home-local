@@ -758,11 +758,35 @@ async function balanceCard(el) {
   if (!el) return;
   let b; try { b = await api('/api/balance'); } catch { el.remove(); return; }
   const lab = { low: t('balLow'), high: t('balHigh'), ok: t('balOk') };
+  const loc = lang === 'en' ? 'en-GB' : lang === 'ro' ? 'ro-RO' : 'de-DE';
+  const d = ms => new Date(ms).toLocaleDateString(loc, { day: 'numeric', month: 'short' });
+  const rt = w => w.rate != null ? tmp(w.rate) + '°/h' + (w.out != null ? ' ' + t('bsOut', { t: w.out }) : '') : t('bsFew');
+  const step = x => { const pc = x.before.rate && x.after.rate ? Math.round((x.after.rate / x.before.rate - 1) * 100) : null;
+    return `<div class="bstep"><span><b>${d(x.at)}: ${esc(x.note)}</b><small>${t('bsBefore')} ${rt(x.before)} · ${t('bsAfter')} ${rt(x.after)}${pc != null ? ` · <b>${pc > 0 ? '+' : ''}${pc} %</b>` : ''}</small></span>${canEdit ? `<button type="button" class="btn small" data-bsdel="${x.id}">${t('bsDel')}</button>` : ''}</div>`; };
+  const canEdit = !/^family/.test((S && S.role) || '');
+  const nextName = b.next && b.next.aid ? (b.rooms.find(r => r.aid === b.next.aid) || {}).name : null;
   el.innerHTML = `<h2>${t('balT')}</h2><p class="muted">${t('balP')}</p>
-    ${!b.ready ? `<p class="hint">${t('balWait')}</p>` : `<ul class="hlist">${b.rooms.map(r => `<li class="${r.verdict && r.verdict !== 'ok' ? 'bad' : ''}"><span><b>${esc(r.name)}</b><small>${r.learned ? tmp(r.rate) + '°/h' : t('balLearn')}${r.rel != null ? ' · ' + Math.round(r.rel * 100) + '%' : ''}</small>${r.verdict === 'low' ? `<small>${t('balLowP')}</small>` : r.verdict === 'high' ? `<small>${t('balHighP')}</small>` : ''}</span><em>${r.verdict ? lab[r.verdict] : '--'}</em></li>`).join('')}</ul>
+    ${!b.ready ? `<p class="hint">${t('balWait')}</p>` : `${b.next ? `<p class="etip">${b.next.wait ? t('bsWait', { d: d(b.next.wait) }) : t(b.next.verdict === 'high' ? 'bsNextHigh' : 'bsNextLow', { r: esc(nextName || '') })}</p>` : `<p class="etip">${t('bsAllOk')}</p>`}
+      <ul class="hlist">${b.rooms.map(r => `<li class="${r.verdict && r.verdict !== 'ok' ? 'bad' : ''}"><span><b>${esc(r.name)}</b><small>${r.learned ? tmp(r.rate) + '°/h' : t('balLearn')}${r.rel != null ? ' · ' + Math.round(r.rel * 100) + '%' : ''}</small>${r.verdict === 'low' ? `<small>${t('balLowP')}</small>` : r.verdict === 'high' ? `<small>${t('balHighP')}</small>` : ''}</span><em>${r.verdict ? lab[r.verdict] : '--'}</em></li>
+        ${(r.steps || []).length || (canEdit && (r.verdict === 'low' || r.verdict === 'high')) ? `<li class="bsteps">${(r.steps || []).map(step).join('')}${canEdit && (r.verdict === 'low' || r.verdict === 'high' || (r.steps || []).length) ? `<details class="bsadd"><summary>${t('bsAdd')}</summary><form data-bsaid="${esc(r.aid)}" class="row2"><input name="n" maxlength="80" placeholder="${t('bsNote')}" required><button class="btn small">${t('bsSave')}</button></form></details>` : ''}</li>` : ''}`).join('')}</ul>
+      <p class="muted small13">${t('bsHow')}</p>
       ${b.hint ? `<p class="etip">${t('bal_' + b.hint)}</p>` : ''}
       <a class="btn" href="/api/balance?format=html&lang=${lang}" target="_blank" rel="noopener">${t('balReport')}</a>`}`;
+  el.querySelectorAll('[data-bsaid]').forEach(f => f.onsubmit = async e => { e.preventDefault(); try { await api('/api/balance/step', { aid: f.dataset.bsaid, note: f.n.value }); balanceCard(el); } catch {} });
+  el.querySelectorAll('[data-bsdel]').forEach(x => x.onclick = async () => { try { await api('/api/balance/step', { del: Number(x.dataset.bsdel) }); balanceCard(el); } catch {} });
 }
+Object.assign(L.de, { bsAdd: 'Änderung am Ventil eintragen', bsNote: 'z. B. Voreinstellung 4 auf 3', bsSave: 'Speichern', bsDel: 'Löschen', bsBefore: 'vorher', bsAfter: 'seitdem', bsFew: 'noch zu wenig Messungen',
+  bsOut: '(draußen {t}°)', bsNextHigh: 'Als Nächstes: {r}. Die Voreinstellung am Ventil eine Stufe niedriger stellen und hier eintragen.', bsNextLow: 'Als Nächstes: {r}. Heizkörper entlüften oder die Voreinstellung eine Stufe höher stellen und hier eintragen.',
+  bsWait: 'Gerade wurde etwas geändert: bis {d} warten, dann zeigt Home die Wirkung.', bsAllOk: 'Alle Räume liegen nah beieinander. Nichts zu tun.',
+  bsHow: 'So geht es: immer nur einen Raum ändern, zuerst die überversorgten, dann 3 bis 5 Heiztage warten. Home vergleicht das Aufheizen vorher und nachher; bei sehr unterschiedlichem Wetter ist der Vergleich ungenauer.' });
+Object.assign(L.en, { bsAdd: 'Note a change at the valve', bsNote: 'e.g. presetting 4 to 3', bsSave: 'Save', bsDel: 'Delete', bsBefore: 'before', bsAfter: 'since', bsFew: 'not enough measurements yet',
+  bsOut: '(outside {t}°)', bsNextHigh: 'Next: {r}. Turn the valve presetting one step lower and note it here.', bsNextLow: 'Next: {r}. Bleed the radiator or turn the presetting one step higher and note it here.',
+  bsWait: 'Something was just changed: wait until {d}, then Home shows the effect.', bsAllOk: 'All rooms are close together. Nothing to do.',
+  bsHow: 'How it works: change one room at a time, the over-supplied ones first, then wait 3 to 5 heating days. Home compares the warm-up before and after; with very different weather the comparison is less exact.' });
+Object.assign(L.ro, { bsAdd: 'Noteaza o schimbare la ventil', bsNote: 'de ex. presetare 4 la 3', bsSave: 'Salveaza', bsDel: 'Sterge', bsBefore: 'inainte', bsAfter: 'de atunci', bsFew: 'inca prea putine masuratori',
+  bsOut: '(afara {t}°)', bsNextHigh: 'Urmeaza: {r}. Pune presetarea ventilului cu o treapta mai jos si noteaz-o aici.', bsNextLow: 'Urmeaza: {r}. Aeriseste caloriferul sau pune presetarea cu o treapta mai sus si noteaz-o aici.',
+  bsWait: 'Tocmai s-a schimbat ceva: asteapta pana pe {d}, apoi Home arata efectul.', bsAllOk: 'Toate camerele sunt apropiate. Nimic de facut.',
+  bsHow: 'Cum se face: schimbi o singura camera odata, intai cele supraalimentate, apoi astepti 3-5 zile de incalzire. Home compara incalzirea inainte si dupa; la vreme foarte diferita comparatia e mai putin exacta.' });
 
 // ── schedule assistant: a plan for every room from a few questions about the day ──
 Object.assign(L.de, { wizBtn: 'Zeitplan-Assistent (5 Fragen)', wizT: 'Zeitplan aus 5 Fragen', wizP: 'Die App baut daraus für jeden Raum einen passenden Plan: Schlafzimmer kühler, Bad morgens wärmer, tagsüber abgesenkt, wenn niemand da ist.', wizWake: 'Aufstehen an Arbeitstagen', wizLeave: 'Aus dem Haus', wizBack: 'Wieder zu Hause', wizBed: 'Schlafen gehen', wizWe: 'Aufstehen am Wochenende', wizHO: 'Jemand ist tagsüber zu Hause (Homeoffice, Kinder, Rente)', wizComf: 'Wohlfühltemperatur (°C)', wizAll: 'Für alle Räume', wizOne: 'Nur für diesen Raum', wizDone: 'Zeitplan gespeichert und eingeschaltet.' });

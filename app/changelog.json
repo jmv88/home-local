@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.102.0",
+  "date": "2026-12-17",
+  "de": [
+   "Abgleich-Check als Begleiter: Home sagt, welcher Heizkörper als Nächstes dran ist, du trägst die Änderung am Ventil ein (z. B. Voreinstellung 4 auf 3), und Home zeigt das Aufheizen vorher und nachher"
+  ],
+  "en": [
+   "Balance check as a guide: Home says which radiator is next, you note the change at the valve (e.g. presetting 4 to 3), and Home shows the warm-up before and after"
+  ],
+  "ro": [
+   "Verificarea echilibrarii ca ghid: Home spune ce calorifer urmeaza, notezi schimbarea la ventil (de ex. presetare 4 la 3), iar Home arata incalzirea inainte si dupa"
+  ]
+ },
+ {
   "v": "0.101.0",
   "date": "2026-12-17",
   "de": [

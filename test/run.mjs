@@ -712,6 +712,21 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
     assert.equal(b.ready, true); assert.equal(b.rooms[2].verdict, 'low'); assert.equal(b.rooms[3].verdict, 'high'); assert.equal(b.rooms[0].verdict, 'ok'); assert.equal(b.rooms[4].verdict, null);
     assert.equal(en.balance([{ name: 'A', rate: 1, learned: true, k: null }]).ready, false); ok('balance check: under-/oversupplied radiators');
     const H = await fetch(base + '/api/balance?format=html&lang=de', { headers: { cookie } }); assert.equal(H.status, 200); assert.match(await H.text(), /Abgleich-Check/); ok('installer report page');
+    { // radiator balancing assistant (0.102.0): note a valve change, before/after warm-up, wait 3 days, next room
+      const t0 = Date.now() - 10 * 86400000, ins = app.db.prepare('INSERT INTO samples (aid, at, temp, heating) VALUES (?,?,?,?)');
+      for (let d = 0; d < 10; d++) for (let q = 0; q < 4; q++) ins.run('mock:3', t0 + d * 86400000 + q * 1200000, 18 + q * (d < 5 ? 0.3 : 0.6), 1);
+      const at = t0 + 5 * 86400000 - 60000;
+      assert.equal((await post('/api/balance/step', { aid: 'mock:3', note: '' })).status, 400);
+      assert.equal((await post('/api/balance/step', { aid: 'mock:3', note: 'Voreinstellung 4 auf 5' })).status, 200);
+      app.db.prepare('UPDATE bal_steps SET at=? WHERE aid=?').run(at, 'mock:3');
+      let bb = await (await fetch(base + '/api/balance', { headers: { cookie } })).json(); const st = bb.rooms.find(r => r.aid === 'mock:3').steps[0];
+      assert.equal(st.note, 'Voreinstellung 4 auf 5'); assert.ok(st.before.rate > 0.8 && st.before.rate < 1, JSON.stringify(st)); assert.ok(st.after.rate > 1.7 && st.after.rate < 1.9, JSON.stringify(st));
+      assert.ok(!bb.next || !bb.next.wait, 'old change: no waiting');
+      app.db.prepare('UPDATE bal_steps SET at=? WHERE aid=?').run(Date.now() - 3600000, 'mock:3');
+      bb = await (await fetch(base + '/api/balance', { headers: { cookie } })).json(); assert.ok(bb.next && bb.next.wait > Date.now(), 'just changed: wait');
+      assert.equal((await post('/api/balance/step', { del: st.id })).status, 200); app.db.prepare("DELETE FROM samples WHERE aid='mock:3' AND at >= ? AND at < ?").run(t0, t0 + 10 * 86400000);
+      ok('radiator balancing: valve change noted, warm-up before and after, wait 3 days after a change');
+    }
     app.db.prepare("UPDATE zones SET sched_on=1 WHERE aid='mock:3'").run(); app.db.prepare("DELETE FROM blocks WHERE aid='mock:3'").run(); app.db.prepare("INSERT INTO blocks VALUES ('mock:3','work',0,16),('mock:3','work',360,21),('mock:3','weekend',0,16),('mock:3','weekend',360,21)").run();
     const h = new Date(); h.setHours(2, 0, 0, 0); assert.equal(app.wanted('mock:3', h).temp, 16);
     await post('/api/care', { hp: true }); assert.equal(app.wanted('mock:3', h).temp, 19); assert.equal(app.wanted('mock:3', h).why, 'hp'); await post('/api/care', { hp: false });
