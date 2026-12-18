@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.106.0",
+  "date": "2026-12-18",
+  "de": [
+   "Temperatur außerhalb von Home geändert (tado-App, Thermostat, Apple Home, Alexa): der Raum zeigt es deutlich mit Uhrzeit, vorher/nachher und wie lange es gilt, mit Zurück zum Zeitplan; Eintrag im Verlauf",
+   "Neues Benachrichtigungs-Thema: Temperatur außerhalb von Home geändert"
+  ],
+  "en": [
+   "Temperature changed outside Home (tado app, thermostat, Apple Home, Alexa): the room shows it clearly with the time, before/after and how long it holds, with Back to schedule; entry in the log",
+   "New notification topic: temperature changed outside Home"
+  ],
+  "ro": [
+   "Temperatura schimbata din afara Home (aplicatia tado, termostat, Apple Home, Alexa): camera arata clar ora, cat era inainte, cat e acum si pana cand ramane, cu Inapoi la program; rand in jurnal",
+   "Tema noua de notificari: temperatura schimbata din afara Home"
+  ]
+ },
+ {
   "v": "0.105.1",
   "date": "2026-12-17",
   "de": [

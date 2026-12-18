@@ -59,7 +59,7 @@ assert.equal(app.live.zones.find(z => z.aid === id).target, 19.5); ok('scheduler
 app.st.sent[id].at = Date.now() - 120000;
 await (async () => { const r = app.live.zones.find(z => z.aid === id); r.target = 23; })();
 await app.scheduleTick();
-assert.ok(app.st.override[id] && app.st.override[id].temp === 23); ok('manual change detected and kept');
+assert.ok(app.st.override[id] && app.st.override[id].temp === 23 && app.st.override[id].src === 'outside' && app.st.override[id].prev === 19.5); ok('manual change detected and kept, marked as outside Home with the temperature before');
 delete app.st.override[id]; delete app.st.sent[id];
 await app.poll(); await app.scheduleTick(); await app.poll();
 assert.equal(app.live.zones.find(z => z.aid === id).target, 19.5); ok('back to plan after override ends');
@@ -1764,12 +1764,12 @@ else { // the house engine's pages (/casa/, Romanian source) follow the language
 app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
 { // house engine (CASA_URL + HEAT_VIA): its plan drives the rooms and is edited through Home; proposals keep the house rule
   const http = await import('node:http'); const { spawn } = await import('node:child_process'); const posted = [];
-  let plan = { Wohnzimmer: { work: [['00:00', 22], ['07:30', 21], ['14:45', 22]], weekend: [['00:00', 22]], custom: false } }; let presence = { mode: 'home', since: Date.now() }; const limits = {}; let wants = null, engine = { source: 'casa', homeOk: false }, rwhy = 'program';
+  let plan = { Wohnzimmer: { work: [['00:00', 22], ['07:30', 21], ['14:45', 22]], weekend: [['00:00', 22]], custom: false } }; let presence = { mode: 'home', since: Date.now() }; const limits = {}; let wants = null, engine = { source: 'casa', homeOk: false }, rwhy = 'program', rov = null;
   const eng = http.createServer((q, s) => { let b = ''; q.on('data', c => b += c); q.on('end', () => {
     s.writeHead(200, { 'Content-Type': 'application/json' });
     if (q.method === 'POST' && q.url === '/away') { posted.push({ url: q.url, body: JSON.parse(b) }); presence = { mode: JSON.parse(b).on ? 'away' : 'home', since: Date.now() }; return s.end('{"ok":true}'); }
     if (q.method === 'POST' && q.url === '/limits') { const x = JSON.parse(b); posted.push({ url: q.url, body: x }); if (x.min || x.max) limits[x.room] = { min: x.min, max: x.max }; else delete limits[x.room]; return s.end('{"ok":true}'); }
-    if (q.method === 'GET' && q.url === '/house') return s.end(JSON.stringify({ presence, limits, plan, engine, local: true, night: { temp: 21, rest: 22, bedroom: 'Schlafzimmer' }, minTemp: 21, rooms: plan ? Object.fromEntries(Object.keys(plan).map(k => [k, { want: 22, why: rwhy, next: { at: Date.now() + 3600000, target: 21 }, override: null }])) : {} }));
+    if (q.method === 'GET' && q.url === '/house') return s.end(JSON.stringify({ presence, limits, plan, engine, local: true, night: { temp: 21, rest: 22, bedroom: 'Schlafzimmer' }, minTemp: 21, rooms: plan ? Object.fromEntries(Object.keys(plan).map(k => [k, { want: 22, why: rwhy, next: { at: Date.now() + 3600000, target: 21 }, override: rov }])) : {} }));
     if (q.method === 'POST' && q.url === '/wants') { wants = JSON.parse(b).rooms; return s.end('{"ok":true}'); }
     if (q.method === 'POST' && q.url === '/source') { const x = JSON.parse(b); if (!wants) { s.writeHead(409); return s.end('{"error":"nohome"}'); } engine = { source: x.source, homeOk: true, homeAt: Date.now() }; posted.push({ url: q.url, body: x }); return s.end('{"ok":true}'); }
     if (q.method === 'GET' && q.url === '/events') return s.end(JSON.stringify({ events: [{ at: Date.now(), kind: 'auto', text: 'Comanda din Heizlokal: purifier {"on":true}' }] }));
@@ -1817,6 +1817,13 @@ app.server.close(); fs.rmSync(tmp, { recursive: true, force: true });
   const ej = await j('/api/engine', { source: 'home' }, c4); assert.equal(ej.status, 200); assert.equal((await ej.json()).source, 'home'); assert.equal(posted.filter(x => x.url === '/source').pop().body.who, 'Ana');
   rwhy = 'home:early'; await j('/api/engine', { source: 'home' }, c4); assert.equal((await g('/api/state')).zones.find(z => z.aid === z0.aid).plan.why, 'early');
   ok('engine switch: Home sends its temperatures, Program switches who leads, Home\'s reason shown');
+  // a change outside Home (tado app, thermostat): the room says what, before, when, until; journal line (owner 2026-12-18)
+  rov = { until: Date.now() + 3600000, target: 23.5 }; await j('/api/engine', { source: 'home' }, c4);
+  const zo = (await g('/api/state')).zones.find(z => z.aid === z0.aid).override;
+  assert.ok(zo && zo.src === 'outside' && zo.prev === 22 && zo.temp === 23.5 && zo.at > Date.now() - 60000, 'outside override ' + JSON.stringify(zo));
+  const lj = JSON.stringify(await g('/api/log')); assert.ok(/23[.,]5/.test(lj) && /tado/.test(lj), 'journal ' + lj.slice(0, 300));
+  rov = null; await j('/api/engine', { source: 'home' }, c4); assert.equal((await g('/api/state')).zones.find(z => z.aid === z0.aid).override, null);
+  ok('change outside Home: room shows it came from outside (before, new, when, until), journal line, cleared when it ends');
   ch4.kill(); eng.close(); fs.rmSync(d4, { recursive: true, force: true });
   ok('house engine: rooms follow its plan, Program edits it, night temperatures, proposals keep the house rule, its journal in Log');
 }
