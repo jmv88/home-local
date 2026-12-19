@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.106.1",
+  "date": "2026-12-19",
+  "de": [
+   "Von Hand geänderte Temperatur endet wieder beim nächsten Zeitblock, auch wenn der Plan dort dieselbe Temperatur hat (vorher konnte sie bei einem gleichbleibenden Plan bis zu zwei Tage gelten)"
+  ],
+  "en": [
+   "A temperature changed by hand ends at the next time block again, even when the schedule has the same temperature there (with an unchanging schedule it could last up to two days)"
+  ],
+  "ro": [
+   "O temperatură schimbată de mână se termină din nou la următorul interval, chiar dacă programul are acolo aceeași temperatură (la un program neschimbat putea rămâne până la două zile)"
+  ]
+ },
+ {
   "v": "0.106.0",
   "date": "2026-12-18",
   "de": [
