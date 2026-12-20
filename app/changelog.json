@@ -1,5 +1,24 @@
 [
  {
+  "v": "0.106.3",
+  "date": "2026-12-20",
+  "de": [
+   "Erweiterte Hauseinstellungen: die restlichen rumänischen Texte und Meldungen sind übersetzt",
+   "Erweiterte Hauseinstellungen: die alten Passwort-Felder sind weg, Passwort und Familienkonten änderst du in Home",
+   "Haussteuerung: eine fehlerhafte Anfrage kann sie nicht mehr anhalten"
+  ],
+  "en": [
+   "Advanced house settings: the remaining Romanian texts and messages are translated",
+   "Advanced house settings: the old password fields are gone, you change your password and family accounts in Home",
+   "House engine: one failed request can no longer stop it"
+  ],
+  "ro": [
+   "Setari avansate ale casei: textele si mesajele ramase in romana sunt traduse in germana si engleza",
+   "Setari avansate ale casei: campurile vechi de parola au disparut, parola si conturile familiei se schimba in Home",
+   "Motorul casei: o cerere gresita nu il mai poate opri"
+  ]
+ },
+ {
   "v": "0.106.2",
   "date": "2026-12-20",
   "de": [
