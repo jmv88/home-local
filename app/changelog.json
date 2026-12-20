@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.106.4",
+  "date": "2026-12-20",
+  "de": [
+   "Raumkacheln zeigen oben rechts die Batterie: grün = gut, rot = fast leer",
+   "Raumkacheln zeigen ein offenes Fenster; mit Fragezeichen, wenn der Raum nur schnell abkühlt (Fenster oder Tür)"
+  ],
+  "en": [
+   "Room tiles show the battery at the top right: green = good, red = nearly empty",
+   "Room tiles show an open window; with a question mark when the room only cools fast (window or door)"
+  ],
+  "ro": [
+   "Pe fiecare camera se vede bateria in dreapta sus: verde = buna, rosu = aproape goala",
+   "Pe fiecare camera se vede geamul deschis; cu semnul intrebarii cand camera doar se raceste repede (geam sau usa)"
+  ]
+ },
+ {
   "v": "0.106.3",
   "date": "2026-12-20",
   "de": [

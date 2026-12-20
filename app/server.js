@@ -455,6 +455,18 @@ function battFromHouse(zones, B = house && Date.now() - houseAt < 26 * 3600000 ?
   if (!B) return;
   for (const z of zones) if (z.battery == null && z.batteryLow == null) { const m = /\b[A-Z]{2}\d{6,}\b/.exec(z.name || ''); const b = m && B[m[0]]; if (b) z.batteryLow = b.low ? 1 : 0; }
 }
+// window on the room tile: 'open' = heating off for it, 'maybe' = the room cooled fast (window or door). The house engine watches
+// the windows in its house (by serial number, at most 5 min old); without one Home's own detection below.
+function openOf(z, w, mb, E = house && Date.now() - houseAt < 5 * 60000 ? house.open : null) {
+  if (w) return { state: w.restored ? 'maybe' : 'open', since: w.since };
+  const m = /\b[A-Z]{2}\d{6,}\b/.exec(z.name || ''), e = E && m && E[m[0]];
+  if (e && (e.state === 'open' || e.state === 'maybe')) return { state: e.state, since: e.since };
+  return mb ? { state: 'maybe', since: mb.at } : null;
+}
+function maybeTrack(z, now) {
+  const m = st.maybe[z.aid]; if (!m) return;
+  if (z.temp < m.low) { m.low = z.temp; m.lowAt = now; } else if (z.temp >= m.low + 0.3 - 1e-6 || now - m.lowAt >= 30 * 60000) delete st.maybe[z.aid];
+}
 async function poll() {
   const zones = [], sensors = []; let ok = false, paired = false, err = null, at = 0;
   for (const [name, d] of Object.entries(DRV)) {
@@ -556,7 +568,7 @@ function coolTick(z, ring, cfg, now) {
   let peak = win[0]; for (const r of win) if (r.temp >= peak.temp) peak = r;
   const d = Math.round((peak.temp - z.temp) * 10) / 10; if (d < cfg.cool) return;
   if (cfg.on && !st.vent[z.aid] && win.some(r => now - r.at <= 12 * 60000 && r.temp - z.temp >= DROP[cfg.sens])) return;   // an open window: that message comes instead
-  if (now - (st.cool[z.aid] || 0) < 3600000) return; st.cool[z.aid] = now;
+  if (now - (st.cool[z.aid] || 0) < 3600000) return; st.cool[z.aid] = now; st.maybe[z.aid] = { at: now, low: z.temp, lowAt: now };
   const m = Math.max(1, Math.round((now - peak.at) / 60000));
   smartCount('cool'); note(z.aid, TK('coolLog', { t: d, m })); notify('window', roomName(z.aid), TK('pushCool', { t: d, m }), 'cool' + z.aid);
 }
@@ -576,6 +588,7 @@ async function windowTick() {
   const cfg = winCfg(); const now = Date.now();
   for (const z of live.zones) {
     if (z.temp == null) continue;
+    maybeTrack(z, now);
     const ring = st.ring[z.aid] = (st.ring[z.aid] || []).filter(r => now - r.at < 40 * 60000);
     if (!ring.length || ring[ring.length - 1].temp !== z.temp || now - ring[ring.length - 1].at > 60000) ring.push({ at: now, temp: z.temp });
     let w = st.win[z.aid];
@@ -646,7 +659,7 @@ function sample() {
 }
 
 // ── local schedule: every minute, per room with the schedule switched on ──
-const st = { quiet: {}, sent: {}, override: {}, vent: {}, win: {}, ring: {}, boost: {}, fail: {}, off: {}, ext: {}, stuck: {}, cOpen: {}, cool: {} };   // win[aid] = open window detected; ring[aid] = recent temperatures   // vent[aid] = {until, prev:{target, mode}}   // sent[aid] = {temp, at}; override[aid] = {until, temp}
+const st = { quiet: {}, sent: {}, override: {}, vent: {}, win: {}, ring: {}, boost: {}, fail: {}, off: {}, ext: {}, stuck: {}, cOpen: {}, cool: {}, maybe: {} };   // win[aid] = open window detected; ring[aid] = recent temperatures   // vent[aid] = {until, prev:{target, mode}}   // sent[aid] = {temp, at}; override[aid] = {until, temp}
 function savePlan(aid, day, rows) {
   db.exec('BEGIN');
   for (const a of members(aid)) {
@@ -1113,6 +1126,8 @@ function roomView(room, zrs) {
   const adv = v.flatMap(x => x.advice || []); const rank = { high: 0, mid: 1, low: 2 };
   return { ...lead, name: room.name, roomId: room.id, temp: avg('temp'), humidity: avg('humidity'),
     heating: v.some(x => x.heating), off: v.every(x => x.off), batteryLow: v.some(x => x.batteryLow),
+    battery: v.some(x => x.battery != null) ? Math.min(...v.filter(x => x.battery != null).map(x => x.battery)) : null, batt: v.some(x => x.batt === 'low') ? 'low' : v.every(x => x.batt === 'ok') ? 'ok' : null,
+    open: v.map(x => x.open).sort((a, b) => (a ? a.state === 'open' ? 0 : 1 : 2) - (b ? b.state === 'open' ? 0 : 1 : 2))[0] || null,
     window: v.map(x => x.window).find(Boolean) || null, vent: v.map(x => x.vent).find(Boolean) || null, boost: v.map(x => x.boost).find(Boolean) || null, fail: v.some(x => x.fail),
     advice: adv.length ? [adv.sort((a, b) => (rank[a.level] ?? 3) - (rank[b.level] ?? 3))[0]] : [],
     members: v.map(x => ({ aid: x.aid, name: x.name, temp: x.temp, target: x.target, heating: x.heating, batteryLow: x.batteryLow, battery: x.battery, batt: x.batt })) };
@@ -1158,6 +1173,7 @@ function zoneView(zr) {
     override: ov && Date.now() < ov.until ? { until: ov.until, temp: ov.temp, src: ov.src || null, at: ov.at || null, prev: ov.prev ?? null } : null,
     rate: warmRate(zr.aid),
     window: st.win[zr.aid] ? { since: st.win[zr.aid].since, minutes: Math.round((Date.now() - st.win[zr.aid].since) / 60000), forgotten: (Date.now() - st.win[zr.aid].since) / 60000 >= winCfg().remind, heatingBack: st.win[zr.aid].restored } : null,
+    open: openOf(z, st.win[zr.aid], st.maybe[zr.aid]),
     vent: st.vent[zr.aid] ? { until: st.vent[zr.aid].until, pause: !!st.vent[zr.aid].pause, guard: !!st.vent[zr.aid].guard } : null,
     boost: st.boost[zr.aid] && !st.boost[zr.aid].silent ? { until: st.boost[zr.aid].until } : null,
     fail: st.fail[zr.aid] && st.fail[zr.aid].alerted ? true : false, valve: z.valve ?? null, sensor: z.sensor || null, trvTemp: z.trvTemp ?? null, stuck: !!(st.stuck[zr.aid] && st.stuck[zr.aid].alerted), lock: limitsOf(zr.aid).lock, limits: limitsOf(zr.aid), caps: (() => { const [d, dev] = drvOf(zr.aid); return d && d.caps ? d.caps(dev) : {}; })(),
@@ -2956,4 +2972,4 @@ if (require.main === module) {
   }
   loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => autos.tick().catch(e => console.error('autos', e.message)), 30000); setInterval(() => awayDev.tick().catch(e => console.error('awaydev', e.message)), 60000); setTimeout(() => hist.tick().catch(() => {}), 60000); setInterval(() => hist.tick().catch(e => console.error('hist', e.message)), 5 * 60000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
 }
-module.exports = { battOf, battFromHouse, members, guardCheck, warmRateWin, quietOf, nightLow, plus, erules, R, TK, keepNow, summerNow, shadeTick, shadeCfg, mouldRisk, arriveLog, usualArrival, comingSoon, dayType, calHome, awayLimit, manualLog, learnSuggest, learnRows, learnApply, health, healthSlow, healthCache: () => healthCache, review, smartCount, rateCache, flowAdvice, sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };
+module.exports = { battOf, battFromHouse, openOf, maybeTrack, members, guardCheck, warmRateWin, quietOf, nightLow, plus, erules, R, TK, keepNow, summerNow, shadeTick, shadeCfg, mouldRisk, arriveLog, usualArrival, comingSoon, dayType, calHome, awayLimit, manualLog, learnSuggest, learnRows, learnApply, health, healthSlow, healthCache: () => healthCache, review, smartCount, rateCache, flowAdvice, sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };

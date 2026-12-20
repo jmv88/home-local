@@ -53,6 +53,13 @@ assert.ok(app.live.ok && app.live.zones.length === 5); ok('mock house polled');
   app.battFromHouse(zs, { VA1234567890: { low: true }, VA2222222222: { low: false } });
   assert.deepEqual(zs.map(app.battOf), ['low', 'ok', null, 'ok']); assert.equal(app.battOf({ batteryLow: null, battery: null }), null);
   ok('battery: from the thermostat, else from the house engine by serial number; unknown stays unknown');
+  const E = { VA1234567890: { state: 'open', since: 5 }, VA2222222222: { state: 'maybe', since: 6 } };
+  assert.deepEqual(zs.map(z => app.openOf(z, null, null, E)), [{ state: 'open', since: 5 }, { state: 'maybe', since: 6 }, null, { state: 'open', since: 5 }]);
+  assert.deepEqual(app.openOf(zs[2], { since: 7, restored: false }, null, E), { state: 'open', since: 7 }); assert.deepEqual(app.openOf(zs[2], null, { at: 8 }, null), { state: 'maybe', since: 8 });
+  const T0 = 1e12; app.st.maybe.x = { at: T0, low: 22, lowAt: T0 }; app.maybeTrack({ aid: 'x', temp: 21.5 }, T0 + 20 * 60000); app.maybeTrack({ aid: 'x', temp: 21.7 }, T0 + 45 * 60000); assert.equal(app.st.maybe.x.low, 21.5);
+  app.maybeTrack({ aid: 'x', temp: 21.8 }, T0 + 46 * 60000); assert.ok(!app.st.maybe.x);
+  app.st.maybe.x = { at: T0, low: 22, lowAt: T0 }; app.maybeTrack({ aid: 'x', temp: 22 }, T0 + 30 * 60000); assert.ok(!app.st.maybe.x);
+  ok('window on the tile: open (engine or own), maybe after a fast drop, gone when it warms up or stops cooling');
 }
 const id = 'mock:2';
 const all = [{ min: 0, temp: 19.5 }];
