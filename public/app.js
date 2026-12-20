@@ -431,7 +431,8 @@ async function room(aid) {
     <label class="sw"><input type="checkbox" id="sch" ${z.sched ? 'checked' : ''}><span><b>${t('useSched')}</b><small>${t('useSchedP')}</small></span></label>
     ${z.sched ? `<button class="btn" id="toplan">${t('plan')}</button>` : ''}
     <p class="muted">${t('rate', { r: tmp(z.rate) })}</p>
-    ${z.members && z.members.length > 1 ? `<h3>${t('radiators')}</h3><ul class="mlist">${z.members.map(m => `<li><span>${esc(m.name)}${m.batteryLow ? ' · ' + t('battery') : ''}</span><b>${tmp(m.temp)}°</b><small>${m.heating ? t('heating') : ''}</small></li>`).join('')}</ul>` : ''}<button class="lnk" id="rmgr">${t('manage')}</button>
+    ${z.members && z.members.length > 1 ? '' : `<p class="${z.batteryLow ? 'alert' : 'muted'}" id="rbat">${battTxt(z)}</p>`}
+    ${z.members && z.members.length > 1 ? `<h3>${t('radiators')}</h3><ul class="mlist">${z.members.map(m => `<li><span>${esc(m.name)} · ${battTxt(m)}</span><b>${tmp(m.temp)}°</b><small>${m.heating ? t('heating') : ''}</small></li>`).join('')}</ul>` : ''}<button class="lnk" id="rmgr">${t('manage')}</button>
     ${S.role !== 'family' ? `<details class="devr" id="sensd"><summary>${t('sensT')}</summary><div class="drb"></div></details>` : ''}
     ${S.role !== 'family' ? `<details class="devr" id="limd"><summary>${t('limT')}</summary><div class="drb"></div></details>` : ''}
     ${S.role !== 'family' ? `<details class="devr" id="devr"><summary>${t('drT')}</summary><div class="drb"></div></details>` : ''}

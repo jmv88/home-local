@@ -48,6 +48,12 @@ const en = require('../app/energy.js');
 const app = require('../app/server.js');
 await app.poll();
 assert.ok(app.live.ok && app.live.zones.length === 5); ok('mock house polled');
+{ // tado over HomeKit does not tell its battery: filled in from the house engine by serial number, never guessed
+  const zs = [{ name: 'tado Smart Radiator Thermostat VA1234567890' }, { name: 'tado Smart Radiator Thermostat VA2222222222' }, { name: 'tado Smart Radiator Thermostat VA3333333333' }, { name: 'Eve VA1234567890', battery: 80 }];
+  app.battFromHouse(zs, { VA1234567890: { low: true }, VA2222222222: { low: false } });
+  assert.deepEqual(zs.map(app.battOf), ['low', 'ok', null, 'ok']); assert.equal(app.battOf({ batteryLow: null, battery: null }), null);
+  ok('battery: from the thermostat, else from the house engine by serial number; unknown stays unknown');
+}
 const id = 'mock:2';
 const all = [{ min: 0, temp: 19.5 }];
 const ins = app.db.prepare('INSERT INTO blocks VALUES (?,?,?,?)');

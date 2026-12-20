@@ -58,7 +58,7 @@ function zonesOf(node) {
     const heating = run != null ? (run & 1 ? 1 : 0) : dem != null ? (dem > 0 ? 1 : 0) : temp != null && sp != null && temp < sp - 0.2 ? 1 : 0;
     let battery = null; for (const k of Object.keys(a)) { const m = /^(\d+)\/47\/12$/.exec(k); if (m && a[k] != null) battery = Math.round(a[k] / 2); }
     return { aid: `${node.node_id}-${ep}`, name: eps.length > 1 ? `${label} ${i + 1}` : label, temp, target: mode === 0 ? null : sp, mode: mode === 0 ? 0 : 3, heating: mode === 0 ? 0 : heating,
-      humidity: null, battery, batteryLow: battery != null && battery < 15 ? 1 : 0, offline: node.available === false,
+      humidity: null, battery, batteryLow: battery == null ? null : battery < 15 ? 1 : 0, offline: node.available === false,
       min: c(g(ep, CL.thermostat, 21)) ?? 5, max: c(g(ep, CL.thermostat, 22)) ?? 30 };
   });
 }

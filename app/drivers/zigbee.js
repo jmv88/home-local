@@ -75,7 +75,7 @@ function zoneOf(dev, s, c) {
     temp: pick('local_temperature', 'temperature'), target: pick(c.setpoint), mode,
     heating: running == null ? null : running ? 1 : 0, humidity: pick('humidity'),
     valve: pick('position', 'valve_position', 'pi_heating_demand') != null ? Number(pick('position', 'valve_position', 'pi_heating_demand')) : null,
-    battery, batteryLow: s.battery_low === true || (battery != null && battery <= 15),
+    battery, batteryLow: s.battery_low == null && battery == null ? null : s.battery_low === true || (battery != null && battery <= 15),
     lastSeen: s.last_seen || null, online: !s.__stale,
   };
 }

@@ -1,5 +1,24 @@
 [
  {
+  "v": "0.106.2",
+  "date": "2026-12-20",
+  "de": [
+   "Batterie der Thermostate wird im Raum, unter Räume & Heizkörper und im Zustand der Geräte immer angezeigt: Prozent, gut, wechseln oder nicht übertragen",
+   "tado-Thermostate über HomeKit: der Batteriezustand kommt aus dem tado-Konto des Haus-Motors (einmal am Tag), damit kommt auch die Meldung bei schwacher Batterie",
+   "FRITZ!, Homematic IP, Bosch und Matter: ein Thermostat ohne Verbindung wird jetzt auch so angezeigt"
+  ],
+  "en": [
+   "Thermostat battery is always shown in the room, under Rooms & radiators and in Device health: percent, good, replace or not reported",
+   "tado thermostats over HomeKit: the battery state comes from the house engine's tado account (once a day), so the low battery message works too",
+   "FRITZ!, Homematic IP, Bosch and Matter: a thermostat without connection is now shown as such"
+  ],
+  "ro": [
+   "Bateria termostatelor se vede mereu in camera, la Camere si calorifere si la Starea dispozitivelor: procent, buna, schimba bateria sau nu e transmisa",
+   "Termostate tado prin HomeKit: starea bateriei vine din contul tado al motorului casei (o data pe zi), deci merge si mesajul de baterie slaba",
+   "FRITZ!, Homematic IP, Bosch si Matter: un termostat fara conexiune apare acum asa"
+  ]
+ },
+ {
   "v": "0.106.1",
   "date": "2026-12-19",
   "de": [

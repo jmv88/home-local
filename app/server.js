@@ -448,6 +448,13 @@ async function calTick() {
 }
 const main = () => DRV.homekit || DRV.mock || DRV.zigbee;        // the driver the setup wizard pairs with (more drivers: Zigbee, Matter)
 const live = { at: 0, ok: false, zones: [], sensors: [], error: null, paired: false };
+// battery: 'low', 'ok' or null = the thermostat does not tell. tado over HomeKit never does; there the house engine's
+// tado account fills it in by serial number (the name the bridge gives ends in it).
+function battOf(z) { return z.batteryLow === 1 || z.batteryLow === true ? 'low' : z.battery != null || z.batteryLow === 0 || z.batteryLow === false ? 'ok' : null; }
+function battFromHouse(zones, B = house && Date.now() - houseAt < 26 * 3600000 ? house.batt : null) {
+  if (!B) return;
+  for (const z of zones) if (z.battery == null && z.batteryLow == null) { const m = /\b[A-Z]{2}\d{6,}\b/.exec(z.name || ''); const b = m && B[m[0]]; if (b) z.batteryLow = b.low ? 1 : 0; }
+}
 async function poll() {
   const zones = [], sensors = []; let ok = false, paired = false, err = null, at = 0;
   for (const [name, d] of Object.entries(DRV)) {
@@ -455,13 +462,13 @@ async function poll() {
       const s = await d.status();
       if (s.paired) paired = true;
       if (s.error) err = s.error;
-      if (s.zones) { ok = true; at = Math.max(at, s.at || Date.now()); for (const z of s.zones) zones.push({ ...z, aid: name + ':' + z.aid, driver: name }); }
+      if (s.zones) { ok = true; at = Math.max(at, s.at || Date.now()); for (const z of s.zones) zones.push({ ...z, aid: name + ':' + z.aid, driver: name, ...(z.offline === true ? { online: false } : {}) }); }   // FRITZ, Homematic, Bosch, Matter say 'offline'
       if (d.sensors) for (const x of await d.sensors()) sensors.push({ ...x, id: name + ':' + x.id });
     } catch (e) { err = e.message; }
   }
   live.paired = paired; live.error = err; live.ok = ok;
   if (ok) {
-    applySensors(zones, sensors); live.zones = zones; live.at = at; live.sensors = sensors;
+    battFromHouse(zones); applySensors(zones, sensors); live.zones = zones; live.at = at; live.sensors = sensors;
     const ins = db.prepare('INSERT OR IGNORE INTO zones (aid, name, sort) VALUES (?,?,?)');
     zones.forEach((z, i) => ins.run(z.aid, z.name, i));
     ensureRooms();
@@ -1101,14 +1108,14 @@ const SEC = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'R
 
 function roomView(room, zrs) {
   const v = zrs.map(zoneView); const lead = v[0];
-  if (v.length === 1) return { ...lead, name: room.name, roomId: room.id, members: [{ aid: lead.aid, name: lead.name, temp: lead.temp, target: lead.target, heating: lead.heating, batteryLow: lead.batteryLow, battery: lead.battery }] };
+  if (v.length === 1) return { ...lead, name: room.name, roomId: room.id, members: [{ aid: lead.aid, name: lead.name, temp: lead.temp, target: lead.target, heating: lead.heating, batteryLow: lead.batteryLow, battery: lead.battery, batt: lead.batt }] };
   const avg = k => { const a = v.map(x => x[k]).filter(x => x != null); return a.length ? Math.round(a.reduce((s, x) => s + x, 0) / a.length * 10) / 10 : null; };
   const adv = v.flatMap(x => x.advice || []); const rank = { high: 0, mid: 1, low: 2 };
   return { ...lead, name: room.name, roomId: room.id, temp: avg('temp'), humidity: avg('humidity'),
     heating: v.some(x => x.heating), off: v.every(x => x.off), batteryLow: v.some(x => x.batteryLow),
     window: v.map(x => x.window).find(Boolean) || null, vent: v.map(x => x.vent).find(Boolean) || null, boost: v.map(x => x.boost).find(Boolean) || null, fail: v.some(x => x.fail),
     advice: adv.length ? [adv.sort((a, b) => (rank[a.level] ?? 3) - (rank[b.level] ?? 3))[0]] : [],
-    members: v.map(x => ({ aid: x.aid, name: x.name, temp: x.temp, target: x.target, heating: x.heating, batteryLow: x.batteryLow, battery: x.battery })) };
+    members: v.map(x => ({ aid: x.aid, name: x.name, temp: x.temp, target: x.target, heating: x.heating, batteryLow: x.batteryLow, battery: x.battery, batt: x.batt })) };
 }
 async function manualSet(aid, t, who) {
   for (const a of members(aid)) {                 // every radiator in the room
@@ -1146,7 +1153,7 @@ function zoneView(zr) {
   const ov = st.override[zr.aid];
   return {
     aid: zr.aid, name: zr.name, sched: !!zr.sched_on, temp: z.temp ?? null, target: z.target ?? null, humidity: z.humidity ?? null,
-    heating: z.heating === 1, off: z.mode === 0, batteryLow: z.batteryLow === 1 || z.batteryLow === true, battery: z.battery ?? null,
+    heating: z.heating === 1, off: z.mode === 0, batteryLow: z.batteryLow === 1 || z.batteryLow === true, battery: z.battery ?? null, batt: battOf(z),
     plan: w ? { temp: w.temp, why: w.why, next: w.next } : null,
     override: ov && Date.now() < ov.until ? { until: ov.until, temp: ov.temp, src: ov.src || null, at: ov.at || null, prev: ov.prev ?? null } : null,
     rate: warmRate(zr.aid),
@@ -1615,7 +1622,7 @@ async function api(req, res, url) {
   }
   if (p === '/api/state') {
     const zones = roomsView().map(z => ({ ...z, mould: plus.mouldLevel(z) }));
-    const devices = db.prepare('SELECT z.aid, z.name, z.room_id, r.name room FROM zones z LEFT JOIN rooms r ON r.id = z.room_id ORDER BY r.sort, z.sort, z.aid').all().map(d => { const l = live.zones.find(x => x.aid === d.aid) || {}; return { ...d, driver: d.aid.split(':')[0], model: l.model || null, temp: l.temp ?? null, battery: l.battery ?? null, batteryLow: l.batteryLow === 1 || l.batteryLow === true, online: !!l.aid }; });
+    const devices = db.prepare('SELECT z.aid, z.name, z.room_id, r.name room FROM zones z LEFT JOIN rooms r ON r.id = z.room_id ORDER BY r.sort, z.sort, z.aid').all().map(d => { const l = live.zones.find(x => x.aid === d.aid) || {}; return { ...d, driver: d.aid.split(':')[0], model: l.model || null, temp: l.temp ?? null, battery: l.battery ?? null, batteryLow: l.batteryLow === 1 || l.batteryLow === true, batt: battOf(l), online: !!l.aid && l.online !== false }; });
     const rooms = db.prepare('SELECT id, name, sort FROM rooms ORDER BY sort, id').all();
     return send(res, 200, { pause: pauseState(), pauseCfg: { floor: getS('pauseFloor', 16) || 16, hours: getS('pauseHours', 3) || 3 }, layout: (getS('homeLayout', {}) || {})[user.id] || null, dayProfile: { today: dayType(new Date()), home: getS('dayHome', []).includes(sched.ymd(new Date())), feiertag: feiertage.isHoliday(new Date(), getS('feiertage', '')) }, boostMin: careCfg().boostMin, hum: { min: careCfg().humMin, max: careCfg().humMax, mould: careCfg().humMould }, links: (() => { const l = getS('latest', null) || {}; return { donate: process.env.DONATE_URL || l.donate || null, support: process.env.SUPPORT_URL || !l.support || /jurma\.site\/\?support=home/.test(l.support) ? SUPPORT_URL : l.support }; })(), gifts: false, role: user.role || 'admin', devices, rooms, license: lic(), presence: presState(), ok: live.ok, at: live.at, paired: live.paired, error: live.error, zones, outdoor: outdoor(), location: getS('location', null) ? getS('location').name : null, away: HEAT_VIA && CASA_URL ? (houseOn() && house.presence && house.presence.mode === 'away' ? { temp: house.minTemp || null, until: null, at: house.presence.since, via: true } : null) : getS('away', null), awayVia: !!(HEAT_VIA && CASA_URL), dayType: dayType(new Date()), readonly: READONLY && !HEAT_VIA, via: !!HEAT_VIA, demo: !!hkMock });
   }
@@ -2117,7 +2124,7 @@ ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}${plus.reportHtml(X, e,
   }
   if (p === '/api/health' && m === 'GET') {
     const devs = live.zones.map(z => { const zr = db.prepare('SELECT room_id FROM zones WHERE aid=?').get(z.aid); const r = zr && db.prepare('SELECT name FROM rooms WHERE id=?').get(zr.room_id);
-      return { kind: 'trv', id: z.aid, name: z.name, room: r ? r.name : '', model: z.model || '', driver: z.driver, battery: z.battery ?? null, batteryLow: z.batteryLow === 1 || z.batteryLow === true, online: z.online !== false, lastSeen: z.lastSeen || null, valve: z.valve ?? null, temp: z.temp, trvTemp: z.trvTemp ?? null, offset: st.off[z.aid] || 0, fail: !!(st.fail[z.aid] && st.fail[z.aid].alerted), stuck: !!(st.stuck[z.aid] && st.stuck[z.aid].alerted) }; });
+      return { kind: 'trv', id: z.aid, name: z.name, room: r ? r.name : '', model: z.model || '', driver: z.driver, battery: z.battery ?? null, batteryLow: z.batteryLow === 1 || z.batteryLow === true, batt: battOf(z), online: z.online !== false, lastSeen: z.lastSeen || null, valve: z.valve ?? null, temp: z.temp, trvTemp: z.trvTemp ?? null, offset: st.off[z.aid] || 0, fail: !!(st.fail[z.aid] && st.fail[z.aid].alerted), stuck: !!(st.stuck[z.aid] && st.stuck[z.aid].alerted) }; });
     const sens = (live.sensors || []).map(x => ({ kind: 'sensor', id: x.id, name: x.name, model: x.model || '', battery: x.battery ?? null, batteryLow: x.battery != null && x.battery <= 15, online: Date.now() - (x.at || 0) < SENS_FRESH, temp: x.temp ?? null, contact: x.contact ?? null }));
     health(); for (const d of devs) d.checks = healthCache.v.filter(x => x.aid === d.id).map(x => x.kind);
     return send(res, 200, { ok: live.ok, at: live.at, devices: [...devs, ...sens] });
@@ -2949,4 +2956,4 @@ if (require.main === module) {
   }
   loop(); setInterval(loop, 60000); houseTick(); setInterval(houseTick, 60000); setTimeout(() => thingsTick().catch(() => {}), 5000); setInterval(() => alarmTick().catch(e => console.error('alarm', e.message)), 60000); setInterval(() => autos.tick().catch(e => console.error('autos', e.message)), 30000); setInterval(() => awayDev.tick().catch(e => console.error('awaydev', e.message)), 60000); setTimeout(() => hist.tick().catch(() => {}), 60000); setInterval(() => hist.tick().catch(e => console.error('hist', e.message)), 5 * 60000); setInterval(() => thingsTick().catch(e => console.error('things', e.message)), 120000); setInterval(() => poll().then(windowTick).catch(e => console.error('window', e)), 20000);
 }
-module.exports = { members, guardCheck, warmRateWin, quietOf, nightLow, plus, erules, R, TK, keepNow, summerNow, shadeTick, shadeCfg, mouldRisk, arriveLog, usualArrival, comingSoon, dayType, calHome, awayLimit, manualLog, learnSuggest, learnRows, learnApply, health, healthSlow, healthCache: () => healthCache, review, smartCount, rateCache, flowAdvice, sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };
+module.exports = { battOf, battFromHouse, members, guardCheck, warmRateWin, quietOf, nightLow, plus, erules, R, TK, keepNow, summerNow, shadeTick, shadeCfg, mouldRisk, arriveLog, usualArrival, comingSoon, dayType, calHome, awayLimit, manualLog, learnSuggest, learnRows, learnApply, health, healthSlow, healthCache: () => healthCache, review, smartCount, rateCache, flowAdvice, sunGainCalc, sunExtra, sunCache, tankForecast, tankTick, cheapest, thingAtTick, moneyNow, meterNow, lossKOf, kCache, fails, autoBackup, listBackups, autoUpdate, updaterOn, alarmTick, thingsTick, DRV, calTick, stuckCheck, failCheck, getS, setS, notify, weekly, alertsTick, db, wanted, warmRate, scheduleTick, presTick, windowTick, poll, live, st, server };
