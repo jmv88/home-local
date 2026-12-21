@@ -176,27 +176,30 @@ function guess(text, mem = {}) {
 }
 const YES = /^(ja|jo|jawohl|genau|richtig|stimmt|klar|da|sigur|exact|corect|asa|yes)\b/, NO = /^(nein|ne|nee|falsch|nu|gresit|no)\b/;
 // the conversation: state = { pending, words (learned), misses }. Returns { reply, action|null } and updates state.
-// askIn: 'other' (a German word is asked about in Romanian and the other way round, owner 2026-12-21) or 'same'.
+// askIn: 'other' (a German word is asked about in Romanian and the other way round, owner 2026-12-21), 'same', or 'de'
+// (Alexa: it has no Romanian, so everything is asked and answered in German).
 function talk(state, text, now = new Date(), askIn = 'other') {
   state.words = state.words || {}; state.misses = state.misses || [];
   const t = norm(text);
   if (state.pending && (YES.test(t) || NO.test(t))) {
     const p = state.pending; state.pending = null;
-    if (NO.test(t)) { state.misses.push({ text: p.text, at: now.getTime() }); return { reply: p.lang === 'ro' ? 'Bine, nu fac nimic. Spune altfel, te rog.' : 'Gut, ich mache nichts. Sag es bitte anders.', action: null }; }
+    if (NO.test(t)) { state.misses.push({ text: p.text, at: now.getTime() }); return { reply: p.lang === 'ro' && askIn !== 'de' ? 'Bine, nu fac nimic. Spune altfel, te rog.' : 'Gut, ich mache nichts. Sag es bitte anders.', action: null }; }
     state.words[p.word] = p.means;   // learned: next time it is understood at once
     return talk(state, p.text, now, askIn);
   }
   if (state.pending?.room && !YES.test(t)) {   // answer to 'which room?'
     const a = parse(learned(state.pending.text + ' ' + text, state), now);
+    if (askIn === 'de') a.lang = 'de';
     if (a.action) { state.pending = null; return { reply: say(a) || '', action: a }; }
   }
   state.pending = null;
   const a = parse(learned(text, state), now);
+  if (askIn === 'de') a.lang = 'de';
   const g = guess(learned(text, state), state);
   // understood, but the room was not said: a misheard room word ('in bae') is asked about before the whole house goes off
   if (a.action && !(a.roomGuessed && g && ROOM_WORDS.has(g.means))) { delete a.roomGuessed; return { reply: say(a) || '', action: a }; }
   if (g) {
-    const asRo = askIn === 'other' ? g.lang === 'de' : a.lang === 'ro';
+    const asRo = askIn === 'de' ? false : askIn === 'other' ? g.lang === 'de' : a.lang === 'ro';
     const shown = SHOW[g.known] || (g.lang === 'de' && !/^(lufte|luften|ausschalten|einschalten|warmer|kalter|uberall|hause)$/.test(g.known) ? g.known[0].toUpperCase() + g.known.slice(1) : g.known);
     state.pending = { text, word: g.word, means: g.means, lang: asRo ? 'ro' : 'de' };
     return { reply: asRo ? `Ai vrut sa spui „${shown}” (${g.other})?` : `Meinst du „${shown}“ (${g.other})?`, action: null };

@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.108.0",
+  "date": "2026-12-21",
+  "de": [
+   "Alexa: mit einem eigenen, kostenlosen Skill versteht der Echo dieselben Befehle (nur Deutsch). Einrichtung unter Optionen > Sprachbefehle"
+  ],
+  "en": [
+   "Alexa: with a free skill of your own the Echo understands the same commands (German only). Set up in Options > Voice commands"
+  ],
+  "ro": [
+   "Alexa: cu un skill propriu gratuit, Echo intelege aceleasi comenzi (doar germana). Se configureaza in Optiuni > Comenzi vocale"
+  ]
+ },
+ {
   "v": "0.107.1",
   "date": "2026-12-21",
   "de": [

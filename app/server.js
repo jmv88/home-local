@@ -1203,6 +1203,21 @@ async function api(req, res, url) {
     if (sv === 'coming') return send(res, 200, { ok: true, state: sv });
     h.state = sv; h.at = Date.now(); setS('geoHooks', hooks); geoApply(h.name, sv); return send(res, 200, { ok: true, state: sv });
   }
+  // Alexa skill (0.108.0): Amazon's signature is checked here, the first skill that calls is pinned, then it runs like the Command button as that person
+  if (p.startsWith('/hook/alexa/') && m === 'POST') {
+    if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' });
+    const raw = await readRaw(req), hooks = getS('alexaHooks', {}) || {}, k = p.slice(12), h = k.length >= 20 && hooks[k];
+    if (!h) return send(res, 404, { error: 'hook' });
+    const bad = await alexa.verify(req.headers, raw, ALEXA_TEST); if (bad) { console.error('alexa refused:', bad); return send(res, 400, { error: 'alexa', why: bad }); }
+    const b = JSON.parse(raw.toString('utf8')), app = String((b.session && b.session.application && b.session.application.applicationId) || (b.context && b.context.System && b.context.System.application && b.context.System.application.applicationId) || '');
+    if (h.app && h.app !== app) return send(res, 403, { error: 'skill' });
+    const u = db.prepare('SELECT id, name, role, lang FROM users WHERE id=?').get(h.uid); if (!u) return send(res, 404, { error: 'hook' });
+    let heard = null;
+    const out = await alexa.handle(b, async text => { heard = text; const o = await voiceText(u, text, 'alexa'); return o; });
+    h.app = h.app || app; h.at = Date.now(); if (heard) h.last = { text: heard, reply: out.response && out.response.outputSpeech ? out.response.outputSpeech.text : '' };
+    setS('alexaHooks', { ...(getS('alexaHooks', {}) || {}), [k]: h });
+    return send(res, 200, out);
+  }
   if (p === '/api/changelog') { let c = []; try { c = JSON.parse(fs.readFileSync(path.join(__dirname, 'changelog.json'), 'utf8')); } catch {} return send(res, 200, { version: VERSION, latest: getS('latest', null), entries: c }); }
   if (PUBLIC_DEMO) {
     if (m === 'POST') { const ip = ipOf(req); const f = (fails.get('d' + ip) || []).filter(x => Date.now() - x < 60000); if (f.length >= 60) return send(res, 429, { error: 'wait' }); f.push(Date.now()); fails.set('d' + ip, f); }
@@ -2223,17 +2238,30 @@ ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}${plus.reportHtml(X, e,
   if (p === '/api/voice' && m === 'POST') {
     const b = await readBody(req), text = String(b.text || '').replace(/\s+/g, ' ').trim().slice(0, 300);
     if (!text) return send(res, 400, { error: 'text' });
-    const c = voiceCfg(), L = /^ro/.test(user.lang || getS('lang', 'de') || 'de') ? 'ro' : 'de';
-    if (!c.on) return send(res, 200, { reply: voiceRun.tr(L, 'off2'), done: false, off: true });
-    const talk = { pending: (voiceTalk.get(user.id) || {}).pending || null, words: getS('voiceWords', {}) || {}, misses: [] };
-    const r = voice.talk(talk, text, new Date(), c.askIn);
-    voiceTalk.set(user.id, { pending: talk.pending });
-    setS('voiceWords', talk.words);
-    if (talk.misses.length) setS('voiceMisses', [...(getS('voiceMisses', []) || []), ...talk.misses.map(x => ({ ...x, who: user.name }))].slice(-100));
-    if (!r.action) return send(res, 200, { reply: r.reply, asking: !!talk.pending, done: false });
-    const out = await voiceRun.run(r.action, { call: (pp, bb) => voiceCall(user.id, pp, bb), state: () => voiceCall(user.id, '/api/state'), weekly: async () => weekly(),
-      later: (k, at, d) => voiceLater(user.id, k, at, d), cfg: { airMax: c.airMax, pauseHours: getS('pauseHours', 3) || 3 } });
-    return send(res, 200, { reply: out.reply, done: out.done, action: r.action.action });
+    return send(res, 200, await voiceText(user, text));
+  }
+  // Alexa skill of one's own (0.108.0): settings, the key in the link, the model to paste in Amazon's console
+  if (p === '/api/voice/alexa' && m === 'GET') {
+    if (/^family/.test(user.role || '')) return send(res, 403, { error: 'family' });
+    const hooks = getS('alexaHooks', {}) || {}, k = Object.keys(hooks).find(x => hooks[x].uid === user.id), h = k && hooks[k], c = getS('cloud', null);
+    return send(res, 200, { key: k || null, app: h ? h.app || null : null, at: h ? h.at || null : null, last: h ? h.last || null : null, invocation: getS('alexaName', 'meine heizung'), cloud: c && c.house ? { url: c.url, house: c.house } : null, on: voiceCfg().on });
+  }
+  if (p === '/api/voice/alexa' && m === 'POST') {
+    if (/^family/.test(user.role || '')) return send(res, 403, { error: 'family' });
+    const b = await readBody(req), hooks = getS('alexaHooks', {}) || {};
+    if (b.invocation != null) { const n = String(b.invocation).toLowerCase().replace(/[^a-zäöüß ]/g, '').replace(/\s+/g, ' ').trim().slice(0, 50); if (n.split(' ').length < 2) return send(res, 400, { error: 'name' }); setS('alexaName', n); }
+    if (b.make || b.unpin || b.drop) {
+      const k = Object.keys(hooks).find(x => hooks[x].uid === user.id);
+      if (b.unpin && k) hooks[k].app = null;
+      if ((b.make || b.drop) && k) delete hooks[k];
+      if (b.make) hooks[crypto.randomBytes(24).toString('base64url')] = { uid: user.id, name: user.name, app: null, at: 0 };
+      setS('alexaHooks', hooks);
+    }
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/voice/alexa-model' && m === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="alexa-modell.json"', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify(alexa.model(getS('alexaName', 'meine heizung')), null, 2));
   }
   // heating pause (0.99.0, owner 2026-12-17): one room or the whole house off for 1-8 hours (fireplace, oven, many
   // guests), with a lowest room temperature at which Home heats again by itself. Ends with the plan or the old value.
@@ -2485,7 +2513,9 @@ async function casa(req, res, url) {
   fs.createReadStream(f).pipe(res);
 }
 // ── voice commands: helpers (see /api/voice) ──
-const voice = require('./voice.js'), voiceRun = require('./voicerun.js');
+const voice = require('./voice.js'), voiceRun = require('./voicerun.js'), alexa = require('./alexa.js');
+// tests only: ALEXA_TEST=1 accepts a test certificate (never in a real install: the test runner sets it for its own server)
+const ALEXA_TEST = process.env.ALEXA_TEST === '1' && process.env.NODE_ENV === 'test' ? { skipChain: true, chain: async () => [new crypto.X509Certificate(require('fs').readFileSync(process.env.ALEXA_TEST_CERT))] } : {};
 const voiceTalk = new Map();   // user id -> the question waiting for an answer ('did you mean ...?', 'which room?')
 const voiceCfg = () => ({ on: false, askIn: 'other', airMax: 30, ...(getS('voice', {}) || {}) });
 async function voiceCall(uid, path, body) {
@@ -2505,6 +2535,24 @@ setInterval(async () => {
   setS('voiceLater', l.filter(x => x.at > now));
   for (const x of due) { try { if (x.kind === 'resume') await voiceCall(x.uid, '/api/resume', { aid: x.aid }); else if (x.kind === 'home') await voiceCall(x.uid, '/api/away', { on: false }); } catch (e) { console.error('voice later', x.kind, e.message); } }
 }, 30000);
+// one sentence of one person, from the app or Alexa ('alexa': German only, asked back in German, answer within Alexa's few seconds)
+async function voiceText(user, text, via) {
+  const c = voiceCfg(), L = via === 'alexa' ? 'de' : /^ro/.test(user.lang || getS('lang', 'de') || 'de') ? 'ro' : 'de';
+  if (!c.on) return { reply: voiceRun.tr(L, 'off2'), done: false, off: true };
+  const talk = { pending: (voiceTalk.get(user.id) || {}).pending || null, words: getS('voiceWords', {}) || {}, misses: [] };
+  const r = voice.talk(talk, text, new Date(), via === 'alexa' ? 'de' : c.askIn);
+  voiceTalk.set(user.id, { pending: talk.pending });
+  setS('voiceWords', talk.words);
+  if (talk.misses.length) setS('voiceMisses', [...(getS('voiceMisses', []) || []), ...talk.misses.map(x => ({ ...x, who: user.name + (via === 'alexa' ? ' (Alexa)' : '') }))].slice(-100));
+  if (!r.action) return { reply: r.reply, asking: !!talk.pending, done: false };
+  const job = voiceRun.run(r.action, { call: (pp, bb) => voiceCall(user.id, pp, bb), state: () => voiceCall(user.id, '/api/state'), weekly: async () => weekly(),
+    later: (k, at, d) => voiceLater(user.id, k, at, d), cfg: { airMax: c.airMax, pauseHours: getS('pauseHours', 3) || 3 } });
+  const out = via === 'alexa' ? await Promise.race([job, new Promise(ok => setTimeout(() => ok({ reply: 'Mache ich, das dauert einen Moment.', done: true }), 6000))]) : await job;
+  return { reply: out.reply, done: out.done, action: r.action.action };
+}
+function readRaw(req, max = 128 * 1024) {
+  return new Promise((ok, bad) => { let n = 0; const ch = []; req.on('data', c => { n += c.length; if (n > max) { bad(Object.assign(new Error('too big'), { status: 413 })); req.destroy(); } else ch.push(c); }); req.on('end', () => ok(Buffer.concat(ch))); req.on('error', bad); });
+}
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {

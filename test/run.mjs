@@ -44,8 +44,12 @@ const en = require('../app/energy.js');
   const eco = en.ecoDay(work, 'mid', 'Wohnzimmer'); assert.ok(eco.find(b => b.min === 0).temp <= 19.5 && eco.find(b => b.min === 360).temp === 21.5); ok('eco plan: setback at night, a little less by day');
   const r = en.roomPlan({ name: 'Wohnzimmer', samples: smp, out, work, weekend: work, dayType: () => 'work' }); assert.ok(r.savingPct >= 3 && r.savingPct < 40, 'saving ' + r.savingPct); ok('saving estimate ' + r.savingPct + '%'); }
 
+// Alexa (0.108.0): a test certificate the Home under test accepts in place of Amazon's (only with NODE_ENV=test)
+cp.execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(tmp, 'ax-k.pem'), '-out', path.join(tmp, 'ax-c.pem'), '-days', '2', '-subj', '/CN=echo-api.amazon.com'], { stdio: 'ignore' });
+process.env.ALEXA_TEST = '1'; process.env.NODE_ENV = 'test'; process.env.ALEXA_TEST_CERT = path.join(tmp, 'ax-c.pem');
 // scheduler against the simulated house
 const app = require('../app/server.js');
+delete process.env.ALEXA_TEST; delete process.env.NODE_ENV;
 await app.poll();
 assert.ok(app.live.ok && app.live.zones.length === 5); ok('mock house polled');
 { // tado over HomeKit does not tell its battery: filled in from the house engine by serial number, never guessed
@@ -1530,6 +1534,34 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   w = await (await fetch(base + '/api/voice', { headers: { cookie } })).json(); assert.ok(w.misses.some(x => x.text === 'ce mai faci'), 'not understood: kept to learn');
   await C({ forget: 'schlafzimer' }); await C({ clearMisses: true }); await C({ on: false });
   ok('voice commands: off by default; German and Romanian; misheard word asked about and learned; airing ends when the room warms again; status; not understood kept');
+}
+{ // Alexa skill (0.108.0): Amazon-signed requests only, the first skill pinned, German answers, asking back in German
+  const crypto = await import('node:crypto'), axKey = fs.readFileSync(path.join(tmp, 'ax-k.pem'));
+  const H = { 'Content-Type': 'application/json', cookie };
+  await fetch(base + '/api/voice/alexa', { method: 'POST', headers: H, body: JSON.stringify({ make: true }) });
+  let a = await (await fetch(base + '/api/voice/alexa', { headers: { cookie } })).json(); assert.ok(a.key && a.key.length >= 20 && !a.app);
+  const req = (o, app2 = 'amzn1.ask.skill.mine') => Buffer.from(JSON.stringify({ version: '1.0', session: { new: true, application: { applicationId: app2 } }, request: { timestamp: new Date().toISOString(), ...o } }));
+  const say = (o, opts = {}) => { const raw = opts.raw || req(o, opts.app); return fetch(base + '/hook/alexa/' + (opts.key || a.key), { method: 'POST', headers: { 'content-type': 'application/json', signaturecertchainurl: opts.url || 'https://s3.amazonaws.com/echo.api/echo-api-cert.pem', 'signature-256': crypto.sign('sha256', opts.signed || raw, axKey).toString('base64') }, body: raw }); };
+  const said = s => say({ type: 'IntentRequest', intent: { name: 'Befehl', slots: { satz: { name: 'satz', value: s } } } }).then(r => r.json());
+  const zn = n => app.live.zones.find(z => z.name === n);
+  await fetch(base + '/api/voice/cfg', { method: 'POST', headers: H, body: JSON.stringify({ on: true }) });
+  let r = await said('Bad auf 22 Grad'); assert.equal(r.response.shouldEndSession, true); assert.match(r.response.outputSpeech.text, /22/); await app.poll(); assert.equal(zn('Bad').target, 22);
+  a = await (await fetch(base + '/api/voice/alexa', { headers: { cookie } })).json(); assert.equal(a.app, 'amzn1.ask.skill.mine', 'the first skill is pinned'); assert.equal(a.last.text, 'Bad auf 22 Grad');
+  assert.equal((await say({ type: 'LaunchRequest' }, { app: 'amzn1.ask.skill.other' })).status, 403, 'another skill is refused');
+  assert.equal((await say({ type: 'LaunchRequest' }, { key: 'x'.repeat(32) })).status, 404, 'wrong key');
+  assert.equal((await say({ type: 'LaunchRequest' }, { url: 'https://evil.example/echo.api/c.pem' })).status, 400, 'certificate not from Amazon');
+  assert.equal((await say({ type: 'LaunchRequest' }, { signed: Buffer.from('other') })).status, 400, 'bad signature');
+  assert.equal((await say({ type: 'LaunchRequest', timestamp: new Date(Date.now() - 300000).toISOString() })).status, 400, 'old request');
+  r = await (await say({ type: 'LaunchRequest' })).json(); assert.equal(r.response.shouldEndSession, false);
+  r = await said('Schlafzimer auf 20 Grad'); assert.equal(r.response.shouldEndSession, false, 'asks back, session stays open'); assert.match(r.response.outputSpeech.text, /^Meinst du/, 'asked in German: ' + r.response.outputSpeech.text);
+  r = await (await say({ type: 'IntentRequest', intent: { name: 'AMAZON.YesIntent' } })).json(); assert.equal(r.response.shouldEndSession, true); await app.poll(); assert.equal(zn('Schlafzimmer').target, 20);
+  r = await said('baia pe 21 de grade'); assert.match(r.response.outputSpeech.text, /Bad|Badezimmer/, 'Alexa answers in German: ' + r.response.outputSpeech.text);
+  const mdl = await (await fetch(base + '/api/voice/alexa-model', { headers: { cookie } })).json(); assert.equal(mdl.interactionModel.languageModel.invocationName, 'meine heizung');
+  assert.equal((await fetch(base + '/api/voice/alexa', { method: 'POST', headers: H, body: JSON.stringify({ invocation: 'heizung' }) })).status, 400, 'invocation name needs two words');
+  await fetch(base + '/api/voice/alexa', { method: 'POST', headers: H, body: JSON.stringify({ drop: true }) });
+  assert.equal((await say({ type: 'LaunchRequest' })).status, 404, 'disconnected: the link is gone');
+  await fetch(base + '/api/voice/cfg', { method: 'POST', headers: H, body: JSON.stringify({ forget: 'schlafzimer' }) }); await fetch(base + '/api/voice/cfg', { method: 'POST', headers: H, body: JSON.stringify({ on: false }) });
+  ok('Alexa: only Amazon-signed fresh requests, first skill pinned, German answers, asks back in German with the session open, disconnect');
 }
 { // heating pause (0.99.0): one room or the whole house off for hours, ends below the lowest temperature or at the end
   const H = { 'Content-Type': 'application/json', cookie }; const P = b => fetch(base + '/api/pause', { method: 'POST', headers: H, body: JSON.stringify(b) }).then(async r => [r.status, await r.json()]);
