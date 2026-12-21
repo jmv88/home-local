@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.108.2",
+  "date": "2026-12-21",
+  "de": [
+   "Haus-Steuerung ohne tado-Cloud: Temperatur setzen, ausschalten, zurück zum Zeitplan, Gute Nacht, Ich bin da und Vorheizen gehen direkt über HomeKit im Heimnetz"
+  ],
+  "en": [
+   "House control without the tado cloud: set, off, back to the schedule, Good night, I am home and preheating go straight through HomeKit on the home network"
+  ],
+  "ro": [
+   "Controlul casei fara cloud-ul tado: setare, oprire, inapoi pe program, Noapte buna, Am venit si preincalzirea merg direct prin HomeKit in reteaua de acasa"
+  ]
+ },
+ {
   "v": "0.108.1",
   "date": "2026-12-21",
   "de": [
