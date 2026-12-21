@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.106.7",
+  "date": "2026-12-21",
+  "de": [
+   "Home ohne Installation: läuft nach jedem Update sofort mit der neuen Version"
+  ],
+  "en": [
+   "Home without installation: runs the new version right after every update"
+  ],
+  "ro": [
+   "Home fara instalare: merge cu versiunea noua imediat dupa fiecare actualizare"
+  ]
+ },
+ {
   "v": "0.106.6",
   "date": "2026-12-21",
   "de": [
