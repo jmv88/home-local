@@ -286,6 +286,7 @@ function home() {
     ${z.map(x => adviceBox(x, true)).join('') ? `<div class="advs">${z.map(x => adviceBox(x, true)).join('')}</div>` : ''}`, scenes: `<div class="scenes"><button class="scene ${away || (S.presence && S.presence.state !== 'home') ? '' : 'on'}" data-away="0"><span class="acc-ic">${I.home}</span><b>${S.presence && S.presence.state !== 'home' ? (S.presence.state === 'vacation' ? t('vacMode') : t('nobody')) : t('home2')}</b>${S.presence ? `<small>${S.presence.state === 'home' ? esc(t('homeWho', { u: (S.presence.who || []).map(n => window.casaName ? casaName(n, lang) : n).join(', ') || '-' })) : t('since', { t: new Date(S.presence.since).toTimeString().slice(0, 5) })}</small>` : ''}</button>
       <button class="scene ${away ? 'on' : ''}" data-away="1"><span class="acc-ic">${I.leaf}</span><b>${t('away')}</b>${away ? `<small>${S.away.via ? (S.away.temp ? t('awayViaOn', { t: tmp(S.away.temp) }) : '') : t('awayP', { t: tmp(S.away.temp) })}</small>` : ''}</button>
       ${window.pauseScene && !me.publicDemo ? pauseScene() : ''}
+      ${window.voiceScene && !me.publicDemo ? voiceScene() : ''}
       ${S.dayProfile && !me.publicDemo && S.role !== 'family' ? `<button class="scene wide ${S.dayProfile.home ? 'on' : ''}" data-dayhome="${S.dayProfile.home ? 0 : 1}"><span class="acc-ic">${I.plan}</span><b>${t('dhT')}</b><small>${S.dayProfile.home ? t('dhOn') : S.dayProfile.feiertag ? t('dhFt', { n: esc(S.dayProfile.feiertag) }) : S.dayProfile.today === 'weekend' ? t('dhWe') : t('dhP')}</small></button>` : ''}</div>${S.demo && S.presence ? `<div class="row2 simrow"><button class="btn small" data-sim="${S.presence.state === 'home' ? 1 : 0}">${S.presence.state === 'home' ? t('simGo') : t('simBack')}</button></div>` : ''}`, week: '<section class="card week" id="wk"></section>' })}
     ${helpTipHtml}
     <p class="foot"><button class="lnk" id="hlay">${t('hlEdit')}</button></p>
@@ -303,6 +304,7 @@ function home() {
   $('#towall').onclick = () => { location.hash = 'wand'; view = 'wall'; render(); };
   $('#app').querySelectorAll('[data-dayhome]').forEach(b => b.onclick = () => api('/api/day-home', { on: b.dataset.dayhome === '1' }).then(refresh));
   if (window.pauseBind) pauseBind($('#app'));
+  if (window.voiceBind) voiceBind($('#app'));
   $('#app').querySelectorAll('[data-away]').forEach(b => b.onclick = () => b.dataset.away === '1' ? awaySheet() : api('/api/away', { on: false }).then(refresh));
 }
 
@@ -568,6 +570,7 @@ async function settings() {
       <div class="card langc"><label>${t('lang')}<select id="langsel">${['de', 'en', 'ro'].map(l => `<option value="${l}" ${lang === l ? 'selected' : ''}>${{ de: 'Deutsch', en: 'English', ro: 'Romana' }[l]}</option>`).join('')}</select></label></div>
       <section class="card" id="pushc"></section>
       <section class="card"><h3>${t('feelT')}</h3><div id="feelc"></div></section>
+      ${window.voiceSection ? `<section class="card"><h3>${t('vcSet')}</h3><div id="vcc"></div></section>` : ''}
       <form class="card" id="pw"><h3>${t('password')}</h3><label>${t('oldPass')}<input type="password" name="old" autocomplete="current-password" required></label><label>${t('newPass')}<input type="password" name="pass" autocomplete="new-password" required minlength="8"></label><p class="err" id="pwerr"></p><button class="btn">${t('save')}</button></form>
       ${me.publicDemo ? '' : `<form class="card" id="qrc"><h3>${t('qlDevT')}</h3><p class="muted">${t('qlDevP')}</p><div class="row2"><input name="c" maxlength="7" autocomplete="off" autocapitalize="characters" placeholder="ABC-DEF"><button class="btn">${t('qlDevGo')}</button></div><button type="button" class="btn wide" id="qrscan">${t('qlScan')}</button></form>`}
       <div class="card" id="helpc"></div>
@@ -639,7 +642,7 @@ async function settings() {
   };
   $('#langsel').onchange = async e => { lang = e.target.value; localStorage.setItem('tl_lang', lang); sessionStorage.setItem('tl_dlang', lang); await api('/api/settings', { lang }); pushLang(); S = await api('/api/state'); me.lang = lang; settings(); };
   $('#news').onclick = () => { view = 'news'; render(); scrollTo(0, 0); }; updSection($('#upd'));
-  presSection(); pushSection($('#pushc')); if (window.feelSection) feelSection($('#feelc')); lanSection(); helpSection(); cloudSection(); doctorSection(); if (window.calibSection) calibSection($('#calc')); if (window.fsSection) fsSection($('#fsc')); if (window.secSection) secSection($('#secc')); famSection($('#fam')); careSection($('#carec')); geoSection($('#geoc')); haSection($('#hac')); hkbSection($('#hkbc')); healthSection($('#hlc')); icsSection($('#icsc')); if (window.widgetSection) widgetSection($('#wgc')); bkSection($('#bkc')); if (window.dnsSection && $('#dnsc')) dnsSection($('#dnsc'));
+  presSection(); pushSection($('#pushc')); if (window.feelSection) feelSection($('#feelc')); if (window.voiceSection) voiceSection($('#vcc')); lanSection(); helpSection(); cloudSection(); doctorSection(); if (window.calibSection) calibSection($('#calc')); if (window.fsSection) fsSection($('#fsc')); if (window.secSection) secSection($('#secc')); famSection($('#fam')); careSection($('#carec')); geoSection($('#geoc')); haSection($('#hac')); hkbSection($('#hkbc')); healthSection($('#hlc')); icsSection($('#icsc')); if (window.widgetSection) widgetSection($('#wgc')); bkSection($('#bkc')); if (window.dnsSection && $('#dnsc')) dnsSection($('#dnsc'));
   $('#app').querySelectorAll('.fold details').forEach(d => { const k = 'tl_fold_' + d.dataset.k; if (localStorage.getItem(k) === '1') d.open = true; d.addEventListener('toggle', () => localStorage.setItem(k, d.open ? '1' : '0')); });
   $('#adddev').onclick = () => { addState = { step: 1, kind: null, known: (S.devices || []).map(d => d.aid) }; view = 'add'; render(); scrollTo(0, 0); };
   $('#mgr').onclick = () => { view = 'rooms'; render(); scrollTo(0, 0); };

@@ -1,5 +1,37 @@
 [
  {
+  "v": "0.107.1",
+  "date": "2026-12-21",
+  "de": [
+   "Befehle: Räume werden in der Sprache des Satzes genannt"
+  ],
+  "en": [
+   "Commands: rooms are named in the language of the sentence"
+  ],
+  "ro": [
+   "Comenzi: camerele sunt numite in limba frazei"
+  ]
+ },
+ {
+  "v": "0.107.0",
+  "date": "2026-12-21",
+  "de": [
+   "Neu: Befehle für die Heizung auf Deutsch oder Rumänisch, geschrieben oder über das Mikrofon der Tastatur gesprochen (Knopf „Befehl“ auf der Startseite). Ohne KI und ohne Cloud, einschalten unter Optionen",
+   "Lüften per Befehl: Heizung aus, bis der Raum wieder wärmer wird (Fenster zu), höchstens 30 Minuten (einstellbar)",
+   "Unbekannte Wörter fragt Home nach („Meinst du …?“) und lernt sie"
+  ],
+  "en": [
+   "New: heating commands in German or Romanian, typed or spoken through the keyboard microphone (\"Command\" button on the home page). No AI and no cloud, switch on in Options",
+   "Airing by command: heating off until the room warms again (window shut), at most 30 minutes (adjustable)",
+   "Unknown words: Home asks (\"Did you mean …?\") and learns them"
+  ],
+  "ro": [
+   "Nou: comenzi pentru incalzire in germana sau romana, scrise sau spuse prin microfonul tastaturii (butonul „Comanda” pe pagina principala). Fara AI si fara cloud, se pornesc din Optiuni",
+   "Aerisire prin comanda: caldura oprita pana se incalzeste din nou camera (geamuri inchise), cel mult 30 de minute (reglabil)",
+   "Cuvintele necunoscute: Home intreaba („Ai vrut sa spui …?”) si le invata"
+  ]
+ },
+ {
   "v": "0.106.7",
   "date": "2026-12-21",
   "de": [

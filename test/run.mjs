@@ -1508,6 +1508,29 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   } finally { globalThis.WebSocket = Real; }
   ok('Matter thermostats (tado X ...): room temperature, target, heating, battery; target written within its limits, off');
 }
+{ // voice commands (owner 2026-12-21): German and Romanian sentences, carried out through Home's own API as the speaker
+  const H = { 'Content-Type': 'application/json', cookie }, V = text => fetch(base + '/api/voice', { method: 'POST', headers: H, body: JSON.stringify({ text }) }).then(r => r.json());
+  const C = b => fetch(base + '/api/voice/cfg', { method: 'POST', headers: H, body: JSON.stringify(b) });
+  const zn = n => app.live.zones.find(z => z.name === n);
+  let r = await V('Stell das Bad auf 23 Grad'); assert.equal(r.off, true, 'off until switched on in Options'); assert.equal(r.done, false);
+  await C({ on: true });
+  r = await V('Stell das Bad auf 23 Grad'); assert.equal(r.done, true, r.reply); await app.poll(); assert.equal(zn('Bad').target, 23);
+  r = await V('ein Grad wärmer im Bad'); assert.equal(r.done, true, r.reply); await app.poll(); assert.equal(zn('Bad').target, 24); assert.match(r.reply, /24/);
+  r = await V('Schlafzimer auf 20 Grad'); assert.equal(r.asking, true); assert.match(r.reply, /Schlafzimmer/, 'misheard word: asked about');
+  r = await V('da'); assert.equal(r.done, true, r.reply); await app.poll(); assert.equal(zn('Schlafzimmer').target, 20);
+  let w = await (await fetch(base + '/api/voice', { headers: { cookie } })).json(); assert.equal(w.words.schlafzimer, 'schlafzimmer', 'the word is learned');
+  r = await V('Schlafzimer auf 19 Grad'); assert.equal(r.done, true, 'learned word understood at once'); await app.poll(); assert.equal(zn('Schlafzimmer').target, 19);
+  r = await V('aerisire in toata casa'); assert.equal(r.done, true, r.reply); assert.match(r.reply, /30 de minute/);
+  const vs = Object.values(app.st.vent); assert.ok(vs.length >= 4 && vs.every(v => v.air && v.until - Date.now() <= 30 * 60000 + 5000), 'airing: every radiator off, at most 30 min');
+  const b = zn('Bad'), v = app.st.vent[b.aid]; v.air.at -= 6 * 60000; v.air.low = b.temp; b.temp += 0.5; await app.scheduleTick();
+  assert.equal(app.st.vent[b.aid], undefined, 'airing: the bath warms again (window shut) -> heating back before the 30 min');
+  r = await V('inapoi la program peste tot'); assert.equal(r.done, true, r.reply); await app.scheduleTick(); assert.equal(Object.keys(app.st.vent).length, 0, 'back to the schedule ends the airing');
+  r = await V('cat e de cald in baie?'); assert.match(r.reply, /^Baie: \d/, 'status in the speaker\'s language: ' + r.reply);
+  r = await V('Mach das Licht an'); assert.equal(r.done, false); r = await V('ce mai faci'); assert.equal(r.done, false);
+  w = await (await fetch(base + '/api/voice', { headers: { cookie } })).json(); assert.ok(w.misses.some(x => x.text === 'ce mai faci'), 'not understood: kept to learn');
+  await C({ forget: 'schlafzimer' }); await C({ clearMisses: true }); await C({ on: false });
+  ok('voice commands: off by default; German and Romanian; misheard word asked about and learned; airing ends when the room warms again; status; not understood kept');
+}
 { // heating pause (0.99.0): one room or the whole house off for hours, ends below the lowest temperature or at the end
   const H = { 'Content-Type': 'application/json', cookie }; const P = b => fetch(base + '/api/pause', { method: 'POST', headers: H, body: JSON.stringify(b) }).then(async r => [r.status, await r.json()]);
   const Sx = async () => (await fetch(base + '/api/state', { headers: { cookie } })).json();

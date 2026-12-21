@@ -1,0 +1,18 @@
+const { talk } = require('../../app/voice.js'); const NOW = new Date(2026, 11, 21, 11, 45);
+let ok = 0, n = 0; const check = (c, msg) => { n++; if (c) ok++; console.log((c ? 'OK  ' : 'FAIL') + ' ' + msg); };
+let S = {};
+let r = talk(S, 'Schlafzimer auf 20 Grad', NOW); check(/Ai vrut sa spui „Schlafzimmer” \(dormitor\)\?/.test(r.reply) && !r.action, 'German word misheard -> asked in Romanian: ' + r.reply);
+r = talk(S, 'da', NOW); check(r.action?.action === 'set_temperature' && r.action.room === 'Schlafzimmer' && r.action.temp === 20, 'yes -> done: ' + r.reply);
+r = talk(S, 'Schlafzimer auf 21 Grad', NOW); check(r.action?.temp === 21, 'learned: the same mistake is understood at once');
+r = talk(S, 'pune dormitr pe 19 grade', NOW); check(/Meinst du „dormitor“ \(Schlafzimmer\)\?/.test(r.reply), 'Romanian word misheard -> asked in German: ' + r.reply);
+r = talk(S, 'nein', NOW); check(!r.action && S.misses.length === 1, 'no -> nothing done, kept in the list to learn: ' + r.reply);
+r = talk(S, 'Mach es wärmer', NOW); check(r.reply === 'Welcher Raum?', 'no room -> asks: ' + r.reply);
+r = talk(S, 'im Bad', NOW); check(r.action?.action === 'change_temperature' && r.action.room === 'Badezimmer', 'answer to the room question completes it: ' + r.reply);
+r = talk(S, 'Heitzung im Wohnzimer aus', NOW); check(!!S.pending && /„/.test(r.reply), 'two wrong words: asks about one: ' + r.reply);
+r = talk(S, 'ja', NOW); check(/„Wohnzimmer”/.test(r.reply), 'after yes: asks about the second word: ' + r.reply);
+r = talk(S, 'da', NOW); check(r.action?.action === 'heating_off' && r.action.room === 'Wohnzimmer', 'second yes: done: ' + r.reply);
+r = talk(S, 'Spiel Musik', NOW); check(!r.action && !S.pending, 'nothing close -> not understood, no question: ' + r.reply);
+r = talk(S, 'bitte mach das Licht an', NOW); check(!r.action && /nicht zur Heizung/.test(r.reply), 'lights are not ours: ' + r.reply);
+r = talk({}, 'opreste caldura in bae', NOW); check(/„baie”|„baie“/.test(r.reply), 'bae -> baie: ' + r.reply);
+r = talk({}, 'Stell das Wohnzimmer auf 22 Grad', NOW); check(r.action?.temp === 22 && r.reply === 'Wohnzimmer: 22 Grad.', 'normal sentence: no question');
+console.log(`${ok}/${n}`);

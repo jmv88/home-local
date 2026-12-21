@@ -1,0 +1,98 @@
+const { parse, say } = require('../../app/voice.js');
+const NOW = new Date(2026, 11, 21, 11, 45);
+// [sentence, expected action, expected args]  (the 36 of the LLM test first, then new ones, all also tried as Alexa gives them: lower case, no punctuation)
+const C = [
+ ["Mach das Büro wärmer bis 17 Uhr", "change_temperature", {room:"Arbeitszimmer", delta:1, until:"17:00"}],
+ ["Stell das Wohnzimmer auf 22 Grad", "set_temperature", {room:"Wohnzimmer", temp:22}],
+ ["Schlafzimmer 19 Grad bis 6 Uhr morgens", "set_temperature", {room:"Schlafzimmer", temp:19, until:"06:00"}],
+ ["Heizung überall aus, ich lüfte 20 Minuten", "heating_off", {room:"all", minutes:20, air:true}],
+ ["Mach im Bad die Heizung aus", "heating_off", {room:"Badezimmer"}],
+ ["Zurück zum normalen Zeitplan", "resume_schedule", {room:"all"}],
+ ["Wie warm ist es im Schlafzimmer?", "room_status", {room:"Schlafzimmer"}],
+ ["Warum ist es im Bad so kalt?", "room_status", {room:"Badezimmer"}],
+ ["Wir fahren jetzt alle weg", "set_presence", {mode:"away"}],
+ ["Wir sind um 18 Uhr zu Hause", "set_presence", {mode:"home", at:"18:00"}],
+ ["Wie viel haben wir diese Woche geheizt?", "energy_report", {period:"week"}],
+ ["Ein Grad weniger im Wohnzimmer", "change_temperature", {room:"Wohnzimmer", delta:-1}],
+ ["Es ist zu kalt im Arbeitszimmer", "change_temperature", {room:"Arbeitszimmer", delta:1}],
+ ["Alle Räume auf 21 Grad", "set_temperature", {room:"all", temp:21}],
+ ["Bad bis halb acht auf 23 Grad", "set_temperature", {room:"Badezimmer", temp:23, until:"19:30"}],
+ ["Mach die Heizung im Schlafzimmer für eine Stunde aus", "heating_off", {room:"Schlafzimmer", minutes:60}],
+ ["Ist im Büro ein Fenster offen?", "room_status", {room:"Arbeitszimmer"}],
+ ["Heizung wieder an im Bad wie geplant", "resume_schedule", {room:"Badezimmer"}],
+ ["Wie viel Energie heute?", "energy_report", {period:"today"}],
+ ["Zwei Grad wärmer im Bad", "change_temperature", {room:"Badezimmer", delta:2}],
+ ["fa mai cald in birou pana la 5", "change_temperature", {room:"Arbeitszimmer", delta:1, until:"17:00"}],
+ ["pune sufrageria pe 22 de grade", "set_temperature", {room:"Wohnzimmer", temp:22}],
+ ["opreste tot, aerisesc 20 de minute", "heating_off", {room:"all", minutes:20, air:true}],
+ ["opreste caldura in baie", "heating_off", {room:"Badezimmer"}],
+ ["cat e de cald in dormitor?", "room_status", {room:"Schlafzimmer"}],
+ ["de ce e rece in baie?", "room_status", {room:"Badezimmer"}],
+ ["plecam toti acum", "set_presence", {mode:"away"}],
+ ["venim acasa la 6 seara", "set_presence", {mode:"home", at:"18:00"}],
+ ["cat am incalzit saptamana asta?", "energy_report", {period:"week"}],
+ ["un grad mai putin in sufragerie", "change_temperature", {room:"Wohnzimmer", delta:-1}],
+ ["toate camerele pe 21 de grade", "set_temperature", {room:"all", temp:21}],
+ ["dormitorul pe 19 pana la 6 dimineata", "set_temperature", {room:"Schlafzimmer", temp:19, until:"06:00"}],
+ ["inapoi la program peste tot", "resume_schedule", {room:"all"}],
+ ["e geamul deschis in birou?", "room_status", {room:"Arbeitszimmer"}],
+ ["doua grade mai cald in baie", "change_temperature", {room:"Badezimmer", delta:2}],
+ ["opreste caldura in dormitor o ora", "heating_off", {room:"Schlafzimmer", minutes:60}],
+ // new, not seen while writing the rules' first version
+ ["Stell das Bad auf zweiundzwanzig Grad", "set_temperature", {room:"Badezimmer", temp:22}],
+ ["Mach das Wohnzimmer bis 20:30 auf 21,5 Grad", "set_temperature", {room:"Wohnzimmer", temp:21.5, until:"20:30"}],
+ ["Heizung im Arbeitszimmer aus für eine halbe Stunde", "heating_off", {room:"Arbeitszimmer", minutes:30}],
+ ["Schalte die Heizung im ganzen Haus aus", "heating_off", {room:"all"}],
+ ["Mir ist zu warm im Schlafzimmer", "change_temperature", {room:"Schlafzimmer", delta:-1}],
+ ["Wir kommen um halb sechs nach Hause", "set_presence", {mode:"home", at:"17:30"}],
+ ["Niemand ist zu Hause", "set_presence", {mode:"away"}],
+ ["Wie hoch ist die Luftfeuchtigkeit im Bad", "room_status", {room:"Badezimmer"}],
+ ["Wieviel Energie haben wir diesen Monat verbraucht", "energy_report", {period:"month"}],
+ ["Schlafzimmer wieder normal", "resume_schedule", {room:"Schlafzimmer"}],
+ ["Heizung im Bad an", "resume_schedule", {room:"Badezimmer"}],
+ ["Büro 23 Grad bis viertel nach vier", "set_temperature", {room:"Arbeitszimmer", temp:23, until:"16:15"}],
+ ["Wohnzimmer drei Grad kälter", "change_temperature", {room:"Wohnzimmer", delta:-3}],
+ ["Wir lüften jetzt", "heating_off", {room:"all", air:true}],
+ ["pune dormitorul pe douazeci si unu de grade", "set_temperature", {room:"Schlafzimmer", temp:21}],
+ ["baia pe 23 de grade pana la 7 si jumatate dimineata", "set_temperature", {room:"Badezimmer", temp:23, until:"07:30"}],
+ ["opreste caldura peste tot o jumatate de ora", "heating_off", {room:"all", minutes:30}],
+ ["mi e frig in sufragerie", "change_temperature", {room:"Wohnzimmer", delta:1}],
+ ["e prea cald in dormitor", "change_temperature", {room:"Schlafzimmer", delta:-1}],
+ ["ajungem acasa la 5", "set_presence", {mode:"home", at:"17:00"}],
+ ["nu e nimeni acasa", "set_presence", {mode:"away"}],
+ ["ce umiditate e in baie", "room_status", {room:"Baie"}],
+ ["cat am consumat luna asta", "energy_report", {period:"month"}],
+ ["biroul inapoi la program", "resume_schedule", {room:"Arbeitszimmer"}],
+ ["porneste caldura in baie", "resume_schedule", {room:"Badezimmer"}],
+ ["trei grade mai rece in birou", "change_temperature", {room:"Arbeitszimmer", delta:-3}],
+ ["aerisim acum", "heating_off", {room:"all", air:true, lang:"ro"}],
+ ["sufrageria pe 21 pana la 10 seara", "set_temperature", {room:"Wohnzimmer", temp:21, until:"22:00"}],
+ // owner 2026-12-21
+ ["aerisire in casa", "heating_off", {room:"all", air:true, lang:"ro"}],
+ ["aerisire in toata casa", "heating_off", {room:"all", air:true}],
+ ["Hey Alexa oprește caldura", "heating_off", {room:"all"}],
+ ["Alexa, Heizung aus", "heating_off", {room:"all"}],
+ ["Hey Alexa, caldura in dormitor la 23 grade", "set_temperature", {room:"Schlafzimmer", temp:23}],
+ ["caldura in dormitor la 18 grade", "set_temperature", {room:"Schlafzimmer", temp:18}],
+ ["Alexa caldura in birou mai scazuta", "change_temperature", {room:"Arbeitszimmer", delta:-1}],
+ ["Alexa caldura in birou mai ridicata", "change_temperature", {room:"Arbeitszimmer", delta:1}],
+ ["Alexa, Lüften im ganzen Haus", "heating_off", {room:"all", air:true}],
+ // must NOT do anything (not understood or asks back)
+ ["Mach es wärmer", null, {}],
+ ["Stell auf 22 Grad", null, {}],
+ ["Bad und Büro auf 22", null, {}],
+ ["Spiel Musik", null, {}],
+ ["pune pe 40 de grade in baie", null, {}],
+ ["fa mai cald", null, {}],
+ ["ce mai faci", null, {}],
+];
+const ALIAS = { Baie: 'Badezimmer' };
+let ok = 0, n = 0; const bad = []; const t0 = process.hrtime.bigint();
+for (const [s, act, exp] of C) for (const v of [s, s.toLowerCase().replace(/[?!]|[,.](?!\d)/g, '')]) {
+  n++; const a = parse(v, NOW);
+  const good = act === null ? a.action === null : a.action === act && Object.entries(exp).every(([k, x]) => String(a[k]) === String(ALIAS[x] || x)) && (!('until' in a) || 'until' in exp) && (!('minutes' in a) || 'minutes' in exp) && (!('air' in a) || 'air' in exp) && (!('at' in a) || 'at' in exp);
+  if (good) ok++; else bad.push(`${v} -> ${JSON.stringify(a)}`);
+}
+const us = Number(process.hrtime.bigint() - t0) / 1000 / n;
+console.log(`${ok}/${n} right (${C.length} sentences, each also without punctuation), ${us.toFixed(0)} microseconds each`); bad.forEach(b => console.log('  x ' + b));
+for (const s of ["Bad bis halb acht auf 23 Grad", "opreste tot, aerisesc 20 de minute", "Bad und Büro auf 22"]) console.log('  say:', s, '->', say(parse(s, NOW)));

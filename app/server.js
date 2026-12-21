@@ -995,7 +995,9 @@ async function scheduleTick() {
     const z = live.zones.find(x => x.aid === aid); if (!z) continue;
     const cold = v.pause && z.temp != null && z.temp < v.pause.floor;   // heating pause (fireplace): never let a room get too cool
     const cooled = v.guard && z.temp != null && z.temp <= v.guard.end;   // valve guard: back on once the room is near its target again
-    if (Date.now() < v.until && !cold && !cooled) { if (z.mode !== 0 && !READONLY) { try { await setZone(aid, z.target ?? 18, 0); changed = true; } catch {} } continue; }
+    if (v.air && z.temp != null) v.air.low = Math.min(v.air.low, z.temp);
+    const shut = v.air && z.temp != null && Date.now() - v.air.at >= 5 * 60000 && z.temp >= v.air.low + 0.3;   // airing (voice): warmer again = window shut
+    if (Date.now() < v.until && !cold && !cooled && !shut) { if (z.mode !== 0 && !READONLY) { try { await setZone(aid, z.target ?? 18, 0); changed = true; } catch {} } continue; }
     delete st.vent[aid]; delete st.sent[aid]; st.ring[aid] = [];
     if (HEAT_VIA && v.via) await viaBack(aid);
     const zr = db.prepare('SELECT sched_on FROM zones WHERE aid=?').get(aid);
@@ -1079,7 +1081,13 @@ const qrPend = new Map(), qrHits = new Map(), QR_ABC = 'ACDEFGHJKLMNPQRTUVWXY347
 // "Windows · Chrome" from a browser's user agent, for the question on the phone
 const uaWords = ua => { const os = /iPhone|iPad/.test(ua) ? 'iPhone/iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : '?';
   const br = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : ''; return os + (br ? ' · ' + br : ''); };
+// voice commands (app/voicerun.js) use Home's own API as the person who spoke: a random key known only to this process,
+// accepted only on a connection from this machine that did not come in on the home-network listener
+const VOICE_KEY = require('node:crypto').randomBytes(24).toString('hex');
 function userOf(req) {
+  if (req.headers['x-home-voice'] === VOICE_KEY && LOOPBACK(req.socket.remoteAddress) && !isLan(req)) {
+    const u = db.prepare('SELECT id, name, role, lang FROM users WHERE id=?').get(Number(req.headers['x-home-voice-user'])); if (u) return u;
+  }
   const ru = cloudAgent.relayUser(req); if (ru) { const u = relayLocalUser(ru); if (u) u.padmin = ru.padmin === true; return u; }
   const t = cookies(req).tl_s; if (!t) return null;
   const r = db.prepare('SELECT u.id, u.name, u.role, u.lang, s.exp FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?').get(t);
@@ -1329,7 +1337,7 @@ async function api(req, res, url) {
   const user = PUBLIC_DEMO ? { id: 0, name: 'Demo', role: 'demo' } : userOf(req);
   if (!user) return send(res, 401, { error: 'login' });
   // family accounts: may change temperatures, air rooms, mark windows, set away, get notifications; nothing else
-  const FAMILY_OK = ['/api/lan', '/api/lang', '/api/things/act', '/api/logout', '/api/set', '/api/resume', '/api/vent', '/api/boost', '/api/geo', '/api/window', '/api/away', '/api/push', '/api/password', '/api/sleep', '/api/scenes/run', '/api/layout', '/api/fav/act'];
+  const FAMILY_OK = ['/api/voice', '/api/lan', '/api/lang', '/api/things/act', '/api/logout', '/api/set', '/api/resume', '/api/vent', '/api/boost', '/api/geo', '/api/window', '/api/away', '/api/push', '/api/password', '/api/sleep', '/api/scenes/run', '/api/layout', '/api/fav/act'];
   // home-network link: a ticket that logs this person in on the LAN address (only accepted there), so the app
   // still opens on the home Wi-Fi when the internet is down. Renewed by the app, the old one is dropped.
   if (p === '/api/lan' && m === 'POST') {
@@ -2196,10 +2204,36 @@ ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}${plus.reportHtml(X, e,
     if (!live.zones.find(x => x.aid === aid)) return send(res, 404, { error: 'room' });
     const minutes = Math.max(2, Math.min(60, Number(b.minutes) || insights.ventMinutes(outdoor() && outdoor().temp)));
     if (HEAT_VIA) { try { await heatVia(aid, 'off', null, user.name); } catch (e) { return send(res, 502, { error: 'via', detail: e.message }); } }
-    for (const a of members(aid)) { const z = live.zones.find(x => x.aid === a); if (z) st.vent[a] = { until: Date.now() + minutes * 60000, prev: { target: z.target, mode: z.mode }, via: !!HEAT_VIA }; }
+    for (const a of members(aid)) { const z = live.zones.find(x => x.aid === a); if (z) st.vent[a] = { until: Date.now() + minutes * 60000, prev: { target: z.target, mode: z.mode }, via: !!HEAT_VIA, ...(b.air && z.temp != null ? { air: { at: Date.now(), low: z.temp } } : {}) }; }
     note(aid, TK('ventStart', { t: minutes }));
     setTimeout(scheduleTick, 50);
     return send(res, 200, { ok: true, minutes });
+  }
+  // voice commands (owner 2026-12-21): German and Romanian sentences without an LLM (app/voice.js), carried out through
+  // this API as the person who spoke (app/voicerun.js). Off until switched on in Settings.
+  if (p === '/api/voice' && m === 'GET') return send(res, 200, { cfg: voiceCfg(), words: getS('voiceWords', {}) || {}, misses: (getS('voiceMisses', []) || []).slice(-30).reverse() });
+  if (p === '/api/voice/cfg' && m === 'POST') {
+    if (/^family/.test(user.role || '')) return send(res, 403, { error: 'family' });
+    const b = await readBody(req), c = voiceCfg();
+    if (b.forget) { const w = getS('voiceWords', {}) || {}; delete w[String(b.forget)]; setS('voiceWords', w); return send(res, 200, { ok: true }); }
+    if (b.clearMisses) { setS('voiceMisses', []); return send(res, 200, { ok: true }); }
+    setS('voice', { on: b.on != null ? !!b.on : c.on, askIn: b.askIn != null ? (b.askIn === 'same' ? 'same' : 'other') : c.askIn, airMax: b.airMax != null ? Math.max(10, Math.min(60, Math.round(Number(b.airMax) || 30))) : c.airMax });
+    return send(res, 200, { ok: true, cfg: voiceCfg() });
+  }
+  if (p === '/api/voice' && m === 'POST') {
+    const b = await readBody(req), text = String(b.text || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (!text) return send(res, 400, { error: 'text' });
+    const c = voiceCfg(), L = /^ro/.test(user.lang || getS('lang', 'de') || 'de') ? 'ro' : 'de';
+    if (!c.on) return send(res, 200, { reply: voiceRun.tr(L, 'off2'), done: false, off: true });
+    const talk = { pending: (voiceTalk.get(user.id) || {}).pending || null, words: getS('voiceWords', {}) || {}, misses: [] };
+    const r = voice.talk(talk, text, new Date(), c.askIn);
+    voiceTalk.set(user.id, { pending: talk.pending });
+    setS('voiceWords', talk.words);
+    if (talk.misses.length) setS('voiceMisses', [...(getS('voiceMisses', []) || []), ...talk.misses.map(x => ({ ...x, who: user.name }))].slice(-100));
+    if (!r.action) return send(res, 200, { reply: r.reply, asking: !!talk.pending, done: false });
+    const out = await voiceRun.run(r.action, { call: (pp, bb) => voiceCall(user.id, pp, bb), state: () => voiceCall(user.id, '/api/state'), weekly: async () => weekly(),
+      later: (k, at, d) => voiceLater(user.id, k, at, d), cfg: { airMax: c.airMax, pauseHours: getS('pauseHours', 3) || 3 } });
+    return send(res, 200, { reply: out.reply, done: out.done, action: r.action.action });
   }
   // heating pause (0.99.0, owner 2026-12-17): one room or the whole house off for 1-8 hours (fireplace, oven, many
   // guests), with a lowest room temperature at which Home heats again by itself. Ends with the plan or the old value.
@@ -2450,6 +2484,27 @@ async function casa(req, res, url) {
   res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'max-age=86400', ...SEC, 'Content-Security-Policy': CASA_CSP });
   fs.createReadStream(f).pipe(res);
 }
+// ── voice commands: helpers (see /api/voice) ──
+const voice = require('./voice.js'), voiceRun = require('./voicerun.js');
+const voiceTalk = new Map();   // user id -> the question waiting for an answer ('did you mean ...?', 'which room?')
+const voiceCfg = () => ({ on: false, askIn: 'other', airMax: 30, ...(getS('voice', {}) || {}) });
+async function voiceCall(uid, path, body) {
+  const r = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json', 'x-home-voice': VOICE_KEY, 'x-home-voice-user': String(uid) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(60000) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.detail || j.error || 'HTTP ' + r.status); return j;
+}
+// later steps of a voice command ('until 17:00' -> back to the schedule; 'home at 18:00' -> home an hour before), kept across restarts
+function voiceLater(uid, kind, at, data) {
+  let l = getS('voiceLater', []) || [];
+  if (kind === 'drop') l = l.filter(x => !(x.kind === 'resume' && (data.aids || []).includes(x.aid)));
+  else { l = l.filter(x => !(x.kind === kind && x.aid === data.aid)); l.push({ kind, at, uid, ...data }); }
+  setS('voiceLater', l);
+}
+setInterval(async () => {
+  const l = getS('voiceLater', []) || [], now = Date.now(), due = l.filter(x => x.at <= now); if (!due.length) return;
+  setS('voiceLater', l.filter(x => x.at > now));
+  for (const x of due) { try { if (x.kind === 'resume') await voiceCall(x.uid, '/api/resume', { aid: x.aid }); else if (x.kind === 'home') await voiceCall(x.uid, '/api/away', { on: false }); } catch (e) { console.error('voice later', x.kind, e.message); } }
+}, 30000);
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
