@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.108.1",
+  "date": "2026-12-21",
+  "de": [
+   "Optionen: der Bereich Sprachbefehle (mit Alexa) war nicht zu sehen"
+  ],
+  "en": [
+   "Options: the Voice commands section (with Alexa) was not shown"
+  ],
+  "ro": [
+   "Optiuni: sectiunea Comenzi vocale (cu Alexa) nu se vedea"
+  ]
+ },
+ {
   "v": "0.108.0",
   "date": "2026-12-21",
   "de": [

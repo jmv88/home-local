@@ -570,7 +570,6 @@ async function settings() {
       <div class="card langc"><label>${t('lang')}<select id="langsel">${['de', 'en', 'ro'].map(l => `<option value="${l}" ${lang === l ? 'selected' : ''}>${{ de: 'Deutsch', en: 'English', ro: 'Romana' }[l]}</option>`).join('')}</select></label></div>
       <section class="card" id="pushc"></section>
       <section class="card"><h3>${t('feelT')}</h3><div id="feelc"></div></section>
-      ${window.voiceSection ? `<section class="card"><h3>${t('vcSet')}</h3><div id="vcc"></div></section>` : ''}
       <form class="card" id="pw"><h3>${t('password')}</h3><label>${t('oldPass')}<input type="password" name="old" autocomplete="current-password" required></label><label>${t('newPass')}<input type="password" name="pass" autocomplete="new-password" required minlength="8"></label><p class="err" id="pwerr"></p><button class="btn">${t('save')}</button></form>
       ${me.publicDemo ? '' : `<form class="card" id="qrc"><h3>${t('qlDevT')}</h3><p class="muted">${t('qlDevP')}</p><div class="row2"><input name="c" maxlength="7" autocomplete="off" autocapitalize="characters" placeholder="ABC-DEF"><button class="btn">${t('qlDevGo')}</button></div><button type="button" class="btn wide" id="qrscan">${t('qlScan')}</button></form>`}
       <div class="card" id="helpc"></div>
@@ -595,6 +594,7 @@ async function settings() {
     <div class="card"><h3>${t('roomsT')}</h3><div class="row2"><button class="btn" id="mgr">${t('manage')}</button><button class="btn" id="adddev">${t('addRad')}</button><button class="btn" id="hlp">${t('help')}</button></div></div>
     ${F(t('pushT'), '<div id="pushc"></div>', 'push')}
     ${F(t('feelT'), '<div id="feelc"></div>', 'feel')}
+    ${window.voiceSection && !me.publicDemo ? F(t('vcSet'), '<div id="vcc"></div>', 'voice') : ''}
     ${me.lanOn || me.lan ? F(t('lanT'), '<div id="lanc"></div>', 'lan') : ''}
     ${F(t('general'), `<form id="sf">
       <fieldset><legend>${t('weekendDays')}</legend><div class="days">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label class="dchip"><input type="checkbox" name="wd" value="${d}" ${s.weekend.includes(d) ? 'checked' : ''}><span>${t('days')[d]}</span></label>`).join('')}</div></fieldset>
