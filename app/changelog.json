@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.106.5",
+  "date": "2026-12-21",
+  "de": [
+   "Wer die Heizung in der tado-App oder am Thermostat ausschaltet (z. B. zum Lüften), dem folgt Home jetzt: sie bleibt aus bis zum Ende, das tado anzeigt, auch wenn alle Räume auf einmal ausgehen"
+  ],
+  "en": [
+   "If someone switches the heating off in the tado app or on the thermostat (e.g. to air the house), Home now goes along: it stays off until the end tado shows, even when all rooms go off at once"
+  ],
+  "ro": [
+   "Daca cineva opreste caldura din aplicatia tado sau de pe termostat (de exemplu ca sa aeriseasca), Home accepta: ramane oprita pana la sfarsitul aratat de tado, chiar daca se opresc toate camerele deodata"
+  ]
+ },
+ {
   "v": "0.106.4",
   "date": "2026-12-20",
   "de": [
