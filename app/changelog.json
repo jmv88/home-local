@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.108.3",
+  "date": "2026-12-22",
+  "de": [
+   "\"Fenster oder Tür offen?\" verschwindet spätestens nach einer Stunde, auch wenn der Raum langsam weiter abkühlt",
+   "Die nächste Änderung auf der Raumkachel zeigt die Temperatur, die der Raum wirklich bekommt (nie unter dem Minimum)"
+  ],
+  "en": [
+   "\"Window or door open?\" goes away after an hour at most, even when the room keeps cooling slowly",
+   "The next change on the room tile shows the temperature the room really gets (never below the minimum)"
+  ],
+  "ro": [
+   "\"Geam sau usa deschisa?\" dispare dupa cel mult o ora, chiar daca camera se mai raceste incet",
+   "Urmatoarea schimbare de pe camera arata temperatura pe care o primeste de fapt (niciodata sub minim)"
+  ]
+ },
+ {
   "v": "0.108.2",
   "date": "2026-12-21",
   "de": [

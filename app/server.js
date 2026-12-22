@@ -465,7 +465,8 @@ function openOf(z, w, mb, E = house && Date.now() - houseAt < 5 * 60000 ? house.
 }
 function maybeTrack(z, now) {
   const m = st.maybe[z.aid]; if (!m) return;
-  if (z.temp < m.low) { m.low = z.temp; m.lowAt = now; } else if (z.temp >= m.low + 0.3 - 1e-6 || now - m.lowAt >= 30 * 60000) delete st.maybe[z.aid];
+  if (now - m.at >= 3600000) delete st.maybe[z.aid];   // at most an hour (slow cooling kept it up for hours)
+  else if (z.temp < m.low) { m.low = z.temp; m.lowAt = now; } else if (z.temp >= m.low + 0.3 - 1e-6 || now - m.lowAt >= 30 * 60000) delete st.maybe[z.aid];
 }
 async function poll() {
   const zones = [], sensors = []; let ok = false, paired = false, err = null, at = 0;
