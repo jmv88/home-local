@@ -1,0 +1,5 @@
+"Tell ${applicationName}" = "Sag ${applicationName}";
+"${applicationName} command" = "${applicationName} Befehl";
+"${applicationName} status" = "${applicationName} Status";
+"How warm is it in ${applicationName}" = "Wie warm ist es in ${applicationName}";
+"Set ${room} in ${applicationName}" = "Stelle ${room} in ${applicationName}";

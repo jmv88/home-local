@@ -1,0 +1,16 @@
+"Home command" = "Home-Befehl";
+"Tell Home what the heating should do, in German or Romanian." = "Sag Home, was die Heizung tun soll, auf Deutsch oder Rumänisch.";
+"Command" = "Befehl";
+"What should Home do?" = "Was soll Home tun?";
+"Home status" = "Home-Status";
+"The temperature in every room." = "Die Temperatur in jedem Raum.";
+"Set room temperature" = "Raumtemperatur stellen";
+"Room" = "Raum";
+"Temperature" = "Temperatur";
+"Which room?" = "Welcher Raum?";
+"How many degrees?" = "Wie viel Grad?";
+"Status" = "Status";
+"Set room" = "Raum stellen";
+"Open the Home app once and log in." = "Öffne die Home-App einmal und melde dich an.";
+"Home is not reachable right now." = "Home ist gerade nicht erreichbar.";
+"Between 5 and 25 degrees, please." = "Bitte zwischen 5 und 25 Grad.";

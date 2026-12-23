@@ -51,8 +51,9 @@ async function voiceSection(el) {
     <p class="muted small13">${t('vcAirP')}</p>
     <h4>${t('vcWords')}</h4>${Object.keys(v.words).length ? Object.entries(v.words).map(([w, k]) => `<div class="vcw"><span>${esc(w)} = ${esc(k)}</span><button class="btn small" data-vcf="${esc(w)}">${t('vcForget')}</button></div>`).join('') : `<p class="muted">${t('vcNoWords')}</p>`}
     <h4>${t('vcMiss')}</h4>${v.misses.length ? v.misses.map(x => `<div class="vcw"><span>„${esc(x.text)}“${x.who ? ' · ' + esc(x.who) : ''}</span></div>`).join('') + `<button class="btn small" id="vcclr">${t('vcClear')}</button>` : `<p class="muted">${t('vcNoMiss')}</p>`}
-    <div id="vcax"></div>`;
+    <div id="vcax"></div><div id="vcios"></div>`;
   alexaSection(el.querySelector('#vcax'));
+  if (window.iosSection) iosSection(el.querySelector('#vcios'));
   const save = b => api('/api/voice/cfg', b).then(() => voiceSection(el));
   el.querySelector('#vcon').onchange = e => save({ on: e.target.checked });
   el.querySelector('#vcask').onchange = e => save({ askIn: e.target.value });

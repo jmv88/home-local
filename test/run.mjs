@@ -1563,6 +1563,26 @@ r = await fetch(base + '/api/stats?aid=mock:2&range=week', { headers: { cookie }
   await fetch(base + '/api/voice/cfg', { method: 'POST', headers: H, body: JSON.stringify({ forget: 'schlafzimer' }) }); await fetch(base + '/api/voice/cfg', { method: 'POST', headers: H, body: JSON.stringify({ on: false }) });
   ok('Alexa: only Amazon-signed fresh requests, first skill pinned, German answers, asks back in German with the session open, disconnect');
 }
+{ // iPhone app (0.109.0): own key per account, widget state and voice commands without login, Siri language, disconnect
+  const H = { 'Content-Type': 'application/json', cookie };
+  let a = await (await fetch(base + '/api/app-link', { headers: { cookie } })).json(); assert.equal(a.key, null, 'no app linked at first');
+  assert.equal((await fetch(base + '/api/app-link')).status, 401, 'the link needs a login');
+  a = await (await fetch(base + '/api/app-link', { method: 'POST', headers: H, body: JSON.stringify({ make: true }) })).json(); assert.ok(a.key && a.key.length >= 20);
+  const st2 = await (await fetch(base + '/hook/app/' + a.key + '/state?lang=en')).json(); assert.ok(Array.isArray(st2.rooms) && st2.rooms.length, 'widget state without login'); assert.equal(st2.label, 'Home');
+  const say = (text, lang) => fetch(base + '/hook/app/' + a.key, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, lang }) });
+  await fetch(base + '/api/voice/cfg', { method: 'POST', headers: H, body: JSON.stringify({ on: true }) });
+  let r = await (await say('Bad auf 21 Grad', 'de')).json(); assert.equal(r.done, true, r.reply); await app.poll(); assert.equal(app.live.zones.find(z => z.name === 'Bad').target, 21);
+  r = await (await say('cat e de cald in baie?', 'de')).json(); assert.doesNotMatch(r.reply, /^Baie/, 'Siri in German: answered in German: ' + r.reply);
+  assert.equal((await say('', 'de')).status, 400); assert.equal((await fetch(base + '/hook/app/' + 'x'.repeat(32) + '/state')).status, 404, 'wrong key');
+  assert.equal((await fetch(base + '/hook/app/constructor/state')).status, 404, 'no object keys');
+  a = await (await fetch(base + '/api/app-link', { headers: { cookie } })).json(); assert.equal(a.last.text, 'cat e de cald in baie?');
+  const old = a.key; a = await (await fetch(base + '/api/app-link', { method: 'POST', headers: H, body: JSON.stringify({ make: true }) })).json(); assert.notEqual(a.key, old, 'a new link replaces the old');
+  assert.equal((await fetch(base + '/hook/app/' + old + '/state')).status, 404, 'the old link is gone');
+  await fetch(base + '/api/app-link', { method: 'POST', headers: H, body: JSON.stringify({ drop: true }) });
+  assert.equal((await fetch(base + '/hook/app/' + a.key + '/state')).status, 404, 'disconnected');
+  await fetch(base + '/api/voice/cfg', { method: 'POST', headers: H, body: JSON.stringify({ on: false }) });
+  ok('iPhone app: own key, widget state and commands without login, Siri language, a new link replaces the old, disconnect');
+}
 { // heating pause (0.99.0): one room or the whole house off for hours, ends below the lowest temperature or at the end
   const H = { 'Content-Type': 'application/json', cookie }; const P = b => fetch(base + '/api/pause', { method: 'POST', headers: H, body: JSON.stringify(b) }).then(async r => [r.status, await r.json()]);
   const Sx = async () => (await fetch(base + '/api/state', { headers: { cookie } })).json();

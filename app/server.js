@@ -1219,6 +1219,24 @@ async function api(req, res, url) {
     setS('alexaHooks', { ...(getS('alexaHooks', {}) || {}), [k]: h });
     return send(res, 200, out);
   }
+  // iPhone app (0.109.0): its widgets and Siri use a key of their own, no login (like the Alexa link). GET .../state = the
+  // widget summary, POST {text, lang} = a voice command as that person (the same as the Command button)
+  if (p.startsWith('/hook/app/')) {
+    if (PUBLIC_DEMO) return send(res, 403, { error: 'demo' });
+    const [k, what] = p.slice(10).split('/'), hooks = getS('appHooks', {}) || {}, h = k && k.length >= 20 && Object.prototype.hasOwnProperty.call(hooks, k) && hooks[k];
+    const u = h && db.prepare('SELECT id, name, role, lang FROM users WHERE id=?').get(h.uid);
+    if (!u) return send(res, 404, { error: 'hook' });
+    const lg = ['de', 'en', 'ro'].includes(url.searchParams.get('lang')) ? url.searchParams.get('lang') : /^(de|en|ro)/.test(u.lang || '') ? u.lang.slice(0, 2) : getS('lang', 'de');
+    if (what === 'state' && m === 'GET') return send(res, 200, widgetData(lg), { 'Cache-Control': 'no-store' });
+    if (!what && m === 'POST') {
+      const b = await readBody(req).catch(() => ({})), text = String(b.text || '').trim().slice(0, 300);
+      if (!text) return send(res, 400, { error: 'text' });
+      const o = await voiceText(u, text, 'app', ['de', 'ro'].includes(b.lang) ? b.lang : null);
+      h.at = Date.now(); h.last = { text, reply: o.reply }; setS('appHooks', { ...(getS('appHooks', {}) || {}), [k]: h });
+      return send(res, 200, o);
+    }
+    return send(res, 404, { error: 'hook' });
+  }
   if (p === '/api/changelog') { let c = []; try { c = JSON.parse(fs.readFileSync(path.join(__dirname, 'changelog.json'), 'utf8')); } catch {} return send(res, 200, { version: VERSION, latest: getS('latest', null), entries: c }); }
   if (PUBLIC_DEMO) {
     if (m === 'POST') { const ip = ipOf(req); const f = (fails.get('d' + ip) || []).filter(x => Date.now() - x < 60000); if (f.length >= 60) return send(res, 429, { error: 'wait' }); f.push(Date.now()); fails.set('d' + ip, f); }
@@ -1353,7 +1371,7 @@ async function api(req, res, url) {
   const user = PUBLIC_DEMO ? { id: 0, name: 'Demo', role: 'demo' } : userOf(req);
   if (!user) return send(res, 401, { error: 'login' });
   // family accounts: may change temperatures, air rooms, mark windows, set away, get notifications; nothing else
-  const FAMILY_OK = ['/api/voice', '/api/lan', '/api/lang', '/api/things/act', '/api/logout', '/api/set', '/api/resume', '/api/vent', '/api/boost', '/api/geo', '/api/window', '/api/away', '/api/push', '/api/password', '/api/sleep', '/api/scenes/run', '/api/layout', '/api/fav/act'];
+  const FAMILY_OK = ['/api/voice', '/api/app-link', '/api/lan', '/api/lang', '/api/things/act', '/api/logout', '/api/set', '/api/resume', '/api/vent', '/api/boost', '/api/geo', '/api/window', '/api/away', '/api/push', '/api/password', '/api/sleep', '/api/scenes/run', '/api/layout', '/api/fav/act'];
   // home-network link: a ticket that logs this person in on the LAN address (only accepted there), so the app
   // still opens on the home Wi-Fi when the internet is down. Renewed by the app, the old one is dropped.
   if (p === '/api/lan' && m === 'POST') {
@@ -2260,6 +2278,18 @@ ${b.hint ? `<p><b>${e(X('bal_' + b.hint))}</b></p>` : ''}${plus.reportHtml(X, e,
     }
     return send(res, 200, { ok: true });
   }
+  // the iPhone app asks the page for its link once after the login (public/iosapp.js); every account its own key
+  if (p === '/api/app-link') {
+    const hooks = getS('appHooks', {}) || {}, mine = Object.keys(hooks).filter(x => hooks[x].uid === user.id), c = getS('cloud', null);
+    if (m === 'POST') {
+      const b = await readBody(req).catch(() => ({}));
+      if (b.drop || b.make) for (const x of mine) delete hooks[x];
+      if (b.make) hooks[crypto.randomBytes(24).toString('base64url')] = { uid: user.id, name: user.name, at: 0, made: Date.now() };
+      setS('appHooks', hooks);
+    }
+    const k = Object.keys(hooks).find(x => hooks[x].uid === user.id), h = k && hooks[k];
+    return send(res, 200, { key: k || null, at: h ? h.at || null : null, made: h ? h.made || null : null, last: h ? h.last || null : null, cloud: c && c.house ? { url: c.url, house: c.house } : null });
+  }
   if (p === '/api/voice/alexa-model' && m === 'GET') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="alexa-modell.json"', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify(alexa.model(getS('alexaName', 'meine heizung')), null, 2));
@@ -2537,18 +2567,19 @@ setInterval(async () => {
   for (const x of due) { try { if (x.kind === 'resume') await voiceCall(x.uid, '/api/resume', { aid: x.aid }); else if (x.kind === 'home') await voiceCall(x.uid, '/api/away', { on: false }); } catch (e) { console.error('voice later', x.kind, e.message); } }
 }, 30000);
 // one sentence of one person, from the app or Alexa ('alexa': German only, asked back in German, answer within Alexa's few seconds)
-async function voiceText(user, text, via) {
-  const c = voiceCfg(), L = via === 'alexa' ? 'de' : /^ro/.test(user.lang || getS('lang', 'de') || 'de') ? 'ro' : 'de';
+async function voiceText(user, text, via, lang = null) {   // lang: the iPhone's Siri language for the app ('de' / 'ro')
+  const c = voiceCfg(), L = via === 'alexa' ? 'de' : lang || (/^ro/.test(user.lang || getS('lang', 'de') || 'de') ? 'ro' : 'de');
   if (!c.on) return { reply: voiceRun.tr(L, 'off2'), done: false, off: true };
   const talk = { pending: (voiceTalk.get(user.id) || {}).pending || null, words: getS('voiceWords', {}) || {}, misses: [] };
-  const r = voice.talk(talk, text, new Date(), via === 'alexa' ? 'de' : c.askIn);
+  const r = voice.talk(talk, text, new Date(), via === 'alexa' || lang === 'de' ? 'de' : c.askIn);
   voiceTalk.set(user.id, { pending: talk.pending });
   setS('voiceWords', talk.words);
-  if (talk.misses.length) setS('voiceMisses', [...(getS('voiceMisses', []) || []), ...talk.misses.map(x => ({ ...x, who: user.name + (via === 'alexa' ? ' (Alexa)' : '') }))].slice(-100));
+  if (talk.misses.length) setS('voiceMisses', [...(getS('voiceMisses', []) || []), ...talk.misses.map(x => ({ ...x, who: user.name + (via === 'alexa' ? ' (Alexa)' : via === 'app' ? ' (iPhone)' : '') }))].slice(-100));
   if (!r.action) return { reply: r.reply, asking: !!talk.pending, done: false };
   const job = voiceRun.run(r.action, { call: (pp, bb) => voiceCall(user.id, pp, bb), state: () => voiceCall(user.id, '/api/state'), weekly: async () => weekly(),
     later: (k, at, d) => voiceLater(user.id, k, at, d), cfg: { airMax: c.airMax, pauseHours: getS('pauseHours', 3) || 3 } });
-  const out = via === 'alexa' ? await Promise.race([job, new Promise(ok => setTimeout(() => ok({ reply: 'Mache ich, das dauert einen Moment.', done: true }), 6000))]) : await job;
+  // Alexa waits about 8 s, Siri about 10 s: a slow action goes on, the answer comes first
+  const out = via === 'alexa' || via === 'app' ? await Promise.race([job, new Promise(ok => setTimeout(() => ok({ reply: L === 'de' ? 'Mache ich, das dauert einen Moment.' : 'Fac acum, dureaza un moment.', done: true }), via === 'app' ? 8000 : 6000))]) : await job;
   return { reply: out.reply, done: out.done, action: r.action.action };
 }
 function readRaw(req, max = 128 * 1024) {

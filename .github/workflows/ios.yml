@@ -1,0 +1,61 @@
+# The iPhone app (ios/): built unsigned on a GitHub Mac on every change, published as the release "ios" with Home.ipa
+# and apps.json (a SideStore / AltStore source, so the phone gets updates). SideStore or AltStore sign it with your own
+# free Apple ID on the phone; no App Store, no developer account.
+name: ios
+on:
+  push:
+    branches: [main]
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: brew install xcodegen ldid
+      - name: Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Build
+        working-directory: ios
+        # on failure the compiler errors also go into an annotation (readable without signing in)
+        run: |
+          xcodebuild -project Home.xcodeproj -scheme Home -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            SYMROOT="$PWD/build" MARKETING_VERSION="1.0.${{ github.run_number }}" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > build.log 2>&1 || {
+              tail -80 build.log
+              echo "::error title=build failed::$(grep -E 'error:|error -|BUILD FAILED' build.log | sort -u | head -40 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')"
+              exit 1; }
+          tail -5 build.log
+      - name: Package
+        working-directory: ios
+        run: |
+          APP=build/Release-iphoneos/Home.app
+          ls "$APP" "$APP/PlugIns"
+          ldid -SWidget/HomeWidget.entitlements "$APP/PlugIns/HomeWidget.appex/HomeWidget"
+          ldid -SApp/Home.entitlements "$APP/Home"
+          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/ && zip -qry Home.ipa Payload
+          python3 - <<'PY'
+          import json, os, datetime
+          repo = os.environ['GITHUB_REPOSITORY']; v = '1.0.' + os.environ['GITHUB_RUN_NUMBER']
+          src = {'name': 'Home', 'identifier': 'io.github.jmv88.home.source', 'subtitle': 'Home for iPhone',
+                 'apps': [{'name': 'Home', 'bundleIdentifier': 'io.github.jmv88.home', 'developerName': 'home-local',
+                   'subtitle': 'Heating, rooms, widgets and Siri', 'localizedDescription': 'Your own Home: the rooms, widgets for the home and lock screen, and Siri commands in German.',
+                   'iconURL': f'https://raw.githubusercontent.com/{repo}/main/ios/App/Assets.xcassets/AppIcon.appiconset/icon.png', 'tintColor': 'ff8c3c',
+                   'versions': [{'version': v, 'buildVersion': os.environ['GITHUB_RUN_NUMBER'], 'date': datetime.datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ'),
+                     'size': os.path.getsize('Home.ipa'), 'downloadURL': f'https://github.com/{repo}/releases/download/ios/Home.ipa', 'minOSVersion': '17.0'}],
+                   'appPermissions': {'entitlements': ['com.apple.security.application-groups'], 'privacy': {'NSLocalNetworkUsageDescription': 'Home on the home network (when the internet is down).'}}}],
+                 'news': []}
+          json.dump(src, open('apps.json', 'w'), indent=1)
+          PY
+      - name: Release
+        working-directory: ios
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ios --yes --cleanup-tag || true
+          gh release create ios Home.ipa apps.json --latest=false --title "iPhone app 1.0.${{ github.run_number }}" \
+            --notes "Install with SideStore: add the source https://github.com/${{ github.repository }}/releases/download/ios/apps.json or open Home.ipa in SideStore."

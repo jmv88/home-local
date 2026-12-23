@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.109.0",
+  "date": "2026-12-23",
+  "de": [
+   "Home als iPhone-App (ohne App Store, mit SideStore): Widgets für Home- und Sperrbildschirm und Siri („Sag Mein Haus …“, „Mein Haus Status“). Die App verbindet sich selbst nach dem Anmelden; zu sehen und zu trennen unter Optionen > Sprachbefehle"
+  ],
+  "en": [
+   "Home as an iPhone app (no App Store, with SideStore): widgets for the home and lock screen and Siri (\"Tell Mein Haus …\", \"Mein Haus status\"). The app connects itself after you log in; shown and disconnected under Options > Voice commands"
+  ],
+  "ro": [
+   "Home ca aplicatie pentru iPhone (fara App Store, cu SideStore): widgeturi pentru ecranul principal si de blocare si Siri („Sag Mein Haus …”, „Mein Haus Status”). Aplicatia se leaga singura dupa autentificare; se vede si se dezleaga la Optiuni > Comenzi vocale"
+  ]
+ },
+ {
   "v": "0.108.3",
   "date": "2026-12-22",
   "de": [
