@@ -1,5 +1,18 @@
 [
  {
+  "v": "0.109.1",
+  "date": "2026-12-30",
+  "de": [
+   "Hauszentrale: die gewünschten Temperaturen gehen jede Minute raus, auch wenn das Lesen des Hausplans einmal hängt. Keine falschen Meldungen „Home sendet keine Temperaturen mehr“ in der Nacht; Fehler stehen jetzt im Protokoll"
+  ],
+  "en": [
+   "House engine: the wanted temperatures go out every minute even when reading the house plan stalls once. No more false \"Home no longer sends temperatures\" messages at night; failures are now logged"
+  ],
+  "ro": [
+   "Panoul casei: temperaturile dorite pleaca in fiecare minut chiar daca citirea planului casei se blocheaza o data. Fara mesaje false „Home nu mai trimite temperaturile” noaptea; erorile apar acum in jurnal"
+  ]
+ },
+ {
   "v": "0.109.0",
   "date": "2026-12-23",
   "de": [

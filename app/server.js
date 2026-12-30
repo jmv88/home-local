@@ -49,10 +49,15 @@ async function heatVia(aid, action, temp, who) {
   setTimeout(poll, 1500); return j;
 }
 // ── the house engine (HEAT_VIA + CASA_URL, owner's house): its plan drives the rooms; Home shows and edits it ──
-let house = null, houseAt = 0;
+let house = null, houseAt = 0, houseErrAt = 0;
 async function houseTick() {
   if (!(HEAT_VIA && CASA_URL)) return;
-  try { const r = await fetch(CASA_URL + '/house', { signal: AbortSignal.timeout(5000) }); if (r.ok) { const j = await r.json(); if (j && j.plan && typeof j.plan === 'object') { house = j; houseAt = Date.now(); limitsFromHouse(j.limits); houseManual(); shadowTick(); daysPush(); wantsPush(); } } } catch {}
+  let why = null;
+  try { const r = await fetch(CASA_URL + '/house', { signal: AbortSignal.timeout(15000) }); if (r.ok) { const j = await r.json(); if (j && j.plan && typeof j.plan === 'object') { house = j; houseAt = Date.now(); limitsFromHouse(j.limits); houseManual(); shadowTick(); daysPush(); } else why = 'no plan'; } else why = 'HTTP ' + r.status; } catch (e) { why = e.name === 'TimeoutError' ? 'timeout 15 s' : e.message; }
+  // the wanted temperatures go out every minute even when this read failed (the last house is kept): a slow or failing
+  // /house no longer looks like 'Home is silent' to the engine (6 false messages in the night of 2026-12-30)
+  if (why && Date.now() - houseErrAt > 10 * 60000) { houseErrAt = Date.now(); console.error(new Date().toISOString(), 'house read failed:', why); }
+  await wantsPush();
 }
 // Feiertage, Wochenend-Tage, Freie Tage, 'Heute zu Hause' and calendar 'home' events also count in the owner's house:
 // the engine gets the weekend weekdays and the other weekend-like dates of the next 120 days (when they change, else every 6 h)
@@ -101,8 +106,10 @@ async function wantsPush() {
     let w = null; try { w = wanted(r.aid); } catch {} if (w && Number.isFinite(w.temp)) rooms[r.name] = { temp: w.temp, why: w.why };
   }
   if (!Object.keys(rooms).length) return;
-  try { const res = await fetch(CASA_URL + '/wants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rooms }), signal: AbortSignal.timeout(5000) }); if (res.ok) wantsAt = Date.now(); } catch {}
+  try { const res = await fetch(CASA_URL + '/wants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rooms }), signal: AbortSignal.timeout(5000) }); if (res.ok) wantsAt = Date.now(); else wantsErr('HTTP ' + res.status); } catch (e) { wantsErr(e.name === 'TimeoutError' ? 'timeout 5 s' : e.message); }
 }
+let wantsErrAt = 0;
+function wantsErr(why) { if (Date.now() - wantsErrAt > 10 * 60000) { wantsErrAt = Date.now(); console.error(new Date().toISOString(), 'wants push failed:', why); } }
 const shadowSum = () => { const S = getS('shadow', null); if (!S) return null; let same = 0, diff = 0; for (const r of Object.values(S.rooms || {})) { same += r.same || 0; diff += r.diff || 0; } return { since: S.since, same, diff, eps: (S.eps || []).length, open: (S.eps || []).filter(e => !e.to).length }; };
 // a change by hand noticed by the house engine (thermostat wheel, Apple Home): learn it, unless it came from this app
 function houseManual() {
