@@ -1,5 +1,21 @@
 [
  {
+  "v": "0.110.0",
+  "date": "2026-12-31",
+  "de": [
+   "Fenster offen: ein schneller Temperaturabfall schaltet die Heizung auch aus, wenn der Heizkörper gerade nicht heizt, damit sie nicht anspringt, solange das Fenster offen ist (abschaltbar)",
+   "Nach dem Duschen: steigt die Temperatur schnell, gilt ein Abfall in den nächsten 10 Minuten als geöffnete Badtür, nicht als Fenster; die Heizung bleibt an (Anstieg und Minuten einstellbar)"
+  ],
+  "en": [
+   "Window open: a fast temperature drop also switches the heating off when the radiator is not heating at that moment, so it does not start while the window is open (can be turned off)",
+   "After a shower: when the temperature rises fast, a drop in the next 10 minutes counts as the bathroom door opening, not a window; the heating stays on (rise and minutes adjustable)"
+  ],
+  "ro": [
+   "Geam deschis: o scadere rapida a temperaturii opreste caldura si cand caloriferul nu incalzeste in acel moment, ca sa nu porneasca cat timp geamul e deschis (se poate opri)",
+   "Dupa dus: cand temperatura creste repede, o scadere in urmatoarele 10 minute e usa de la baie deschisa, nu geam; caldura ramane pornita (cresterea si minutele se pot regla)"
+  ]
+ },
+ {
   "v": "0.109.1",
   "date": "2026-12-30",
   "de": [

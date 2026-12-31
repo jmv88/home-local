@@ -58,6 +58,7 @@
     [/^Plecat de acasa/, 'Alle sind weg (alle Handys außer Haus): Szene „Ich gehe“ ausgeführt.', 'Everybody left (all phones away): "Leaving" scene done.'],
     [/^Acasa \(/, 'Jemand ist nach Hause gekommen: Heizung wieder nach Plan.', 'Somebody came home: heating back on schedule.'],
     [/^(\S+): temperatura scade repede, de la ([\d,]+) la ([\d,]+) °C in (\d+) min\. Usa sau geamul e deschis\?$/, (i, r, a, b, m) => N(r, i) + [`: kühlt schnell ab, von ${a} auf ${b} °C in ${m} min. Tür oder Fenster offen?`, `: cooling fast, from ${a} to ${b} °C in ${m} min. Door or window open?`][i]],
+    [/^(\S+): temperatura scade dupa dus \(usa deschisa\), nu e geam deschis: caldura ramane cum e$/, (i, r) => N(r, i) + [': kühlt nach dem Duschen ab (Tür offen), kein offenes Fenster: die Heizung bleibt wie sie ist', ': cooling after the shower (door open), not an open window: the heating stays as it is'][i]],
     [/^(\S+): schimbat din Home de (.+)$/, (i, r, w) => N(r, i) + [': in Home geändert von ', ': changed in Home by '][i] + w],
     [/^Program (\S+) schimbat din aplicatia Home de (.+)$/, (i, r, w) => ['Zeitplan ', 'Schedule '][i] + N(r, i) + [' in Home geändert von ', ' changed in Home by '][i] + w],
     [/^(\S+): schimbat de mana la oprit, ramane asa pana la (\d+:\d+)$/, (i, r, h) => N(r, i) + [`: von Hand ausgeschaltet, bleibt so bis ${h}`, `: switched off by hand, stays so until ${h}`][i]],
